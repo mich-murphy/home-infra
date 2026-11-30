@@ -102,6 +102,7 @@ services:
       - DAC_OVERRIDE
       - FOWNER
       - KILL
+    mem_limit: 3g
     networks:
       - proxy
     environment:
