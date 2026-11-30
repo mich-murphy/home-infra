@@ -9,8 +9,8 @@ data "unifi_client_qos_rate" "default" {
 
 resource "unifi_setting" "mgmt" {
   mgmt = {
-    auto_upgrade = true
-    ssh_enabled  = false
+    auto_upgrade = { enabled = true }
+    ssh          = { enabled = false }
   }
 }
 
@@ -25,18 +25,20 @@ resource "unifi_network" "vlan" {
 
 # DFLT — WPA3 transition (Sonos/AppleTV share this subnet; mDNS stays native).
 resource "unifi_wlan" "dflt" {
-  name            = "madviLANy"
-  security        = "wpapsk"
-  passphrase      = local.psk["dflt"].value
-  wpa3_support    = true
-  wpa3_transition = true
-  pmf_mode        = "optional"
-  bss_transition  = true
-  iapp_enabled    = true
-  group_rekey     = 0
-  dtim_6e         = 3
-  dtim_na         = 3
-  dtim_ng         = 1
+  name       = "madviLANy"
+  security   = "wpapsk"
+  passphrase = local.psk["dflt"].value
+  wpa3 = {
+    support    = true
+    transition = true
+  }
+  pmf_mode       = "optional"
+  bss_transition = true
+  iapp_enabled   = true
+  group_rekey    = 0
+  dtim_6e        = 3
+  dtim_na        = 3
+  dtim_ng        = 1
 
   minimum_data_rate_2g_kbps = 1000
   minimum_data_rate_5g_kbps = 6000
@@ -47,24 +49,26 @@ resource "unifi_wlan" "dflt" {
   }
 
   network_id    = unifi_network.vlan["dflt"].id
-  ap_group_ids  = [data.unifi_ap_group.default.id]
+  ap_group      = { ids = [data.unifi_ap_group.default.id] }
   user_group_id = data.unifi_client_qos_rate.default.id
 }
 
 # KDS — WPA3-only.
 resource "unifi_wlan" "kds" {
-  name            = "madviLANy-kds"
-  security        = "wpapsk"
-  passphrase      = local.psk["kds"].value
-  wpa3_support    = true
-  wpa3_transition = false
-  pmf_mode        = "required"
-  bss_transition  = true
-  iapp_enabled    = true
-  group_rekey     = 0
-  dtim_6e         = 3
-  dtim_na         = 3
-  dtim_ng         = 1
+  name       = "madviLANy-kds"
+  security   = "wpapsk"
+  passphrase = local.psk["kds"].value
+  wpa3 = {
+    support    = true
+    transition = false
+  }
+  pmf_mode       = "required"
+  bss_transition = true
+  iapp_enabled   = true
+  group_rekey    = 0
+  dtim_6e        = 3
+  dtim_na        = 3
+  dtim_ng        = 1
 
   minimum_data_rate_2g_kbps = 1000
   minimum_data_rate_5g_kbps = 6000
@@ -75,24 +79,26 @@ resource "unifi_wlan" "kds" {
   }
 
   network_id    = unifi_network.vlan["kds"].id
-  ap_group_ids  = [data.unifi_ap_group.default.id]
+  ap_group      = { ids = [data.unifi_ap_group.default.id] }
   user_group_id = data.unifi_client_qos_rate.default.id
 }
 
 # GST — WPA3 transition on a plain VLAN; RouterOS enforces guest routing policy.
 resource "unifi_wlan" "gst" {
-  name            = "madviLANy-gst"
-  security        = "wpapsk"
-  passphrase      = local.psk["gst"].value
-  wpa3_support    = true
-  wpa3_transition = true
-  pmf_mode        = "optional"
-  bss_transition  = true
-  iapp_enabled    = true
-  group_rekey     = 0
-  dtim_6e         = 3
-  dtim_na         = 3
-  dtim_ng         = 1
+  name       = "madviLANy-gst"
+  security   = "wpapsk"
+  passphrase = local.psk["gst"].value
+  wpa3 = {
+    support    = true
+    transition = true
+  }
+  pmf_mode       = "optional"
+  bss_transition = true
+  iapp_enabled   = true
+  group_rekey    = 0
+  dtim_6e        = 3
+  dtim_na        = 3
+  dtim_ng        = 1
 
   minimum_data_rate_2g_kbps = 1000
   minimum_data_rate_5g_kbps = 6000
@@ -105,17 +111,19 @@ resource "unifi_wlan" "gst" {
   is_guest      = false
   l2_isolation  = true
   network_id    = unifi_network.vlan["gst"].id
-  ap_group_ids  = [data.unifi_ap_group.default.id]
+  ap_group      = { ids = [data.unifi_ap_group.default.id] }
   user_group_id = data.unifi_client_qos_rate.default.id
 }
 
 # Sonos legacy compatibility. Stays on DFLT so discovery/mDNS remains native.
 resource "unifi_wlan" "sonos" {
-  name                       = "madviLANy-sonos"
-  security                   = "wpapsk"
-  passphrase                 = local.psk[var.sonos_wlan_psk_field].value
-  wpa3_support               = false
-  wpa3_transition            = false
+  name       = "madviLANy-sonos"
+  security   = "wpapsk"
+  passphrase = local.psk[var.sonos_wlan_psk_field].value
+  wpa3 = {
+    support    = false
+    transition = false
+  }
   pmf_mode                   = "disabled"
   iapp_enabled               = true
   group_rekey                = 3600
@@ -135,6 +143,6 @@ resource "unifi_wlan" "sonos" {
   }
 
   network_id    = unifi_network.vlan["dflt"].id
-  ap_group_ids  = [data.unifi_ap_group.default.id]
+  ap_group      = { ids = [data.unifi_ap_group.default.id] }
   user_group_id = data.unifi_client_qos_rate.default.id
 }
