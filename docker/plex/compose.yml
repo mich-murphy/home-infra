@@ -122,7 +122,7 @@ services:
 
   # Initial config is created by hand: https://kometa.wiki/en/latest/kometa/install/walkthroughs/docker/#setting-up-the-initial-config-file
   kometa:
-    image: kometateam/kometa:nightly@sha256:51fd1bc6d2718d50eb81809899d22a82809ab9bc001c550e71d83279eb594f07
+    image: kometateam/kometa:nightly@sha256:70765cc04677f7c55fe247e4d79ae26fdd94305e8faf460cad644579355fdd30
     container_name: kometa
     mem_limit: 1g
     security_opt:
