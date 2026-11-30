@@ -126,10 +126,13 @@ resource "unifi_wlan" "gst" {
 # one on ch 11, and a neighbour sits on 5 GHz ch 132. In Australia 5 GHz ch 36-64
 # is capped at 200 mW EIRP; ch 100 (DFS) allows 1 W and ch 149-161 allows 4 W
 # with no DFS, which fixes AP 2's weak 5 GHz cell (it auto-picked ch 40).
+# 6 GHz: on auto both APs picked ch 37, and the 2026-12-01 walk test showed
+# AP 1's 6 GHz radio ~36% busy with AP 2's traffic. AU allows 6 GHz ch 1-93
+# (three 160 MHz blocks); pin each AP to its own block on a PSC channel.
 locals {
   access_points = {
-    ap1 = { mac = "74:f9:2c:7c:f9:30", name = "AP 1 (ether4)", ng = "6", na = "100" }
-    ap2 = { mac = "74:f9:2c:42:04:dc", name = "AP 2 (ether8)", ng = "1", na = "149" }
+    ap1 = { mac = "74:f9:2c:7c:f9:30", name = "AP 1 (ether4)", ng = "6", na = "100", six = "69" }
+    ap2 = { mac = "74:f9:2c:42:04:dc", name = "AP 2 (ether8)", ng = "1", na = "149", six = "37" }
   }
 }
 
@@ -144,7 +147,7 @@ resource "unifi_device" "ap" {
   radio_table = [
     { name = "wifi0", radio = "ng", channel = each.value.ng, ht = 20, tx_power_mode = "medium" },
     { name = "wifi1", radio = "na", channel = each.value.na, ht = 80, tx_power_mode = "high" },
-    { name = "wifi2", radio = "6e", channel = "auto", ht = 160, tx_power_mode = "auto" },
+    { name = "wifi2", radio = "6e", channel = each.value.six, ht = 160, tx_power_mode = "auto" },
   ]
 }
 
