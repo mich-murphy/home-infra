@@ -7,14 +7,16 @@ routeros_api_host: "{{ network.mgmt.gateway }}"
 # RouterOS modules need the playbook Python, which has librouteros.
 ansible_python_interpreter: "{{ ansible_playbook_python }}"
 
-# Port map verified 2026-06-01: ether1 WAN, ether2 DMZ, ether3 trunk,
-# ether4 AP, ether5 IPMI, ether6 Mad Villainy access, ether7 OOB.
+# Port map verified 2026-11-30: ether1 WAN, ether2 DMZ, ether3 trunk,
+# ether4 AP 1, ether5 MGMT access, ether6 Mad Villainy access, ether7 OOB,
+# ether8 AP 2. Both APs are PoE+ powered by the router.
 routeros_bridge: bridge
 routeros_trunk_ports: # tagged production VLANs (native/untagged = MGMT VLAN 1)
   - ether3 # Proxmox eno2 (vmbr0 trunk)
-  - ether4 # UniFi U6-Pro uplink
+  - ether4 # UniFi AP 1 uplink
+  - ether8 # UniFi AP 2 uplink
 routeros_mgmt_untagged_ports:
-  - ether5 # Proxmox IPMI/BMC — untagged MGMT access (already a bridge member)
+  - ether5 # untagged MGMT access: admin laptop (or Proxmox IPMI/BMC)
 routeros_dmz_port: ether2 # Proxmox eno1 (vmbr1); MUST be removed from the bridge for isolation
 routeros_mad_villainy_port: ether6
 routeros_mad_villainy_vlan: "{{ network.vlans | selectattr('name', 'equalto', 'dflt') | first }}"
@@ -27,8 +29,9 @@ routeros_oob_subnet: 10.66.0.0/30
 # Ports carrying native MGMT (VLAN 1) when filtering is enabled.
 routeros_vlan1_untagged_ports:
   - ether3 # Proxmox trunk (native MGMT)
-  - ether4 # UniFi AP trunk (native MGMT)
-  - ether5 # IPMI access
+  - ether4 # UniFi AP 1 trunk (native MGMT)
+  - ether8 # UniFi AP 2 trunk (native MGMT)
+  - ether5 # MGMT access
 
 routeros_mgmt_subnet: "{{ network.mgmt.subnet }}"
 routeros_admin_station: 10.77.1.241 # this Mac (MGMT) — see note: DHCP, reserve a lease before default-drop
