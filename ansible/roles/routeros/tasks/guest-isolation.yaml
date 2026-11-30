@@ -6,6 +6,7 @@
   community.routeros.api_modify:
     path: interface ethernet switch rule
     handle_absent_entries: remove
+    handle_entries_content: remove_as_much_as_possible
     restrict:
       - field: comment
         regex: ".*managed: routeros role.*"
@@ -20,6 +21,7 @@
   community.routeros.api_modify:
     path: interface bridge filter
     handle_absent_entries: remove
+    handle_entries_content: remove_as_much_as_possible
     restrict:
       - field: chain
         values:
