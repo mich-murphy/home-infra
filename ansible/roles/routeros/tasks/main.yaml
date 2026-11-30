@@ -33,6 +33,10 @@
   ansible.builtin.import_tasks: bridge.yaml
   tags: [bridge]
 
+- name: Guest isolation across AP ports (switch rule + bridge filter)
+  ansible.builtin.import_tasks: guest-isolation.yaml
+  tags: [guest-isolation]
+
 - name: Read-only post-change verification
   ansible.builtin.import_tasks: verify.yaml
   when: not ansible_check_mode
