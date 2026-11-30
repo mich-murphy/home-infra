@@ -25,6 +25,14 @@
 - name: Load Docker startup dependencies before starting the engine
   ansible.builtin.meta: flush_handlers
 
+- name: Allow Redis and Valkey to fork for background persistence
+  ansible.posix.sysctl:
+    name: vm.overcommit_memory
+    value: "1"
+    sysctl_file: /etc/sysctl.d/90-docker-redis.conf
+    sysctl_set: true
+    state: present
+
 - name: Enable and start Docker Engine
   ansible.builtin.systemd_service:
     name: docker
