@@ -7,7 +7,25 @@
     group: root
     mode: "0755"
 
-- name: Require the workload NFS mounts before Docker restores containers
+- name: Resolve systemd unit names for the workload NFS mounts
+  ansible.builtin.command:
+    argv:
+      - systemd-escape
+      - --path
+      - --suffix=mount
+      - --
+      - "{{ item.local_path }}"
+    expand_argument_vars: false
+  register: docker_nfs_mount_units
+  changed_when: false
+  check_mode: false
+  loop: "{{ nfs_mounts }}"
+  loop_control:
+    label: "{{ item.local_path }}"
+
+# Do not use Requires= or RequiresMountsFor=: idle-expiring automounts can
+# deactivate their .mount units and propagate the stop to Docker.
+- name: Request and wait for workload NFS mount jobs before Docker starts
   ansible.builtin.copy:
     dest: /etc/systemd/system/docker.service.d/20-nfs-mounts.conf
     owner: root
@@ -17,9 +35,12 @@
       [Unit]
       Wants=network-online.target
       After=network-online.target remote-fs.target
-      {% for mount in nfs_mounts %}
-      RequiresMountsFor={{ mount.local_path }}
-      {% endfor %}
+      {% if nfs_mounts | length > 0 %}
+      Wants={{ mount_units }}
+      After={{ mount_units }}
+      {% endif %}
+  vars:
+    mount_units: "{{ docker_nfs_mount_units.results | map(attribute='stdout') | join(' ') }}"
   notify: Reload systemd after Docker startup policy changes
 
 - name: Load Docker startup dependencies before starting the engine
