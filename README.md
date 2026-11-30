@@ -45,7 +45,8 @@ are managed through the UniFi controller API (`terraform/network`).
 VLAN IDs, subnets, addresses, and the physical port map are in
 `network/inventory.yaml` and `ansible/group_vars/routeros.yaml`. The server
 trunks MGMT/SRV over one ethernet port and carries the untagged DMZ uplink on
-the other. The UniFi U6-Pro AP is adopted in the controller. The three managed WLANs are
+the other. Two UniFi U7-Pro APs trunk from ether4 and ether8, powered by
+the router's PoE+. The three managed WLANs are
 attached to the default `All APs` group and mapped to the DFLT/KDS/GST
 VLAN-only networks. The physical DMZ and `vmbr1` remain reserved isolated
 infrastructure; retiring a workload does not rewire the router or host network.
