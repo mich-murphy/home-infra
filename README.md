@@ -169,7 +169,7 @@ settings are described in [docs/media-metadata.md](docs/media-metadata.md).
 | **arrs**             | Radarr, Sonarr, Lidarr, Prowlarr               |
 | **recyclarr**        | Recyclarr (TRaSH sync)                         |
 | **downloads**        | qBittorrent, qbitwebui, SABnzbd                |
-| **plex**             | Plex, Tautulli, Seerr, Kometa                  |
+| **plex**             | Plex, Tautulli, Seerr                          |
 | **jellyfin**         | Jellyfin                                      |
 | **immich**           | Immich Server, Immich ML, PostgreSQL, Redis    |
 | **nextcloud**        | Nextcloud, PostgreSQL, Redis, cron, Collabora  |

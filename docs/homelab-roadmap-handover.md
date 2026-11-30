@@ -265,7 +265,7 @@ verified. Deploy one boundary at a time, not a router/host/all-app rewrite toget
 in Phase 2 before changing limits. Apply the established access matrix.
 
 - Inventory actual triggers and peak overlaps for Immich ML/indexing, Plex/Jellyfin
-  analysis/transcoding, Kometa, download/unpack/import, Recyclarr, snapshots,
+  analysis/transcoding, download/unpack/import, Recyclarr, snapshots,
   cloud sync, vzdump, SMART and scrubs.
 - Provide admission/concurrency control across job families, not merely different
   cron start times. Give interactive playback appropriate CPU/GPU/I/O priority.
