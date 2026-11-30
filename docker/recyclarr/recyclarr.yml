@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://schemas.recyclarr.dev/v8/config-schema.json
+# yaml-language-server: $schema=https://schemas.recyclarr.dev/v9/config-schema.json
 ---
 # Recyclarr configuration for Radarr and Sonarr. See docs/recyclarr.md for how
 # this is deployed, previewed and synced.
@@ -84,10 +84,10 @@ radarr:
       add:
         # Guide default groups for WEB 1080p (Unwanted Formats, Golden Rule
         # HD, Streaming Services General) sync automatically. The language
-        # group is opt-in; select only "Wrong Language".
+        # group is opt-in; select the original-language penalty.
         - trash_id: 13856622cf7a6c9925d3a83f8812d679 # [Optional] Language Profiles
           select:
-            - 2051402ee9ca81162017d98cbe1dff2c # Wrong Language
+            - d6e9318c875905d6cfb5bee961afcea9 # Language: Not Original
           assign_scores_to:
             - name: WEB 1080p
             - name: WEB 1080p (Dual Audio)
@@ -203,14 +203,9 @@ sonarr:
 
     custom_format_groups:
       add:
-        # The language group is a guide default for WEB-1080p and would add
-        # "Language: Not Original", which duplicates "Wrong Language". Keep
-        # the single format and extend it to the stock profiles.
+        # "Language: Not Original" is the group's default. Apply it to the
+        # guide-backed and stock profiles alike.
         - trash_id: 74aff4168620ed49dcc67e92b2c2a5b4 # [Optional] Language Profiles
-          exclude:
-            - ae575f95ab639ba5d15f663bf019e3e8 # Language: Not Original
-          select:
-            - 1fb6283bd05ab5c6a728cb213e5d07d8 # Wrong Language
           assign_scores_to:
             - name: WEB-1080p
             - name: WEB-1080p (Dual Audio)
