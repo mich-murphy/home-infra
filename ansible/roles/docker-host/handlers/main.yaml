@@ -10,3 +10,7 @@
 - name: Reload UFW after Docker policy changes
   community.general.ufw:
     state: reloaded
+
+- name: Reload systemd after Docker startup policy changes
+  ansible.builtin.systemd_service:
+    daemon_reload: true

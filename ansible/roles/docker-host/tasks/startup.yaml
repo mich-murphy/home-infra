@@ -1,0 +1,32 @@
+---
+- name: Ensure Docker systemd drop-in directory exists
+  ansible.builtin.file:
+    path: /etc/systemd/system/docker.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Require the workload NFS mounts before Docker restores containers
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/docker.service.d/20-nfs-mounts.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      [Unit]
+      Wants=network-online.target
+      After=network-online.target remote-fs.target
+      {% for mount in nfs_mounts %}
+      RequiresMountsFor={{ mount.local_path }}
+      {% endfor %}
+  notify: Reload systemd after Docker startup policy changes
+
+- name: Load Docker startup dependencies before starting the engine
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable and start Docker Engine
+  ansible.builtin.systemd_service:
+    name: docker
+    enabled: true
+    state: started
