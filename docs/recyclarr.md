@@ -4,9 +4,8 @@
 
 Recyclarr keeps Radarr and Sonarr custom formats and quality profiles in sync
 with `docker/recyclarr/recyclarr.yml` instead of being hand-edited in each
-app's UI. It runs on a cron schedule inside the `recyclarr` Portainer stack and talks to
-Radarr and Sonarr over the internal `proxy` network; it has no web UI of its
-own.
+app's UI. The Recyclarr 9 server runs scheduled syncs inside the `recyclarr`
+Portainer stack and talks to Radarr and Sonarr over the internal `proxy` network.
 
 ## What Recyclarr manages
 
@@ -52,7 +51,7 @@ own.
 - **Delay profiles, indexers, download clients, and root folders** are
   entirely outside Recyclarr's scope and stay manual in Radarr/Sonarr/Prowlarr.
 - **Lidarr** is not supported by Recyclarr at all (confirmed against upstream
-  docs — Recyclarr only targets Radarr and Sonarr). Lidarr custom formats and
+  docs: Recyclarr only targets Radarr and Sonarr). Lidarr custom formats and
   quality profiles remain fully manual.
 - **Unscored streaming-service formats** in Radarr (AMZN, NF, ...) exist only
   so the file naming format can print them; `delete_old_custom_formats` stays
@@ -60,43 +59,44 @@ own.
 
 ## Deployment
 
-The compose file bind-mounts `recyclarr.yml`, `settings.yml`, and
-`custom-formats/` from this directory read-only into `/config`, over the named
-`recyclarr-data` volume that holds Recyclarr's own state (guide cache and
-logs).
+Keep **Enable relative path volumes** on with **Local filesystem path** set to
+`/srv/portainer`, and leave Git polling or the webhook enabled. Turn **Force
+redeployment** off after confirming the new mount works. Portainer replaces the
+checkout on deploy, but Compose leaves an unchanged container running. Direct
+binds into the checkout then keep pointing at deleted files or directories.
 
-**Before the first deploy**, turn on **Enable relative path volumes** and
-**Force redeployment** for the stack in Portainer. Portainer re-clones the
-repository under `/srv/portainer` on a new commit. Without container recreation,
-Recyclarr can see an old `recyclarr.yml` and an empty `custom-formats/` directory.
-After an update, confirm the container was recreated, check for JSON files in
-`/config/custom-formats/radarr` and `/config/custom-formats/sonarr`, and run the
-preview below. See [Docker deployment ownership](docker-deployment.md) for the
-Portainer settings.
+Instead, Compose mounts the unpacker's stable `stacks` directory read-only at
+`/portainer-stacks`. `RECYCLARR_CONFIG_DIR` points through it to
+`recyclarr/home-infra/docker/recyclarr`, where Recyclarr finds `recyclarr.yml`,
+`settings.yml` and the relative custom-format paths. The existing
+`recyclarr-data` volume at `/config` still holds the cache, logs and sync state.
 
-`docker/recyclarr/compose.yml` declares the environment values the stack
-requires: a timezone, the Radarr and Sonarr API keys, and a dedicated
-`RECYCLARR_API_KEY` of at least 32 characters. Set them on the Portainer stack
-before deploying Recyclarr 9. Do not publish the Recyclarr server port.
-
-The API keys are read with Recyclarr's `!env_var` YAML tag. Editors running
-the YAML language server flag unknown tags as errors, so the repository's
-`.vscode/settings.json` declares `!env_var` and `!secret` as custom tags.
+The mount depends on Portainer's unpacker layout and exposes any other Git
+checkouts under `stacks` to Recyclarr. Keep secrets out of that directory;
+Portainer supplies the timezone, Radarr/Sonarr API keys and the dedicated
+`RECYCLARR_API_KEY` (at least 32 characters) via the stack environment. Do not
+publish the Recyclarr server port. After changing Portainer's unpacker path or
+stack/repository name, update the Compose paths before redeploying.
 
 ## Previewing and syncing
 
-Recyclarr runs `sync` daily at 04:00 in the stack timezone, as configured in
-`settings.yml`. To check what a sync
-would do without changing anything in Radarr or Sonarr, run a preview from
-inside the running container:
+Recyclarr syncs daily at 04:00 in the stack timezone. After Portainer checks out
+an update, Recyclarr 9 checks for profile YAML edits once a minute and uses the
+last validated configuration snapshot. A preview run immediately after an edit
+can still use the previous snapshot. Changes to `settings.yml`, including the
+schedule or provider definitions, need a server restart; re-cloning the same
+settings does not.
+
+After a profile edit, wait for checkout and reload, then preview against both
+apps before the next scheduled sync:
 
 ```console
 docker exec recyclarr recyclarr sync --preview
 ```
 
-`--preview` still calls the Radarr/Sonarr APIs to fetch current state, but
-never calls an API that changes it. Always review preview output before
-letting a changed `recyclarr.yml` sync for the first time.
+`--preview` reads the Radarr and Sonarr APIs but does not apply changes. After
+an unrelated Git update, check that the container ID and start time are unchanged
+and the preview still succeeds for both instances.
 
 ## First-sync caution
 

@@ -1,6 +1,6 @@
 ---
-# Recyclarr global settings. Auto-discovered from /config/settings.yml; see
-# docs/recyclarr.md.
+# Recyclarr global settings. Loaded from RECYCLARR_CONFIG_DIR at server
+# startup. Local provider paths are relative to that directory.
 #
 # Registers docker/recyclarr/custom-formats/{radarr,sonarr} as local resource
 # providers, so their JSON files can be referenced by trash_id from
