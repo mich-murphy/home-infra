@@ -35,7 +35,7 @@ services:
     restart: unless-stopped
 
   miniflux-db:
-    image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
     container_name: miniflux-db
     security_opt:
       - no-new-privileges:true
@@ -55,7 +55,7 @@ services:
       - POSTGRES_PASSWORD=${DB_PASSWORD}
       - POSTGRES_DB=miniflux
     volumes:
-      - miniflux-db:/var/lib/postgresql
+      - miniflux-db-v19:/var/lib/postgresql
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "miniflux"]
       interval: 10s
@@ -63,8 +63,8 @@ services:
     restart: unless-stopped
 
 volumes:
-  miniflux-db:
-    name: miniflux-db
+  miniflux-db-v19:
+    name: miniflux-db-v19
 
 networks:
   proxy:
