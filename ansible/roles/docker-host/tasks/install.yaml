@@ -40,9 +40,6 @@
     state: present
     update_cache: "{{ docker_apt_repository.changed or docker_legacy_apt_list.changed }}"
     lock_timeout: 300
-
-- name: Enable and start Docker Engine
-  ansible.builtin.systemd_service:
-    name: docker
-    enabled: true
-    state: started
+    # On a fresh host, defer Docker's package post-install start until the
+    # role has prepared NFS and loaded the service dependencies.
+    policy_rc_d: 101
