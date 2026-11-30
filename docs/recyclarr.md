@@ -69,8 +69,9 @@ logs).
 stack in Portainer — see [docs/docker-deployment.md](docker-deployment.md).
 
 `docker/recyclarr/compose.yml` declares the environment values the stack
-requires: a timezone, the Radarr and Sonarr API keys, and an optional cron
-schedule that defaults to daily at 04:00. Set them on the Portainer stack.
+requires: a timezone, the Radarr and Sonarr API keys, and a dedicated
+`RECYCLARR_API_KEY` of at least 32 characters. Set them on the Portainer stack
+before deploying Recyclarr 9. Do not publish the Recyclarr server port.
 
 The API keys are read with Recyclarr's `!env_var` YAML tag. Editors running
 the YAML language server flag unknown tags as errors, so the repository's
@@ -78,7 +79,8 @@ the YAML language server flag unknown tags as errors, so the repository's
 
 ## Previewing and syncing
 
-Recyclarr runs `sync` automatically on `CRON_SCHEDULE`. To check what a sync
+Recyclarr runs `sync` daily at 04:00 in the stack timezone, as configured in
+`settings.yml`. To check what a sync
 would do without changing anything in Radarr or Sonarr, run a preview from
 inside the running container:
 
@@ -93,8 +95,8 @@ letting a changed `recyclarr.yml` sync for the first time.
 ## First-sync caution
 
 The first sync takes ownership of the profiles and custom formats above.
-Preview it first (`sync --preview`, with `--log debug` to see the per-format
-diff; Recyclarr 8 reports only a summary at the default level).
+Preview it first with `sync --preview`; check the per-instance changes before
+running `sync`.
 
 Profiles were renamed to the guide names before adoption so Recyclarr updates
 them in place instead of creating duplicates. `delete_old_custom_formats:
