@@ -15,3 +15,7 @@ resource_providers:
     type: custom-formats
     service: sonarr
     path: custom-formats/sonarr
+
+server:
+  schedule:
+    cron: "0 4 * * *"
