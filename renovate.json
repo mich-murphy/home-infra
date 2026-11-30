@@ -77,6 +77,11 @@
       "versioning": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)-ls(?<build>.+)$"
     },
     {
+      "description": "Exclude the older Sonarr image builds that sort higher after LinuxServer reset its build counter",
+      "matchPackageNames": ["ghcr.io/linuxserver/sonarr"],
+      "allowedVersions": "!/^4\\.0\\.20\\.3014-ls32[5-9]$/"
+    },
+    {
       "description": "Linuxserver.io Arrs",
       "matchPackageNames": [
         "/^(gh|ls)cr\\.io\\/linuxserver\\/(radarr|sonarr|lidarr|prowlarr)/"
