@@ -14,9 +14,3 @@ variable "unifi_user_group_name" {
   type    = string
   default = "Default"
 }
-
-variable "sonos_wlan_psk_field" {
-  type        = string
-  description = "1Password WLAN field used for the Sonos SSID PSK. Defaults to dflt until a dedicated sonos field exists."
-  default     = "dflt"
-}

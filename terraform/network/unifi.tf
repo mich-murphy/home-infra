@@ -26,13 +26,14 @@ resource "unifi_network" "vlan" {
   third_party_gateway = true
 }
 
-# DFLT — WPA3 transition (Apple TV and AV gear share this subnet; mDNS stays native).
+# DFLT — WPA3 only (all wireless clients are Apple devices; Apple TV is wired; mDNS stays native).
 resource "unifi_wlan" "dflt" {
   name           = "madviLANy"
   security       = "wpapsk"
   passphrase     = local.psk["dflt"].value
-  wpa3           = { support = true, transition = true, fast_roaming = true }
-  pmf_mode       = "optional"
+  wpa3           = { support = true, transition = false, fast_roaming = true }
+  pmf_mode       = "required"
+  wlan_bands     = ["2g", "5g", "6g"] # 6 GHz needs SAE + PMF required
   bss_transition = true
   iapp_enabled   = true
   group_rekey    = 0
@@ -64,6 +65,7 @@ resource "unifi_wlan" "kds" {
   passphrase     = local.psk["kds"].value
   wpa3           = { support = true, transition = false, fast_roaming = true }
   pmf_mode       = "required"
+  wlan_bands     = ["2g", "5g", "6g"]
   bss_transition = true
   iapp_enabled   = true
   group_rekey    = 0
@@ -115,35 +117,6 @@ resource "unifi_wlan" "gst" {
   is_guest      = false
   l2_isolation  = true
   network_id    = unifi_network.vlan["gst"].id
-  ap_group      = { ids = [data.unifi_ap_group.default.id] }
-  user_group_id = data.unifi_client_qos_rate.default.id
-}
-
-# Sonos legacy compatibility (WPA2 only, no PMF). Stays on DFLT so mDNS remains
-# native. The speaker still uses it: move it to madviLANy (or wire it) before
-# removing this, then delete the SSID with a `removed` block.
-resource "unifi_wlan" "sonos" {
-  name                       = "madviLANy-sonos"
-  security                   = "wpapsk"
-  passphrase                 = local.psk[var.sonos_wlan_psk_field].value
-  wpa3                       = { support = false, transition = false }
-  pmf_mode                   = "disabled"
-  iapp_enabled               = true
-  group_rekey                = 3600
-  dtim_mode                  = "default" # 1 (2.4 GHz) / 3 (5 GHz) / 3 (6 GHz)
-  wlan_band                  = "both"
-  wlan_bands                 = ["2g", "5g"]
-  no2ghz_oui                 = false
-  minrate_setting_preference = "auto"
-  minimum_data_rate_2g_kbps  = 1000
-  minimum_data_rate_5g_kbps  = 6000
-
-  mac_filter = {
-    enabled = false
-    policy  = "allow"
-  }
-
-  network_id    = unifi_network.vlan["dflt"].id
   ap_group      = { ids = [data.unifi_ap_group.default.id] }
   user_group_id = data.unifi_client_qos_rate.default.id
 }
@@ -207,10 +180,6 @@ import {
   id = "6a236937239387a52956feb2"
 }
 
-import {
-  to = unifi_wlan.sonos
-  id = "6a2751c83f86501dff4d2697"
-}
 
 import {
   to = unifi_device.ap["ap1"]
