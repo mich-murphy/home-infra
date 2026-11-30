@@ -22,7 +22,7 @@
   },
   "packageRules": [
     {
-      "description": "Never automerge major or minor updates to high-risk infrastructure; PRs are still raised automatically. Digest and patch updates are automerged by the final rule",
+      "description": "Never automerge major or minor updates to high-risk infrastructure; PRs are still raised automatically. Digest and patch updates can still automerge under the general rule below",
       "matchPackageNames": [
         "/^ghcr\\.io\\/immich-app\\//",
         "/^hashicorp\\/terraform$/",
@@ -103,7 +103,7 @@
       "enabled": false
     },
     {
-      "description": "Automerge low-risk updates for every package: digests, pins and patch releases. Must stay below the rules above so it overrides them",
+      "description": "Automerge digests, pins and patch releases unless a package-specific exception below overrides this default",
       "matchUpdateTypes": [
         "digest",
         "pinDigest",
@@ -111,6 +111,14 @@
         "patch"
       ],
       "automerge": true
+    },
+    {
+      "description": "Private trackers whitelist exact qBittorrent client versions. Manually approve image updates, including digest-only updates, after checking each tracker's allowed-client list",
+      "matchPackageNames": [
+        "/^(gh|ls)cr\\.io\\/linuxserver\\/qbittorrent/"
+      ],
+      "automerge": false,
+      "dependencyDashboardApproval": true
     }
   ]
 }
