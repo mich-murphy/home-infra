@@ -33,6 +33,16 @@ routeros_vlan1_untagged_ports:
   - ether8 # UniFi AP 2 trunk (native MGMT)
   - ether5 # MGMT access
 
+# Guest isolation across APs. UniFi l2_isolation only covers clients on the same
+# AP; the RB5009 switch chip would otherwise bridge GST frames between ether4 and
+# ether8 in hardware. A switch rule sends AP-port GST frames to the CPU only, and
+# a bridge filter drops any that the software bridge would forward AP-to-AP.
+routeros_switch: switch1
+routeros_ap_ports:
+  - ether4
+  - ether8
+routeros_guest_vlan: "{{ network.vlans | selectattr('name', 'equalto', 'gst') | first }}"
+
 routeros_mgmt_subnet: "{{ network.mgmt.subnet }}"
 routeros_admin_station: 10.77.1.241 # this Mac (MGMT) — see note: DHCP, reserve a lease before default-drop
 routeros_ipmi_host: "{{ network.mgmt.ipmi }}" # Proxmox IPMI/BMC

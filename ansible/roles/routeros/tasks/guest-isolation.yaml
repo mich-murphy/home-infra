@@ -1,0 +1,42 @@
+---
+# Without this, GST frames between AP 1 and AP 2 are switched in hardware and
+# never reach the router firewall. Only VLAN-tagged GST frames are matched, so
+# MGMT and the other VLANs keep hardware switching.
+- name: Send GST frames from AP ports to the switch CPU only
+  community.routeros.api_modify:
+    path: interface ethernet switch rule
+    handle_absent_entries: remove
+    restrict:
+      - field: comment
+        regex: ".*managed: routeros role.*"
+    data:
+      - switch: "{{ routeros_switch }}"
+        ports: "{{ routeros_ap_ports | join(',') }}"
+        vlan-id: "{{ routeros_guest_vlan.id }}"
+        new-dst-ports: "{{ routeros_switch }}-cpu"
+        comment: "GST from APs to CPU only (managed: routeros role)"
+
+- name: Drop GST frames the software bridge would forward between AP ports
+  community.routeros.api_modify:
+    path: interface bridge filter
+    handle_absent_entries: remove
+    restrict:
+      - field: chain
+        values:
+          - forward
+      - field: comment
+        regex: ".*managed: routeros role.*"
+    data: "{{ _routeros_guest_filter | from_yaml }}"
+  vars:
+    _routeros_guest_filter: |
+      {% for src in routeros_ap_ports %}
+      {% for dst in routeros_ap_ports if dst != src %}
+      - chain: forward
+        in-interface: "{{ src }}"
+        out-interface: "{{ dst }}"
+        mac-protocol: vlan
+        vlan-id: {{ routeros_guest_vlan.id }}
+        action: drop
+        comment: "GST drop {{ src }} to {{ dst }} (managed: routeros role)"
+      {% endfor %}
+      {% endfor %}

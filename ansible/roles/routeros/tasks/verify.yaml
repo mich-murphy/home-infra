@@ -330,3 +330,38 @@
     _forward_comments: "{{ _forward_filter_records | map(attribute='comment', default='') | list }}"
     _default_drop_index: "{{ _forward_comments.index('DEFAULT DROP (managed: routeros role)') }}"
   when: routeros_enable_default_drop | bool
+
+- name: Verify guest isolation switch rule and bridge filters
+  community.routeros.api:
+    path: "{{ item }}"
+  loop:
+    - interface ethernet switch rule
+    - interface bridge filter
+  register: _routeros_verify_guest_isolation
+  check_mode: false
+
+- name: Assert GST is isolated between AP ports
+  ansible.builtin.assert:
+    that:
+      - "_guest_rules | length == 1"
+      - "(_guest_rules | first)['vlan-id'] | int == routeros_guest_vlan.id | int"
+      - "not ((_guest_rules | first).invalid | default(false) | bool)"
+      - "_guest_filters | length == (routeros_ap_ports | length) * ((routeros_ap_ports | length) - 1)"
+    fail_msg: GST cross-AP isolation (switch rule or bridge filters) is missing or invalid.
+  vars:
+    _guest_rules: >-
+      {{
+        _routeros_verify_guest_isolation.results[0].msg
+        | select('mapping')
+        | selectattr('comment', 'defined')
+        | selectattr('comment', 'search', '^GST from APs to CPU only')
+        | list
+      }}
+    _guest_filters: >-
+      {{
+        _routeros_verify_guest_isolation.results[1].msg
+        | select('mapping')
+        | selectattr('comment', 'defined')
+        | selectattr('comment', 'search', '^GST drop ether')
+        | list
+      }}
