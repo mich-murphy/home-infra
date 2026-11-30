@@ -44,6 +44,15 @@ the host, and Docker silently creates an empty directory in its place: the
 container starts with a directory where the file should be. Turn this on for
 any stack whose compose file uses a `./`-relative bind mount.
 
+Enable **Force redeployment** in Portainer's Git update settings for Recyclarr
+and every other stack that uses `./`-relative bind mounts. On a new commit,
+Portainer re-clones the repository under `/srv/portainer`. If it does not
+recreate the containers, their binds still point to the deleted files and
+directories from the previous checkout. Recyclarr can then see an old
+`recyclarr.yml` and an empty `custom-formats/` directory, and its sync fails.
+After a Git update, confirm that Portainer recreated the container and that
+it can read the updated files.
+
 Portainer remains the authoritative record for credential identity, polling
 interval, webhook token, and per-stack environment values because these are
 secret-bearing or controller-specific. Audit them in the Portainer UI after a
@@ -78,6 +87,15 @@ The active encoding path is `/cache/transcodes` on the local named disk cache.
 Compose no longer declares the old `/transcode` tmpfs mount, but that unused
 mount remains in the running container until a Portainer-managed recreation.
 Actual transcoding/playback was not tested as part of this cleanup.
+
+## qBittorrent updates
+
+Private trackers such as MyAnonamouse (MAM) whitelist exact qBittorrent client
+versions. The image is pinned, and Renovate requires Dependency Dashboard
+approval for all qBittorrent image updates, including digest-only updates.
+Before approving an update, check the allowed-client list for every private
+tracker you use, including [MAM's allowed-client list](https://www.myanonamouse.net/tor/allowed_clients.php).
+Keep the current pin if any tracker has not approved the proposed version.
 
 ## Monitoring configuration
 

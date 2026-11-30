@@ -65,8 +65,14 @@ The compose file bind-mounts `recyclarr.yml`, `settings.yml`, and
 `recyclarr-data` volume that holds Recyclarr's own state (guide cache and
 logs).
 
-**Before the first deploy**, enable **"Enable relative path volumes"** on the
-stack in Portainer — see [docs/docker-deployment.md](docker-deployment.md).
+**Before the first deploy**, turn on **Enable relative path volumes** and
+**Force redeployment** for the stack in Portainer. Portainer re-clones the
+repository under `/srv/portainer` on a new commit. Without container recreation,
+Recyclarr can see an old `recyclarr.yml` and an empty `custom-formats/` directory.
+After an update, confirm the container was recreated, check for JSON files in
+`/config/custom-formats/radarr` and `/config/custom-formats/sonarr`, and run the
+preview below. See [Docker deployment ownership](docker-deployment.md) for the
+Portainer settings.
 
 `docker/recyclarr/compose.yml` declares the environment values the stack
 requires: a timezone, the Radarr and Sonarr API keys, and a dedicated
