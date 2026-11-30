@@ -14,7 +14,7 @@
       - switch: "{{ routeros_switch }}"
         ports: "{{ routeros_ap_ports | join(',') }}"
         vlan-id: "{{ routeros_guest_vlan.id }}"
-        new-dst-ports: "{{ routeros_switch }}-cpu"
+        redirect-to-cpu: true # 88E6393X rejects switch1-cpu in new-dst-ports
         comment: "GST from APs to CPU only (managed: routeros role)"
 
 - name: Drop GST frames the software bridge would forward between AP ports
