@@ -50,6 +50,12 @@
       "separateMultipleMajor": true
     },
     {
+      "description": "Nextcloud 35 supports PostgreSQL through 18; revisit this cap when Nextcloud supports PostgreSQL 19",
+      "matchFileNames": ["docker/nextcloud/compose.yml"],
+      "matchPackageNames": ["postgres"],
+      "allowedVersions": "<19"
+    },
+    {
       "description": "Linuxserver.io Qbittorrent",
       "matchPackageNames": [
         "/^(gh|ls)cr\\.io\\/linuxserver\\/qbittorrent/"
