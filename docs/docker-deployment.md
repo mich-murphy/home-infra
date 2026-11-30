@@ -31,27 +31,27 @@ For the ordinary Git-connected stacks:
 - environment values and secrets: follow each stack's policy; never commit them;
 - update policy: enable Portainer's Git polling or webhook for every stack.
 
-The `recyclarr` stack bind-mounts files that live next to its `compose.yml` in
-Git (`./recyclarr.yml`, `./settings.yml`, and `./custom-formats/`). Portainer
-only resolves these
-relative paths when the stack has **"Enable relative path volumes"** turned
-on in its Git stack settings, with **Local filesystem path** set to
-`/srv/portainer` (created by the `docker-host` role). Portainer's unpacker
-clones the repository beneath that directory on the host and rewrites the
-`./` mounts to point into the clone. Without it, the daemon resolves the
-relative path inside Portainer's own data volume, which does not exist on
-the host, and Docker silently creates an empty directory in its place: the
-container starts with a directory where the file should be. Turn this on for
-any stack whose compose file uses a `./`-relative bind mount.
+### Git-backed bind mounts
 
-Enable **Force redeployment** in Portainer's Git update settings for Recyclarr
-and every other stack that uses `./`-relative bind mounts. On a new commit,
-Portainer re-clones the repository under `/srv/portainer`. If it does not
-recreate the containers, their binds still point to the deleted files and
-directories from the previous checkout. Recyclarr can then see an old
-`recyclarr.yml` and an empty `custom-formats/` directory, and its sync fails.
-After a Git update, confirm that Portainer recreated the container and that
-it can read the updated files.
+Portainer deletes and re-clones Git checkouts on redeploy. Compose does not
+recreate a container whose definition is unchanged, so a `./` file or directory
+bind into the clone can keep pointing to a deleted inode. Recyclarr saw an old
+`recyclarr.yml` and an empty `custom-formats/` directory, causing sync to fail.
+**Force redeployment** did not recreate that container; it made Portainer
+re-clone on every poll.
+
+For any new stack that uses a `./` bind, enable **Enable relative path volumes**
+and set **Local filesystem path** to `/srv/portainer` so Portainer unpacks the
+checkout onto the host. That setting alone does not make the bind safe. For
+files the app must reread without a restart, bind a verified stable ancestor
+read-only and configure the app to resolve files beneath it, or use another
+Git-backed delivery method. If a direct `./` bind is unavoidable, verify actual
+container recreation after every re-clone; do not rely on **Force redeployment**.
+
+[Recyclarr](recyclarr.md#deployment) uses a stable ancestor bind instead of
+`./` binds. Keep **Enable relative path volumes** on so Portainer still places
+the checkout on the host. Turn **Force redeployment** off and leave Git polling
+or the webhook enabled.
 
 Portainer remains the authoritative record for credential identity, polling
 interval, webhook token, and per-stack environment values because these are
@@ -92,7 +92,8 @@ Actual transcoding/playback was not tested as part of this cleanup.
 
 Private trackers such as MyAnonamouse (MAM) whitelist exact qBittorrent client
 versions. The image is pinned, and Renovate requires Dependency Dashboard
-approval for all qBittorrent image updates, including digest-only updates.
+approval for all qBittorrent image updates, including digest-only updates
+([#2084](https://github.com/mich-murphy/home-infra/pull/2084)).
 Before approving an update, check the allowed-client list for every private
 tracker you use, including [MAM's allowed-client list](https://www.myanonamouse.net/tor/allowed_clients.php).
 Keep the current pin if any tracker has not approved the proposed version.

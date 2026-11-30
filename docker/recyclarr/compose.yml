@@ -14,8 +14,7 @@ services:
     # media, so the image default is used as-is.
     cap_drop:
       - ALL
-    # Recyclarr only writes under /config (its cache, logs and repo clones);
-    # everything else is read-only, with a tmpfs for scratch files.
+    # Keep writable state and caches on the existing /config volume.
     read_only: true
     tmpfs:
       - /tmp
@@ -26,11 +25,20 @@ services:
       - RADARR_API_KEY=${RADARR_API_KEY}
       - SONARR_API_KEY=${SONARR_API_KEY}
       - RECYCLARR_API_KEY=${RECYCLARR_API_KEY}
+      - RECYCLARR_CONFIG_DIR=/portainer-stacks/recyclarr/home-infra/docker/recyclarr
+      - RECYCLARR_DATA_DIR=/config
+      - RECYCLARR_STATE_DIR=/config/state
     volumes:
       - recyclarr-data:/config
-      - ./recyclarr.yml:/config/recyclarr.yml:ro
-      - ./settings.yml:/config/settings.yml:ro
-      - ./custom-formats:/config/custom-formats:ro
+      # Portainer replaces the stack and repo directories on each re-clone.
+      # Bind their stable parent so each lookup reaches the current checkout.
+      - type: bind
+        source: /srv/portainer/portainer-compose-unpacker/stacks
+        target: /portainer-stacks
+        read_only: true
+        bind:
+          create_host_path: false
+          recursive: disabled
     # Keep the authenticated Recyclarr server private; no host port or router.
     restart: unless-stopped
 
