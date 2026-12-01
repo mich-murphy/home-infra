@@ -130,11 +130,6 @@ Prefer an outbound agent connection or a stable, automatically reconciled
 source-pinned policy as the durable follow-up. Do not open the agent port to
 ordinary LAN clients to work around this dependency.
 
-Portainer's 2026-10-07 controller inventory did not include the running
-`jellyplex-watched` project. Its entry in the desired inventory is not proof of
-controller ownership; reconcile that separate drift without deleting the
-running watched-state service as part of retirement.
-
 ## Removing a stack
 
 Deleting a Compose directory does not decommission its Portainer stack: remove

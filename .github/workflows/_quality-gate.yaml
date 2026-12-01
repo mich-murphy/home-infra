@@ -78,7 +78,6 @@ jobs:
           NEXTCLOUD_DB_PASSWORD: ci-placeholder
           NEXTCLOUD_REDIS_PASSWORD: ci-placeholder
           PLEX_CLAIM: ci-placeholder
-          JELLYPLEX_JELLYFIN_TOKEN: ci-placeholder
           JELLYFIN_URL: http://jellyfin:8096
           QBITTORRENT_URL: http://qbittorrent:8080
           QBITTORRENT_USERNAME: ci-placeholder
@@ -86,7 +85,6 @@ jobs:
           LIDARR_URL: http://lidarr:8686
           SONARR_URL: http://sonarr:8989
           TAUTULLI_URL: http://tautulli:8181
-          JELLYPLEX_PLEX_TOKEN: ci-placeholder
           TZ: Australia/Melbourne
           UPLOAD_LOCATION: /tmp/immich-upload
         run: |

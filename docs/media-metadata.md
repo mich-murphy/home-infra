@@ -50,7 +50,7 @@ The YouTube section must use the NFO agent. With the online TV agent every
 channel's videos were pooled into one show because Pinchflat's date-based
 episode numbers collide across channels. Changing the agent on an existing
 section does not split the pooled show; the section had to be deleted and
-re-created (watched state comes back from Jellyfin via jellyplex-watched).
+re-created. Plex and Jellyfin no longer sync watched state.
 
 Unmatched movies (`local://` guid) are usually new imports the agent has not
 matched yet; "Refresh metadata" on the item matches it from the folder id.

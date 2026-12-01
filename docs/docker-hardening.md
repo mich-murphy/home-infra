@@ -33,7 +33,6 @@ services:
 - `arrs`: `radarr`, `sonarr`, `lidarr`, `prowlarr`
 - `downloads`: `qbittorrent`, `sabnzbd`
 - `immich`: `redis`, `database`
-- `jellyplex-watched`: `jellyplex-watched`
 - `miniflux`: `miniflux-db`
 - `nextcloud`: `nextcloud`, `nextcloud-cron`, `nextcloud-postgres`, `nextcloud-redis`
 - `plex`: `plex`, `tautulli`
