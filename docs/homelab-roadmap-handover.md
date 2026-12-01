@@ -171,9 +171,9 @@ recreation. Preparing/reviewing a branch does not require waiting for physical w
   upgrades. Verify persisted disk scratch path, absence of old tmpfs, QSV device
   access and an actual hardware-transcode/playback test. Add appropriate disk
   free-space alerting and application-safe scratch cleanup/limit policy.
-- Reconcile `jellyplex-watched`: running project was absent from Portainer's
-  controller inventory. Adopt/redeploy through the intended owner only after
-  capturing existing settings/secrets; do not delete a working service blindly.
+- Removed: `jellyplex-watched` was a host-path Compose project absent from
+  Portainer's controller inventory. The service was retired on 2026-12-01
+  rather than adopted into Portainer.
 - Run source and live ownership/drift checks. Inventory membership alone is not
   evidence of actual Portainer ownership.
 

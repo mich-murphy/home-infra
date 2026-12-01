@@ -179,7 +179,6 @@ settings are described in [docs/media-metadata.md](docs/media-metadata.md).
 | **wallabag**         | Wallabag, MariaDB, Redis                       |
 | **pinchflat**        | Pinchflat (YouTube archival)                   |
 | **beszel**           | Infrastructure monitoring                      |
-| **jellyplex-watched** | Jellyfin/Plex watched-state sync              |
 
 ### Conventions
 

@@ -27,7 +27,7 @@ check_normalized_file() {
     # entrypoints need root-owned volume initialisation. It is not a default
     # for every service that happens to use cap_drop ALL.
     case "${label}" in
-      arrs/radarr|arrs/sonarr|arrs/lidarr|arrs/prowlarr|downloads/qbittorrent|downloads/sabnzbd|immich/redis|immich/database|jellyplex-watched/jellyplex-watched|miniflux/miniflux-db|nextcloud/nextcloud|nextcloud/nextcloud-cron|nextcloud/nextcloud-postgres|nextcloud/nextcloud-redis|plex/plex|plex/tautulli|wallabag/wallabag|wallabag/db|wallabag/redis)
+      arrs/radarr|arrs/sonarr|arrs/lidarr|arrs/prowlarr|downloads/qbittorrent|downloads/sabnzbd|immich/redis|immich/database|miniflux/miniflux-db|nextcloud/nextcloud|nextcloud/nextcloud-cron|nextcloud/nextcloud-postgres|nextcloud/nextcloud-redis|plex/plex|plex/tautulli|wallabag/wallabag|wallabag/db|wallabag/redis)
         case "${capability}" in
           CHOWN|SETUID|SETGID|DAC_OVERRIDE|FOWNER|KILL) return 0 ;;
         esac
