@@ -1,0 +1,11 @@
+---
+- name: Reconcile the role-owned Plex LAN DNS record
+  community.routeros.api_modify:
+    path: ip dns static
+    handle_absent_entries: ignore
+    restrict:
+      - field: comment
+        values:
+          - "{{ routeros_plex_dns_record.comment }}"
+    data:
+      - "{{ routeros_plex_dns_record }}"

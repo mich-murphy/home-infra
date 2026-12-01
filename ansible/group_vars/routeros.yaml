@@ -93,6 +93,15 @@ routeros_wan_egress_subnets: >-
 
 routeros_default_dns: "{{ network.mgmt.gateway }}"
 
+# Exact-name LAN answer; public DNS and sibling names are unchanged.
+routeros_plex_dns_record:
+  name: plex.local.elmurphy.com
+  type: A
+  address: "{{ routeros_docker_host_srv_ip }}"
+  match-subdomain: false
+  disabled: false
+  comment: "Plex LAN DNS (managed: routeros role)"
+
 # MGMT DHCP stays on the raw bridge; pin critical leases for recovery.
 routeros_dhcp_lease_time: 1d
 # Reservation MACs live in vaulted secrets.yaml.

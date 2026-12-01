@@ -76,6 +76,24 @@ To run only the live checks, use the role's `verify` tags:
 ansible-playbook run.yaml --vault-password-file .vaultpass --limit routeros --tags verify
 ```
 
+## Plex LAN DNS
+
+The role configures one static A record on the router: `plex.local.elmurphy.com`
+points to `docker-host` on SRV. It does not override other names or change public
+DNS. The DNS task only reconciles the Plex record with its role-managed comment
+and leaves existing unrelated records alone.
+
+Confirm reachability before applying. DFLT and KDS can reach the SRV HTTPS
+listener; MGMT, GST, and DMZ cannot under the strict policy. Clients on those
+networks that use RouterOS DNS lose access even with Tailscale enabled if
+Tailscale forwards this name to the router. Do not deploy until those clients
+have an approved DNS or routing mitigation.
+
+To preview just the static record, use `--tags dns --check --diff` with the normal
+run command. Check `/ip dns static print` for conflicting exact-name, subdomain,
+or regexp records. After an approved apply, run `dig @10.77.1.1 plex.local.elmurphy.com +short`
+to confirm the SRV answer, then test HTTPS from DFLT or KDS.
+
 ## Scaffold / Recovery Run
 
 A scaffold/recovery run explicitly overrides both strict defaults to false.

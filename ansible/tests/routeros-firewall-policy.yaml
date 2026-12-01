@@ -45,6 +45,16 @@
         - 'DFLT -> Docker host HTTPS (managed: routeros role)'
         - 'KDS -> Docker host media HTTPS (managed: routeros role)'
 
+    - name: Point only the Plex hostname at the Docker host HTTPS destination
+      ansible.builtin.assert:
+        that:
+          - routeros_plex_dns_record.name == 'plex.local.elmurphy.com'
+          - routeros_plex_dns_record.type == 'A'
+          - routeros_plex_dns_record.address == network.infrastructure.docker_host
+          - not routeros_plex_dns_record['match-subdomain']
+          - not routeros_plex_dns_record.disabled
+          - "routeros_plex_dns_record.comment is search('managed: routeros role')"
+
     - name: Admit Tailscale direct UDP only between internal nodes, after isolation drops
       vars:
         ts: 'Tailscale direct path between internal nodes (managed: routeros role)'

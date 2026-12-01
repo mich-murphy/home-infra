@@ -365,3 +365,25 @@
         | selectattr('comment', 'search', '^GST drop ether')
         | list
       }}
+
+- name: Read exact-name Plex DNS records
+  community.routeros.api:
+    path: ip dns static
+    query: ".id name type address comment match-subdomain disabled WHERE name == {{ routeros_plex_dns_record.name }}"
+  register: _routeros_verify_plex_dns
+  check_mode: false
+
+- name: Assert a single enabled, exact-name Plex A record points to the SRV address
+  ansible.builtin.assert:
+    that:
+      - _plex_records | length == 1
+      - _plex_record.name == routeros_plex_dns_record.name
+      - _plex_record.type == 'A'
+      - _plex_record.address == routeros_docker_host_srv_ip
+      - _plex_record.comment == routeros_plex_dns_record.comment
+      - not (_plex_record.disabled | default(false) | bool)
+      - not (_plex_record['match-subdomain'] | default(false) | bool)
+    fail_msg: Plex DNS must have exactly one enabled, role-owned A record pointing to Docker host on SRV.
+  vars:
+    _plex_records: "{{ _routeros_verify_plex_dns.msg | select('mapping') | list }}"
+    _plex_record: "{{ _plex_records | first }}"
