@@ -1,5 +1,8 @@
 ---
 # Reconcile managed rules only; leave defconf/WAN rules alone.
+- name: Check the defconf baseline before relying on it
+  ansible.builtin.import_tasks: baseline.yaml
+
 - name: Reconcile the complete role-owned internal address-list
   community.routeros.api_modify:
     path: ip firewall address-list
@@ -106,11 +109,18 @@
         regex: ".*managed: routeros role.*"
     data: "{{ _routeros_forward_policy }}"
 
-- name: Redirect KDS plain DNS to the router
+- name: Reconcile KDS DNS to the filtered resolver
   community.routeros.api_modify:
     path: ip firewall nat
-    handle_absent_entries: ignore
-    data: "{{ _routeros_kds_dns_redirect_policy }}"
+    handle_absent_entries: remove
+    handle_entries_content: remove_as_much_as_possible
+    restrict:
+      - field: chain
+        values:
+          - dstnat
+      - field: comment
+        regex: "^KDS .*DNS.*managed: routeros role.*"
+    data: "{{ _routeros_kds_dns_policy }}"
 
 - name: Reconcile qBittorrent peer dst-nat policy
   community.routeros.api_modify:
@@ -125,11 +135,21 @@
         regex: ".*qBittorrent peers.*managed: routeros role.*"
     data: "{{ _routeros_qbittorrent_dstnat_policy }}"
 
-- name: Masquerade all internal sources out the WAN
+# defconf already masquerades out the WAN list (asserted in verify.yaml); remove
+# the role's duplicate, which never matched.
+- name: Remove the duplicate role-owned masquerade
   community.routeros.api_modify:
     path: ip firewall nat
-    handle_absent_entries: ignore
-    data: "{{ _routeros_masquerade_policy }}"
+    handle_absent_entries: remove
+    handle_entries_content: remove_as_much_as_possible
+    restrict:
+      - field: chain
+        values:
+          - srcnat
+      - field: comment
+        values:
+          - "masquerade (managed: routeros role)"
+    data: []
 
 - name: Query managed forward rule order
   community.routeros.api:

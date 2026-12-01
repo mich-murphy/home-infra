@@ -1,0 +1,44 @@
+---
+# The role relies on these defconf rules (connection-state handling, fasttrack,
+# WAN masquerade) instead of keeping managed copies. Fail before reconciling if
+# any is missing, disabled, or sits below the first managed rule in its chain.
+- name: Read filter and NAT rules for the defconf baseline check
+  community.routeros.api:
+    path: "{{ item }}"
+  loop:
+    - ip firewall filter
+    - ip firewall nat
+  register: _routeros_baseline_rules
+  check_mode: false
+
+- name: Assert the defconf baseline is present and ahead of managed rules
+  ansible.builtin.assert:
+    that:
+      - _matches | length > 0
+      - _chain_rules.index(_matches | first) < _first_managed_index | int
+    fail_msg: "Missing, disabled or misplaced defconf rule the role depends on: {{ item }}"
+  loop: "{{ routeros_defconf_baseline }}"
+  loop_control:
+    label: "{{ item.chain }}: {{ item.comment }}"
+  vars:
+    _rules: "{{ _routeros_baseline_rules.results[0 if item.table == 'filter' else 1].msg | select('mapping') | list }}"
+    # RouterOS omits `disabled` on enabled rules; default it so filters can test it.
+    _raw_chain_rules: "{{ _rules | selectattr('chain', 'equalto', item.chain) | list }}"
+    _chain_rules: >-
+      {{
+        ([{'disabled': false}] * (_raw_chain_rules | length))
+        | zip(_raw_chain_rules) | map('list') | map('combine') | list
+      }}
+    _chain_comments: "{{ _chain_rules | map(attribute='comment', default='') | list }}"
+    _matches: >-
+      {{
+        _chain_rules
+        | selectattr('comment', 'defined')
+        | selectattr('comment', 'equalto', item.comment)
+        | selectattr('action', 'equalto', item.action)
+        | rejectattr('disabled')
+        | list
+      }}
+    _managed_comments: "{{ _chain_comments | select('search', 'managed: routeros role') | list }}"
+    _first_managed_index: >-
+      {{ _chain_comments.index(_managed_comments | first) if _managed_comments | length > 0 else _chain_comments | length }}

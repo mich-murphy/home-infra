@@ -93,6 +93,32 @@ routeros_wan_egress_subnets: >-
 
 routeros_default_dns: "{{ network.mgmt.gateway }}"
 
+# LAN answer for every service name (dns.yaml). Clients that can reach SRV:443
+# (MGMT, DFLT, KDS via the forward allows) use Traefik natively; GST gets a
+# public resolver from DHCP so it keeps the tailnet answer.
+routeros_local_dns_record:
+  name: local.elmurphy.com
+  match-subdomain: true
+  type: A
+  address: "{{ routeros_docker_host_srv_ip }}"
+  comment: "Local services on SRV (managed: routeros role)"
+
+# defconf rules the role depends on instead of keeping managed copies
+# (baseline.yaml asserts each is enabled and above the managed rules).
+routeros_defconf_baseline:
+  - { table: filter, chain: input, action: accept, comment: "defconf: accept established,related,untracked" }
+  - { table: filter, chain: input, action: drop, comment: "defconf: drop invalid" }
+  - { table: filter, chain: forward, action: fasttrack-connection, comment: "defconf: fasttrack" }
+  - { table: filter, chain: forward, action: accept, comment: "defconf: accept established,related, untracked" }
+  - { table: filter, chain: forward, action: drop, comment: "defconf: drop invalid" }
+  - { table: nat, chain: srcnat, action: masquerade, comment: "defconf: masquerade" }
+
+# Router L2 services (MAC-Winbox, MAC ping, neighbour discovery) answer here only.
+routeros_mgmt_interface_list: MGMT
+routeros_mgmt_interfaces: "{{ [routeros_bridge, routeros_oob_port] + routeros_ap_ports }}"
+# AP ports are listed so LLDP-MED PoE+ negotiation keeps running on them; the
+# routed VLAN interfaces (GST, KDS, DFLT, SRV) and the DMZ stay out.
+
 # MGMT DHCP stays on the raw bridge; pin critical leases for recovery.
 routeros_dhcp_lease_time: 1d
 # Reservation MACs live in vaulted secrets.yaml.

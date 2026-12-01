@@ -52,6 +52,21 @@ optional final default drop.
 Internal subnets may reach each other on UDP 41641 (Tailscale's direct path),
 after the OOB, DMZ and GST isolation drops, so tailnet peers on different VLANs
 behind the same WAN IP connect directly instead of through a DERP relay.
+Router input ends in a managed `INPUT DROP`: only DHCP, DNS and ICMP from
+internal subnets, the DMZ allows, and MGMT/OOB management reach the router.
+Connection-state handling, fasttrack and WAN masquerade come from the defconf
+rules; `tasks/baseline.yaml` fails the run if any of them is missing, disabled
+or below the managed rules. MAC-Winbox, MAC ping and neighbour discovery answer
+only on the `MGMT` interface-list (bridge, OOB and the AP ports for LLDP PoE).
+
+KDS plain DNS (UDP/TCP 53, any destination) is dst-NATed to the filtering
+resolver handed out by DHCP (`dns` in `network/inventory.yaml`), so the filter
+can't be bypassed by asking the router or another resolver. DoT/DoQ are dropped.
+
+`tasks/dns.yaml` answers `*.local.elmurphy.com` with docker-host's SRV address,
+so LAN clients reach Traefik directly instead of through Tailscale; public DNS
+keeps the tailnet address for clients away from home. MGMT, DFLT and KDS may
+reach SRV:443. GST gets a public resolver from DHCP because it can't reach SRV.
 It also keeps `vlan-filtering` and managed `default-drop` enabled. The live router
 was verified in this state on 2026-06-06.
 

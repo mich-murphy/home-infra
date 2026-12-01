@@ -29,6 +29,10 @@
   ansible.builtin.import_tasks: firewall.yaml
   tags: [firewall]
 
+- name: LAN DNS overrides
+  ansible.builtin.import_tasks: dns.yaml
+  tags: [dns]
+
 - name: Bridge VLAN membership + filtering (lockout-risk flip is gated)
   ansible.builtin.import_tasks: bridge.yaml
   tags: [bridge]

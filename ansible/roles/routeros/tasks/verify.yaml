@@ -365,3 +365,82 @@
         | selectattr('comment', 'search', '^GST drop ether')
         | list
       }}
+
+- name: Verify the defconf baseline
+  ansible.builtin.import_tasks: baseline.yaml
+
+- name: Read input rules, KDS DNS NAT, LAN DNS and L2 service settings
+  community.routeros.api:
+    path: "{{ item }}"
+  loop:
+    - ip firewall filter
+    - ip firewall nat
+    - ip dns static
+    - tool mac-server
+    - tool mac-server mac-winbox
+    - ip neighbor discovery-settings
+  register: _routeros_verify_hardening
+  check_mode: false
+
+- name: Assert router input ends in the managed drop, in canonical order
+  ansible.builtin.assert:
+    that:
+      - _managed_input_comments == (_routeros_input_policy | map(attribute='comment') | list)
+      - (_input_rules | last).comment | default('') == 'INPUT DROP (managed: routeros role)'
+      - (_input_rules | last).action == 'drop'
+    fail_msg: Router input is not in canonical order or the final INPUT DROP is missing.
+  vars:
+    _input_rules: >-
+      {{
+        _routeros_verify_hardening.results[0].msg
+        | select('mapping')
+        | selectattr('chain', 'equalto', 'input')
+        | rejectattr('dynamic', 'true')
+        | list
+      }}
+    _managed_input_comments: >-
+      {{
+        _input_rules
+        | selectattr('comment', 'defined')
+        | selectattr('comment', 'search', 'managed: routeros role')
+        | map(attribute='comment')
+        | list
+      }}
+
+- name: Assert KDS DNS goes to the filtered resolver and no duplicate masquerade remains
+  ansible.builtin.assert:
+    that:
+      - _kds_nat | length == 2
+      - _kds_nat | map(attribute='action') | unique == ['dst-nat']
+      - _kds_nat | map(attribute='to-addresses') | unique == [_kds.dns]
+      - _kds_nat | rejectattr('src-address', 'equalto', _kds.subnet) | list | length == 0
+      - _managed_masq | length == 0
+    fail_msg: KDS DNS is not forced to {{ _kds.dns }}, or the duplicate managed masquerade is still present.
+  vars:
+    _kds: "{{ routeros_vlans | selectattr('name', 'equalto', 'kds') | first }}"
+    _nat: "{{ _routeros_verify_hardening.results[1].msg | select('mapping') | list }}"
+    _kds_nat: >-
+      {{ _nat | selectattr('comment', 'defined') | selectattr('comment', 'search', '^KDS .*DNS.*managed: routeros role') | list }}
+    _managed_masq: >-
+      {{ _nat | selectattr('comment', 'defined') | selectattr('comment', 'equalto', 'masquerade (managed: routeros role)') | list }}
+
+- name: Assert the LAN service record and MGMT-only L2 services
+  ansible.builtin.assert:
+    that:
+      - _dns | length == 1
+      - (_dns | first).address == routeros_docker_host_srv_ip
+      - (_dns | first)['match-subdomain'] | bool
+      - not ((_dns | first).disabled | default(false) | bool)
+      - (_routeros_verify_hardening.results[3].msg | first)['allowed-interface-list'] == routeros_mgmt_interface_list
+      - (_routeros_verify_hardening.results[4].msg | first)['allowed-interface-list'] == routeros_mgmt_interface_list
+      - (_routeros_verify_hardening.results[5].msg | first)['discover-interface-list'] == routeros_mgmt_interface_list
+    fail_msg: LAN DNS record or MGMT-only MAC server / discovery settings are wrong.
+  vars:
+    _dns: >-
+      {{
+        _routeros_verify_hardening.results[2].msg
+        | select('mapping')
+        | selectattr('name', 'defined')
+        | selectattr('name', 'equalto', routeros_local_dns_record.name)
+        | list
+      }}

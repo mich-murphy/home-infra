@@ -44,6 +44,46 @@
       loop:
         - 'DFLT -> Docker host HTTPS (managed: routeros role)'
         - 'KDS -> Docker host media HTTPS (managed: routeros role)'
+        - 'MGMT -> Docker host HTTPS (managed: routeros role)'
+
+    - name: Leave connection-state handling and masquerade to defconf
+      ansible.builtin.assert:
+        that:
+          - _routeros_input_policy | selectattr('connection-state', 'defined') | list | length == 0
+          - _routeros_forward_policy | selectattr('connection-state', 'defined') | list | length == 0
+          - "routeros_defconf_baseline | selectattr('comment', 'equalto', 'defconf: masquerade') | list | length == 1"
+
+    - name: End router input with a managed drop after the MGMT allow
+      vars:
+        input_comments: "{{ _routeros_input_policy | map(attribute='comment') | list }}"
+      ansible.builtin.assert:
+        that:
+          - input_comments | unique | length == input_comments | length
+          - "input_comments[-1] == 'INPUT DROP (managed: routeros role)'"
+          - (_routeros_input_policy | last).action == 'drop'
+          - (_routeros_input_policy | last).keys() | sort == ['action', 'chain', 'comment']
+          - "input_comments.index('MGMT -> router (managed: routeros role)') < input_comments.index('INPUT DROP (managed: routeros role)')"
+
+    - name: Force KDS plain DNS to the filtering resolver from DHCP
+      vars:
+        kds: "{{ network.vlans | selectattr('name', 'equalto', 'kds') | first }}"
+      ansible.builtin.assert:
+        that:
+          - _routeros_kds_dns_policy | map(attribute='protocol') | sort == ['tcp', 'udp']
+          - item.action == 'dst-nat'
+          - item['to-addresses'] == kds.dns
+          - item['src-address'] == kds.subnet
+          - item['dst-port'] | int == 53
+      loop: "{{ _routeros_kds_dns_policy }}"
+      loop_control:
+        label: "{{ item.protocol }}"
+
+    - name: Point the LAN service record at docker-host and keep GST off it
+      ansible.builtin.assert:
+        that:
+          - routeros_local_dns_record['match-subdomain'] | bool
+          - routeros_local_dns_record.address == network.infrastructure.docker_host
+          - (network.vlans | selectattr('name', 'equalto', 'gst') | first).dns is defined
 
     - name: Admit Tailscale direct UDP only between internal nodes, after isolation drops
       vars:

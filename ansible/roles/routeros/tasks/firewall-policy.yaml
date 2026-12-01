@@ -3,24 +3,14 @@
   ansible.builtin.set_fact:
     _routeros_input_policy: "{{ _routeros_input_policy_yaml | from_yaml }}"
     _routeros_forward_policy: "{{ _routeros_forward_policy_yaml | from_yaml }}"
-    _routeros_kds_dns_redirect_policy: "{{ _routeros_kds_dns_redirect_policy_yaml | from_yaml }}"
+    _routeros_kds_dns_policy: "{{ _routeros_kds_dns_policy_yaml | from_yaml }}"
     _routeros_qbittorrent_dstnat_policy: "{{ _routeros_qbittorrent_dstnat_policy_yaml | from_yaml }}"
-    _routeros_masquerade_policy:
-      - chain: srcnat
-        out-interface-list: WAN
-        action: masquerade
-        comment: "masquerade (managed: routeros role)"
   vars:
     _net: "{{ routeros_vlans | items2dict(key_name='name', value_name='subnet') }}"
+    # The defconf baseline (est/rel/untracked accept, invalid drop, ICMP, loopback,
+    # drop !LAN) sits above these rules and verify.yaml asserts it is present; the
+    # role does not duplicate it.
     _routeros_input_policy_yaml: |
-      - chain: input
-        connection-state: established,related
-        action: accept
-        comment: "input est/rel (managed: routeros role)"
-      - chain: input
-        connection-state: invalid
-        action: drop
-        comment: "input drop invalid (managed: routeros role)"
       {% for interface in routeros_lan_input_interfaces %}
       - chain: input
         in-interface: "{{ interface }}"
@@ -73,15 +63,12 @@
         src-address-list: router-admin
         action: accept
         comment: "MGMT -> router (managed: routeros role)"
-    _routeros_forward_policy_yaml: |
-      - chain: forward
-        connection-state: established,related
-        action: accept
-        comment: "fwd est/rel (managed: routeros role)"
-      - chain: forward
-        connection-state: invalid
+      - chain: input
         action: drop
-        comment: "fwd drop invalid (managed: routeros role)"
+        comment: "INPUT DROP (managed: routeros role)"
+    # defconf fasttrack, est/rel/untracked accept, invalid drop and WAN-not-dstnat
+    # drop sit above these rules (asserted in verify.yaml).
+    _routeros_forward_policy_yaml: |
       - chain: forward
         src-address: "{{ routeros_oob_subnet }}"
         action: drop
@@ -129,6 +116,15 @@
         dst-port: 443
         action: accept
         comment: "KDS -> Docker host media HTTPS (managed: routeros role)"
+      # *.local names resolve to the SRV address on the LAN (dns.yaml), including
+      # for tailnet clients whose MagicDNS forwards to the router.
+      - chain: forward
+        src-address: "{{ routeros_mgmt_subnet }}"
+        dst-address: "{{ routeros_docker_host_srv_ip }}"
+        protocol: tcp
+        dst-port: 443
+        action: accept
+        comment: "MGMT -> Docker host HTTPS (managed: routeros role)"
       - chain: forward
         src-address: "{{ _net.srv }}"
         dst-address: "{{ routeros_unifi_ctrl }}"
@@ -183,15 +179,19 @@
         action: drop
         comment: "DEFAULT DROP (managed: routeros role)"
       {% endif %}
-    _routeros_kds_dns_redirect_policy_yaml: |
+    # Send every KDS plain-DNS query to the filtering resolver handed out by
+    # DHCP. Redirecting to the router would use its unfiltered upstream.
+    _routeros_kds_dns_policy_yaml: |
+      {% set kds = routeros_vlans | selectattr('name', 'eq', 'kds') | first %}
       {% for protocol in ['udp', 'tcp'] %}
       - chain: dstnat
-        src-address: "{{ (routeros_vlans | selectattr('name', 'eq', 'kds') | first).subnet }}"
+        src-address: "{{ kds.subnet }}"
         protocol: "{{ protocol }}"
         dst-port: 53
-        action: redirect
+        action: dst-nat
+        to-addresses: "{{ kds.dns }}"
         to-ports: 53
-        comment: "KDS {{ 'TCP ' if protocol == 'tcp' else '' }}DNS redirect (managed: routeros role)"
+        comment: "KDS DNS to filtered resolver {{ protocol }} (managed: routeros role)"
       {% endfor %}
     _routeros_qbittorrent_dstnat_policy_yaml: |
       {% for protocol in routeros_qbittorrent_peer_protocols %}
