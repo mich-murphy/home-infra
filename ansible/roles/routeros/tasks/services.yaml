@@ -35,3 +35,49 @@
         address: "{{ routeros_mgmt_admin_sources }}"
       - name: www-ssl
         address: "{{ routeros_mgmt_admin_sources }}"
+
+# Layer-2 management (MAC-Winbox, MAC ping/telnet) and neighbour discovery
+# answer only on MGMT (raw bridge, untagged VLAN 1) and OOB, not on the routed
+# VLAN interfaces. LLDP to the APs still runs on the bridge ports, so PoE+
+# negotiation is unaffected.
+- name: MGMT interface-list
+  community.routeros.api_modify:
+    path: interface list
+    handle_absent_entries: ignore
+    data:
+      - name: "{{ routeros_mgmt_interface_list }}"
+        comment: "MGMT + OOB for L2 services (managed: routeros role)"
+
+- name: MGMT interface-list members
+  community.routeros.api_modify:
+    path: interface list member
+    handle_absent_entries: remove
+    restrict:
+      - field: list
+        values:
+          - "{{ routeros_mgmt_interface_list }}"
+    data: "{{ _routeros_mgmt_members | from_yaml }}"
+  vars:
+    _routeros_mgmt_members: |
+      {% for interface in routeros_mgmt_interfaces %}
+      - list: "{{ routeros_mgmt_interface_list }}"
+        interface: "{{ interface }}"
+        comment: "{{ interface }} in MGMT (managed: routeros role)"
+      {% endfor %}
+
+- name: Restrict MAC server and MAC-Winbox to MGMT
+  community.routeros.api_modify:
+    path: "{{ item }}"
+    handle_absent_entries: ignore
+    data:
+      - allowed-interface-list: "{{ routeros_mgmt_interface_list }}"
+  loop:
+    - tool mac-server
+    - tool mac-server mac-winbox
+
+- name: Restrict neighbour discovery to MGMT
+  community.routeros.api_modify:
+    path: ip neighbor discovery-settings
+    handle_absent_entries: ignore
+    data:
+      - discover-interface-list: "{{ routeros_mgmt_interface_list }}"
