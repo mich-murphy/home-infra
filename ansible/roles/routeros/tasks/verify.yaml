@@ -386,7 +386,7 @@
   ansible.builtin.assert:
     that:
       - _managed_input_comments == (_routeros_input_policy | map(attribute='comment') | list)
-      - (_input_rules | last).comment | default('') == 'INPUT DROP (managed: routeros role)'
+      - "(_input_rules | last).comment | default('') == 'INPUT DROP (managed: routeros role)'"
       - (_input_rules | last).action == 'drop'
     fail_msg: Router input is not in canonical order or the final INPUT DROP is missing.
   vars:
