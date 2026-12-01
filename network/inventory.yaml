@@ -16,6 +16,7 @@ network:
   infrastructure:
     truenas: 10.77.20.101
     docker_host: 10.77.20.246
+    proxmox_nfs: 10.77.20.10 # Proxmox host on SRV, /32, NFS to TrueNAS only
   vlans:
     - { id: 20, name: srv, subnet: 10.77.20.0/24, gateway: 10.77.20.1, pool_start: 10.77.20.50, pool_end: 10.77.20.250, wireless: false }
     - { id: 30, name: dflt, display_name: Mad Villainy, subnet: 10.77.30.0/24, gateway: 10.77.30.1, pool_start: 10.77.30.50, pool_end: 10.77.30.250, wireless: true }
