@@ -280,11 +280,12 @@ the special-vdev opportunity.
   storage" and maps all requests to the dedicated `nextcloud` user.
 - Export host restrictions currently set `hosts=[10.77.20.246]` for media,
   photos, music, audiobooks, and `owncloud`; `backups/proxmox` is restricted to
-  `hosts=[10.77.1.100]`. Export `networks` fields are empty. Removal of the
+  `hosts=[10.77.20.10]`, the Proxmox host's SRV NFS address (changed from
+  `10.77.1.100` on 2026-12-01; see [proxmox-host.md](proxmox-host.md#backups)). Export `networks` fields are empty. Removal of the
   authorized legacy Talos host `10.77.20.20` was completed for export IDs
   1 (media), 4 (photos), 7 (music), and 8 (audiobooks).
 - Active NFS client sessions remained for docker-host (`10.77.20.246`) and
-  Proxmox (`10.77.1.100`). Photos and Nextcloud application-context I/O was
+  Proxmox (then `10.77.1.100`, now `10.77.20.10`). Photos and Nextcloud application-context I/O was
   subsequently verified in the 2026-10-07 maintenance; other shares were not
   exercised. The Compose services use the same hard NFSv4.2 mount policy.
 - SMB: the `nextcloud` share backed by `slow/owncloud` is disabled. Nextcloud's

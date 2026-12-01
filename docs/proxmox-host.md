@@ -65,11 +65,33 @@ It does not by itself cap the total retention footprint. TrueNAS VM 101 is inclu
 on `rpool`, so a copy on the data pool is the only way to rebuild it without
 reinstalling.
 
-The hypervisor sits on the MGMT VLAN and TrueNAS on SRV, so the RouterOS role
-carries a narrow forward rule (`Proxmox -> TrueNAS NFS`, tcp 111/2049 and
-udp 111 from `network.mgmt.proxmox` to `network.infrastructure.truenas`).
-The role supports overriding the API host and port for the case where it is
-run from outside MGMT.
+The hypervisor's management address is on MGMT and TrueNAS is a VM on SRV.
+Backup NFS used to be routed through the RB5009 and back down the same 1 Gbps
+`eno2` link (about 50 MB/s writes). Since 2026-12-01 the host mounts the export
+from its own SRV address, `network.infrastructure.proxmox_nfs` (10.77.20.10),
+so the traffic stays inside the box (about 118 MB/s writes, 1.6 GB/s reads)
+and the router no longer has a Proxmox -> TrueNAS rule.
+
+This host config is not managed by Ansible; it lives in two files:
+
+- `/etc/network/interfaces` declares `vmbr0v20` (bridge-ports `eno2.20`, the
+  bridge qemu-server otherwise auto-creates for VLAN 20 guests) with
+  `address 10.77.20.10/32`. The /32 gives no subnet route: a `post-up` adds a
+  single host route to TrueNAS (10.77.20.101), so every other SRV address is
+  still reached via the router from 10.77.1.100.
+- `/etc/network/srv-nfs.nft` (loaded by a second `post-up`) is the
+  `inet srv_nfs` table. It allows only NFS (tcp 2049), rpcbind (tcp/udp 111)
+  and ICMP echo out of `vmbr0v20` to TrueNAS plus their replies, and drops
+  anything else in or out of that bridge and to 10.77.20.10.
+
+A backup of the previous file is `/etc/network/interfaces.bak-2026-12-01`.
+Don't `ifreload -a` casually: check with `ifreload -a -s` and
+`ifquery --check vmbr0v20` first, and confirm `tap102i0` and `fwpr101p0` are
+still on `vmbr0v20` afterwards. The TrueNAS `backups/proxmox` export allows
+only 10.77.20.10.
+
+The RouterOS role supports overriding the API host and port for the case where
+it is run from outside MGMT.
 
 ## Known gaps
 
