@@ -1,0 +1,77 @@
+minimum_prek_version = "0.5.11"
+default_install_hook_types = ["pre-commit", "pre-push"]
+default_stages = ["pre-commit"]
+
+[[repos]]
+repo = "builtin"
+hooks = [
+  { id = "end-of-file-fixer", priority = 0 },
+  { id = "mixed-line-ending", args = ["--fix=lf"], priority = 0 },
+  { id = "trailing-whitespace", priority = 0 },
+  { id = "check-added-large-files", priority = 10 },
+  { id = "check-case-conflict", priority = 10 },
+  { id = "check-merge-conflict", priority = 10 },
+  { id = "check-json", exclude = '^\.vscode/', priority = 10 },
+  # VS Code settings are JSONC (comments allowed).
+  { id = "check-jsonc", files = '^\.vscode/.*\.json$', priority = 10 },
+  { id = "check-yaml", priority = 10 },
+  { id = "detect-private-key", priority = 10 },
+]
+
+[[repos]]
+repo = "local"
+hooks = [
+  {
+    id = "terraform-fmt",
+    name = "terraform fmt",
+    language = "system",
+    entry = "nix shell .#terraform-ci --command terraform-ci fmt",
+    types = ["terraform"],
+    priority = 0,
+  },
+  {
+    id = "shellcheck",
+    name = "shellcheck",
+    language = "system",
+    entry = "nix shell .#shellcheck --command shellcheck",
+    types = ["shell"],
+    priority = 10,
+  },
+  {
+    id = "actionlint",
+    name = "actionlint",
+    language = "system",
+    entry = "nix shell .#actionlint --command actionlint",
+    files = '^\.github/workflows/.*\.ya?ml$',
+    priority = 10,
+  },
+  {
+    id = "terraform-cloud-init",
+    name = "cloud-init guest settings",
+    language = "system",
+    entry = "nix shell .#terraform-config-tools --command tests/terraform-cloud-init.sh",
+    files = '^(terraform/[^/]+\.(tf|tftpl)|terraform/scripts/build-.*-template\.sh|tests/terraform-cloud-init\.sh)$',
+    pass_filenames = false,
+    priority = 10,
+  },
+  {
+    id = "terraform-lock-root",
+    name = "terraform lock hashes (terraform)",
+    language = "system",
+    entry = "nix shell .#terraform-ci --command terraform-ci -chdir=terraform providers lock -platform=linux_amd64 -platform=darwin_arm64",
+    files = '^terraform/(versions\.tf|\.terraform\.lock\.hcl)$',
+    pass_filenames = false,
+    priority = 5,
+    stages = ["pre-push"],
+  },
+  {
+    id = "terraform-lock-network",
+    name = "terraform lock hashes (terraform/network)",
+    language = "system",
+    entry = "nix shell .#terraform-ci --command terraform-ci -chdir=terraform/network providers lock -platform=linux_amd64 -platform=darwin_arm64",
+    files = '^terraform/network/(versions\.tf|\.terraform\.lock\.hcl)$',
+    pass_filenames = false,
+    priority = 5,
+    stages = ["pre-push"],
+  },
+]
