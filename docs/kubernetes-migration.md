@@ -92,6 +92,10 @@ shared data:
 | W5 | Talos machine config and prod VM runbook, offline only | `talos/` | completed, accepted. Parent reran schematic ID, ISO HEAD, shellcheck, generate and validate; committed in `8ec3f43e`. Nothing run on a real node |
 | W6 | Miniflux on dev as the app exemplar, with a repeatable dump, restore and verify script | `kubernetes/apps/`, `kubernetes/clusters/`, `kubernetes/infrastructure/configs/dev/secret-store.yaml`, `kubernetes/README.md`, `scripts/migrate/`, `scripts/dev-cluster/validate.sh` | completed, accepted for dev. Parent reran validation, shellcheck as CI runs it, `verify` (18 checks, exit 0), `dump` against the live source (counts identical to the first dump), and the network-policy denials. Nothing run on prod |
 | W7 | CI gate, prek hook and Renovate coverage for `kubernetes/` and `talos/` | `flake.nix`, `prek.toml`, `.github/workflows/kubernetes.yaml`, `.github/workflows/_quality-gate.yaml`, `renovate.json` | completed, accepted. Parent reran validate through the flake package, actionlint, shellcheck, the Renovate validator and `nix flake check --no-build`. Not yet run on GitHub. Renovate automerge behaviour is unverified (needs a token-backed lookup) |
+| W8 | Wallabag (app, MariaDB, Redis) on dev, with dump, restore and verify | `kubernetes/apps/wallabag/`, `scripts/migrate/wallabag.sh`, lines keyed `wallabag/` in the dev `secret-store.yaml` | dispatched |
+| W9 | CouchDB (Obsidian LiveSync) on dev, with dump, restore and verify, CORS and long-lived requests through the Gateway | `kubernetes/apps/couchdb/`, `scripts/migrate/couchdb.sh`, lines keyed `couchdb/` in the dev `secret-store.yaml` | dispatched |
+
+Shared files for W8 and W9 are parent-owned: `kubernetes/apps/kustomization.yaml` (both apps already listed, with stub directories), `scripts/migrate/lib.sh` (the parent moved `gw_setup` and `gw_curl` there from `miniflux.sh`; `verify` re-passed 18 checks afterwards) and `kubernetes/README.md`. Both workers sync the same dev cluster, so each judges only its own Flux Kustomization.
 
 The flake's pinned nixpkgs ships talosctl 1.13.11, flux 2.9.5 and helm 3.20.2, which are older than the cluster pins, so workers use `nix shell nixpkgs#<tool>` (talosctl 1.14.7, flux 2.10.0, helm 4.3.2). Bumping `flake.lock` is its own change and is not assigned; until then CI cannot validate `talos/`.
 
@@ -146,6 +150,8 @@ Service status:
 | Service | Dev | Prod | Evidence |
 | --- | --- | --- | --- |
 | miniflux | proven on dev (data parity, not a human login) | not started | `scripts/migrate/miniflux.sh verify` exit 0 on the parent's run, 2026-12-03: Postgres 19 and Miniflux 2.3.6 on both sides; entries 2,222, feeds 33, users 2, categories 8, enclosures 619; feed and entry content hashes and both users' OPML exports equal the original; `/healthcheck`, the login page and the authenticated API answer through the `internal` Gateway with verified TLS. Worker showed `verify` fails (7 checks) after deleting one feed and passes after a second restore, and passes after both pods are deleted. Parent rechecked: app pod reaches only its database and DNS, the database pod and another namespace are denied, internet egress is off. Source containers' `StartedAt` unchanged. Idle working set 35 MiB (database) and 15 MiB (app). Prod needs 1Password item `miniflux` with fields `db-password` and `admin-password` |
+| wallabag | in progress (W8) | not started | |
+| couchdb | in progress (W9) | not started | |
 
 ## Next action
 

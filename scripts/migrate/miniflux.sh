@@ -16,7 +16,6 @@ NS=miniflux
 KS=miniflux
 DB_POD=miniflux-db-0
 HOSTNAME_FQDN=miniflux.local.elmurphy.com
-CURL_IMAGE=${CURL_IMAGE:-curlimages/curl:8.11.1}
 COUNT_TABLES="entries feeds users categories enclosures"
 KEY_DESC=migrate-verify
 
@@ -77,35 +76,6 @@ cmd_restore() {
   log "restore finished"
 }
 
-# Containerised curl on the dev Docker network when it exists (the laptop cannot
-# reach dev LoadBalancer addresses); plain curl otherwise.
-WORK=
-gw_setup() {
-  GW_IP=$(kubectl get gateway internal -n gateway -o jsonpath='{.status.addresses[0].value}')
-  [ -n "$GW_IP" ] || die "gateway internal has no address"
-  WORK=$(mktemp -d)
-  chmod 700 "$WORK"
-  kubectl get secret dev-ca -n cert-manager -o jsonpath='{.data.ca\.crt}' 2>/dev/null | base64 -d >"$WORK/ca.crt" || true
-  if [ -s "$WORK/ca.crt" ]; then
-    export DOCKER_HOST=${DOCKER_HOST:-unix://$HOME/.orbstack/run/docker.sock}
-    MODE=dev
-  else
-    MODE=host
-  fi
-}
-# gw_curl [curl args...]: HTTPS to the Gateway with verified TLS. Optional header file in $WORK/hdr.
-gw_curl() {
-  local args=(-sS --max-time 20 --resolve "$HOSTNAME_FQDN:443:$GW_IP")
-  if [ "$MODE" = dev ]; then
-    [ -f "$WORK/hdr" ] && args+=(-H @/work/hdr)
-    docker run --rm --name "home-infra-dev-verify-curl-$$" --network home-infra-dev \
-      -v "$WORK:/work:ro" "$CURL_IMAGE" "${args[@]}" --cacert /work/ca.crt "$@"
-  else
-    [ -f "$WORK/hdr" ] && args+=(-H "@$WORK/hdr")
-    curl "${args[@]}" "$@"
-  fi
-}
-
 verify_cleanup() {
   dst_sql "delete from api_keys where description = '$KEY_DESC'" >/dev/null 2>&1 || true
   rm -rf "$WORK"
@@ -115,7 +85,7 @@ cmd_verify() {
   local dir=${1:-} t exp act maxid u users uid tok hash body n sumf=0 sume=0
   [ -f "$dir/counts-before.txt" ] || die "no $dir/counts-before.txt"
   need kubectl ssh jq shasum openssl
-  gw_setup
+  gw_setup "$HOSTNAME_FQDN"
   trap verify_cleanup EXIT
 
   echo "# versions"

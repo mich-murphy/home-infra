@@ -38,3 +38,39 @@ check() {
     FAILS=$((FAILS + 1))
   fi
 }
+
+# Gateway access with verified TLS. The laptop cannot reach the dev cluster's
+# LoadBalancer addresses, so on dev (Secret dev-ca exists) curl runs in a
+# container on the dev Docker network and trusts the dev CA. Elsewhere plain
+# curl is used.
+#   gw_setup <fqdn> [gateway]  sets GW_HOST, GW_IP, MODE and WORK (a mode-700 temp
+#                              dir; the caller removes it in its exit trap)
+#   gw_curl [curl args...]     sends the header file $WORK/hdr when it exists
+CURL_IMAGE=${CURL_IMAGE:-curlimages/curl:8.11.1}
+WORK=
+gw_setup() {
+  GW_HOST=$1
+  local gw=${2:-internal}
+  GW_IP=$(kubectl get gateway "$gw" -n gateway -o jsonpath='{.status.addresses[0].value}')
+  [ -n "$GW_IP" ] || die "gateway $gw has no address"
+  WORK=$(mktemp -d)
+  chmod 700 "$WORK"
+  kubectl get secret dev-ca -n cert-manager -o jsonpath='{.data.ca\.crt}' 2>/dev/null | base64 -d >"$WORK/ca.crt" || true
+  if [ -s "$WORK/ca.crt" ]; then
+    export DOCKER_HOST=${DOCKER_HOST:-unix://$HOME/.orbstack/run/docker.sock}
+    MODE=dev
+  else
+    MODE=host
+  fi
+}
+gw_curl() {
+  local args=(-sS --max-time "${GW_MAX_TIME:-20}" --resolve "$GW_HOST:443:$GW_IP")
+  if [ "$MODE" = dev ]; then
+    [ -f "$WORK/hdr" ] && args+=(-H @/work/hdr)
+    docker run --rm --name "home-infra-dev-verify-curl-$$-$RANDOM" --network home-infra-dev \
+      -v "$WORK:/work:ro" "$CURL_IMAGE" "${args[@]}" --cacert /work/ca.crt "$@"
+  else
+    [ -f "$WORK/hdr" ] && args+=(-H "@$WORK/hdr")
+    curl "${args[@]}" "$@"
+  fi
+}
