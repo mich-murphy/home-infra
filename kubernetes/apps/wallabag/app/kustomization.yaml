@@ -2,3 +2,11 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
   - namespace.yaml
+  - externalsecret.yaml
+  - database.yaml
+  - redis.yaml
+  - app.yaml
+  - httproute.yaml
+  - networkpolicy.yaml
+  # Cutover: uncomment to give the app pod internet egress (fetching saved article URLs).
+  # - egress-internet.yaml
