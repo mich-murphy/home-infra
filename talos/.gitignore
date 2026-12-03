@@ -1,0 +1,7 @@
+# generated machine configs, talosconfig and secrets bundles
+_out/
+*.secrets.yaml
+secrets.yaml
+controlplane.yaml
+worker.yaml
+talosconfig

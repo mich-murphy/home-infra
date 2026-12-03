@@ -1,0 +1,14 @@
+machine:
+  certSANs:
+    - 127.0.0.1
+    - localhost
+    - 10.77.20.20
+    - talos-01
+---
+apiVersion: v1alpha1
+kind: KubeAPIServerConfig
+certExtraSANs:
+  - 127.0.0.1
+  - localhost
+  - 10.77.20.20
+  - talos-01

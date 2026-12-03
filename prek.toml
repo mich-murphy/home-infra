@@ -14,7 +14,8 @@ hooks = [
   { id = "check-json", exclude = '^\.vscode/', priority = 10 },
   # VS Code settings are JSONC (comments allowed).
   { id = "check-jsonc", files = '^\.vscode/.*\.json$', priority = 10 },
-  { id = "check-yaml", priority = 10 },
+  # Talos patches and Kubernetes manifests hold several documents per file.
+  { id = "check-yaml", args = ["--allow-multiple-documents"], priority = 10 },
   { id = "detect-private-key", priority = 10 },
 ]
 

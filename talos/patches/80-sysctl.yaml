@@ -1,0 +1,4 @@
+apiVersion: v1alpha1
+kind: SysctlConfig
+params:
+  vm.overcommit_memory: "1"

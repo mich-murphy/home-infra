@@ -1,0 +1,4 @@
+apiVersion: v1alpha1
+kind: ResolverConfig
+nameservers:
+  - address: 10.77.1.1
