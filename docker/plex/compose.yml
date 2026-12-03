@@ -2,7 +2,7 @@
 services:
   # NOTE: visit https://<server-ip>:32400/web to setup new server
   plex:
-    image: plexinc/pms-docker:1.43.6.11212-fa660d0cd@sha256:1f2ddff34ef4eb8feb04796fbf7993079f542b557e8756cbb79e49c6a942ecee
+    image: plexinc/pms-docker:1.43.6.11212-fa660d0cd@sha256:78be67b5a53da4ca21c9c78614486b9e54a39715f2c4eb558b451c7ff49e02ff
     container_name: plex
     security_opt:
       - no-new-privileges:true
