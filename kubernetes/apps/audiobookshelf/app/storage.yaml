@@ -1,0 +1,38 @@
+# /config holds the SQLite database (624 MiB measured with the volumes' other
+# content); /metadata holds covers, cache and backups (638 MiB measured).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: config
+  namespace: audiobookshelf
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: metadata
+  namespace: audiobookshelf
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 4Gi
+---
+# Static volume provided by the cluster config (NFS to TrueNAS on prod, a
+# hostPath sample on dev).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: audiobooks
+  namespace: audiobookshelf
+spec:
+  accessModes: [ReadWriteMany]
+  storageClassName: ""
+  volumeName: audiobooks
+  resources:
+    requests:
+      storage: 100Gi

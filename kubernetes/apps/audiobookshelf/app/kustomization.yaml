@@ -2,3 +2,10 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
   - namespace.yaml
+  - storage.yaml
+  - app.yaml
+  - httproute.yaml
+  - networkpolicy.yaml
+  # Enable at cutover: metadata lookups (covers, book data providers) need the
+  # internet. Left off while the original still runs.
+  # - egress-internet.yaml

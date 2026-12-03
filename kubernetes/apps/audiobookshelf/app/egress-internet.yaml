@@ -1,0 +1,12 @@
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: app-egress-internet
+  namespace: audiobookshelf
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: audiobookshelf
+  egress:
+    - toEntities:
+        - world
