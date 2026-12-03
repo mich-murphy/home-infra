@@ -1,0 +1,33 @@
+# Cutover policy, off until then (see kustomization.yaml). Pocket-ID needs
+# outbound HTTPS only for the MaxMind GeoLite2 download (no SMTP unless email
+# is configured in the UI; LDAP and analytics are off).
+# toFQDNs only works when Cilium's DNS proxy sees the lookup, so the DNS rule
+# below carries an L7 dns section for the one name.
+# https://docs.cilium.io/en/stable/security/policy/language/#dns-based
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: app-egress-internet
+  namespace: pocket-id
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: pocket-id
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: ANY
+          rules:
+            dns:
+              - matchName: download.maxmind.com
+    - toFQDNs:
+        - matchName: download.maxmind.com
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
