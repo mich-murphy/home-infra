@@ -17,7 +17,7 @@ spec:
     path: /var/lib/dev-volumes/audiobooks
     type: DirectoryOrCreate
 ---
-# Sample of the media export; Jellyfin reads its `media` subdirectory.
+# Sample of the `media` subdirectory of the media export (movies, tv, youtube).
 apiVersion: v1
 kind: PersistentVolume
 metadata:

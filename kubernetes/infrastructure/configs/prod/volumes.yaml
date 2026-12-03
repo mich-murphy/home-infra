@@ -21,9 +21,12 @@ spec:
     server: 10.77.20.101
     path: /mnt/slow/media/audiobooks
 ---
-# The export docker-host mounts at /mnt/data. Jellyfin reads only its `media`
-# subdirectory (a subPath in the pod). A PersistentVolume binds to one claim, so
-# each app that uses this export gets its own volume, named <app>-<share>.
+# The `media` subdirectory of the export docker-host mounts at /mnt/data, which is
+# all Jellyfin reads. The volume points at the subdirectory itself because a
+# subPath in the pod does not work on the dev cluster's hostPath volumes. Mounting
+# a subdirectory of the export from Talos is unproven until prod. A
+# PersistentVolume binds to one claim, so each app that uses this export gets its
+# own volume, named <app>-<share>.
 apiVersion: v1
 kind: PersistentVolume
 metadata:
@@ -41,7 +44,7 @@ spec:
     - hard
   nfs:
     server: 10.77.20.101
-    path: /mnt/slow/media
+    path: /mnt/slow/media/media
     readOnly: true
 ---
 apiVersion: v1

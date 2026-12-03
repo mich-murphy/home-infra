@@ -42,7 +42,7 @@ Each cluster directory patches the shared `clusters/base` with a few `postBuild.
 
 ## Static volumes
 
-Bulk data that stays on TrueNAS is a static `PersistentVolume` per cluster, with the same name, access mode and `claimRef` on both. The app carries one `PersistentVolumeClaim` with `storageClassName: ""` and `volumeName: <name>`, so app manifests do not differ between clusters. The dev cluster cannot reach TrueNAS, so its volume is a directory on the dev node. A `PersistentVolume` binds to one claim, so when several apps use the same export each gets its own volume, named `<app>-<share>` (for example `jellyfin-media`); an app that needs only part of an export mounts it with a `subPath`.
+Bulk data that stays on TrueNAS is a static `PersistentVolume` per cluster, with the same name, access mode and `claimRef` on both. The app carries one `PersistentVolumeClaim` with `storageClassName: ""` and `volumeName: <name>`, so app manifests do not differ between clusters. The dev cluster cannot reach TrueNAS, so its volume is a directory on the dev node. A `PersistentVolume` binds to one claim, so when several apps use the same export each gets its own volume, named `<app>-<share>` (for example `jellyfin-media`); an app that needs only part of an export gets a volume whose path is that subdirectory. Do not use a `subPath` on these volumes: on the dev cluster a `subPath` of a `hostPath` volume mounts an empty directory.
 
 ## Dev secret overrides
 
