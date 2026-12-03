@@ -9,7 +9,21 @@ Flux-managed platform layer for the Talos cluster. Two clusters share one defini
 - `infrastructure/crds`: Gateway API CRDs v1.6.3 (standard channel, remote files pinned by tag).
 - `infrastructure/controllers`: Cilium, cert-manager, External Secrets, local-path-provisioner. Identical on both clusters except `LOCAL_PATH_DIR`.
 - `infrastructure/configs/{base,dev,prod}`: LB pool, L2 policy, Gateways, wildcard certificate (base), issuer and secret store (per cluster).
-- `apps`: empty; one directory per app later.
+- `apps/<app>/{ks.yaml,app/}`: one directory per app. `ks.yaml` is the app's own Flux `Kustomization` (`wait: true`, `prune: true`), so one failing app does not block the others and `dependsOn` can order them (Flux docs: https://fluxcd.io/flux/components/kustomize/kustomizations/#dependencies). `app/` holds plain manifests, identical on dev and prod.
+
+## Apps
+
+Add the next app:
+
+1. Copy `apps/miniflux/` to `apps/<app>/` and rename.
+2. List `<app>/ks.yaml` in `apps/kustomization.yaml`. Add `dependsOn` in `ks.yaml` if it needs another app.
+3. Add its secrets as an `ExternalSecret` (store `secrets`, `refreshInterval: 12h`, keys `<item>/<field>`) and matching fake entries in `infrastructure/configs/dev/secret-store.yaml`.
+4. Keep the namespace label `pod-security.kubernetes.io/enforce: restricted` if the pods allow it, and the default-deny `CiliumNetworkPolicy` set.
+5. `scripts/dev-cluster/validate.sh` picks up `apps/*/app` automatically.
+
+Parallel-run guard: an app's internet egress is off. At cutover, uncomment `egress-internet.yaml` in the app's `kustomization.yaml`.
+
+Migration scripts live in `scripts/migrate/<app>.sh` (`dump`, `restore`, `verify`) with shared helpers in `lib.sh`.
 
 ## Dev versus prod
 

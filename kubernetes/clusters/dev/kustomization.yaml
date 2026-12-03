@@ -37,3 +37,17 @@ patches:
         value:
           substitute:
             LOCAL_PATH_DIR: /var/lib/local-path-provisioner
+  - target:
+      group: kustomize.toolkit.fluxcd.io
+      kind: Kustomization
+      name: apps
+    patch: |-
+      - op: add
+        path: /spec/patches
+        value:
+          - target:
+              kind: Kustomization
+            patch: |-
+              - op: replace
+                path: /spec/sourceRef/kind
+                value: OCIRepository

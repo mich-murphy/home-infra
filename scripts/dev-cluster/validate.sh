@@ -16,7 +16,7 @@ for cluster in "${@:-dev prod}"; do
       sedargs+=(-e "s${sep}\${${key%:}}${sep}${value}${sep}g")
     done < <(grep -E '^ {12}[A-Z0-9_]+: ' "$kfile" | sed 's/^ *//')
     for p in clusters/"$c" infrastructure/crds infrastructure/controllers \
-      infrastructure/configs/"$c" apps bootstrap/"$c"; do
+      infrastructure/configs/"$c" apps $(cd "$ROOT/kubernetes" && ls -d apps/*/app) bootstrap/"$c"; do
       echo "== $c: kubernetes/$p"
       kustomize build "$ROOT/kubernetes/$p" | sed "${sedargs[@]}" |
         kubeconform -strict -ignore-missing-schemas -summary \
