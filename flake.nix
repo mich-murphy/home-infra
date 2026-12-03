@@ -73,6 +73,14 @@
       actionlint = pkgs.actionlint;
       ansible-lint = ansibleToolingFor pkgs;
       docker-compose = pkgs.docker-compose;
+      # scripts/dev-cluster/validate.sh renders Flux paths and schema-checks them.
+      kubernetes-validate-tools = pkgs.buildEnv {
+        name = "kubernetes-validate-tools";
+        paths = [
+          pkgs.kubeconform
+          pkgs.kustomize
+        ];
+      };
       portainer-drift-tools = pkgs.yq-go;
       shellcheck = pkgs.shellcheck;
       terraform-ci = terraformCiFor pkgs;

@@ -96,6 +96,16 @@ jobs:
           # The hardening check renders and validates every Compose file once.
           tests/docker-hardening.sh
           SCRIPT
+      - name: Lint Kubernetes scripts
+        if: inputs.check == 'kubernetes'
+        run: |
+          files=(scripts/dev-cluster.sh scripts/dev-cluster/validate.sh talos/generate.sh)
+          shopt -s nullglob
+          files+=(scripts/migrate/*.sh)
+          nix shell .#shellcheck --command shellcheck "${files[@]}"
+      - name: Validate Flux manifests
+        if: inputs.check == 'kubernetes'
+        run: nix shell .#kubernetes-validate-tools --command scripts/dev-cluster/validate.sh dev prod
       - name: Run Ansible helper tests
         if: inputs.check == 'ansible'
         run: |

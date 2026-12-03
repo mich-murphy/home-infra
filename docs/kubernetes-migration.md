@@ -90,8 +90,10 @@ shared data:
 | W3 | Local Talos-in-Docker and Cilium spike | scratchpad only | completed, accepted. Parent rechecked the live dev cluster |
 | W4 | Flux tree and platform layer, proven on the dev cluster | `kubernetes/`, `scripts/dev-cluster.sh`, `scripts/dev-cluster/`, `.gitignore` | completed, accepted for dev. Parent reran validation and evidence E and F on the final cluster. The prod overlay is validated offline only |
 | W5 | Talos machine config and prod VM runbook, offline only | `talos/` | completed, accepted. Parent reran schematic ID, ISO HEAD, shellcheck, generate and validate; committed in `8ec3f43e`. Nothing run on a real node |
+| W6 | Miniflux on dev as the app exemplar, with a repeatable dump, restore and verify script | `kubernetes/apps/`, `kubernetes/clusters/`, `kubernetes/infrastructure/configs/dev/secret-store.yaml`, `kubernetes/README.md`, `scripts/migrate/`, `scripts/dev-cluster/validate.sh` | dispatched |
+| W7 | CI gate, prek hook and Renovate coverage for `kubernetes/` and `talos/` | `flake.nix`, `prek.toml`, `.github/workflows/kubernetes.yaml`, `.github/workflows/_quality-gate.yaml`, `renovate.json` | completed, accepted. Parent reran validate through the flake package, actionlint, shellcheck, the Renovate validator and `nix flake check --no-build`. Not yet run on GitHub. Renovate automerge behaviour is unverified (needs a token-backed lookup) |
 
-Not yet assigned: the flake, prek and CI gate for `kubernetes/` and `talos/`. The flake's pinned nixpkgs ships talosctl 1.13.11, flux 2.9.5 and helm 3.20.2, which are older than the cluster pins, so workers use `nix shell nixpkgs#<tool>` (talosctl 1.14.7, flux 2.10.0, helm 4.3.2) until the lock is bumped in its own change.
+The flake's pinned nixpkgs ships talosctl 1.13.11, flux 2.9.5 and helm 3.20.2, which are older than the cluster pins, so workers use `nix shell nixpkgs#<tool>` (talosctl 1.14.7, flux 2.10.0, helm 4.3.2). Bumping `flake.lock` is its own change and is not assigned; until then CI cannot validate `talos/`.
 
 ## Material decisions and corrections
 
@@ -139,7 +141,11 @@ Limits of the dev cluster: the macOS host cannot reach the cluster's LoadBalance
 
 Migration order (from W2): miniflux, wallabag, couchdb, audiobookshelf, pocket-id, beszel (if kept), seerr and tautulli, jellyfin, nextcloud, immich, the arrs and recyclarr, plex, then qbittorrent, qbitwebui and sabnzbd at cutover only.
 
-Service status table: none started.
+Service status:
+
+| Service | Dev | Prod | Evidence |
+| --- | --- | --- | --- |
+| miniflux | in progress (W6) | not started | Source dump taken read-only 2026-12-03: Postgres 19.0, entries 2,222, feeds 33, users 2, categories 8, enclosures 619, identical before and after the dump |
 
 ## Next action
 
@@ -151,6 +157,8 @@ Service status table: none started.
 
 Open design items, not yet assigned:
 
+- Renovate follow-ups from W7: the `kubernetes` manager currently extracts only `kubernetes-api` entries from `apiVersion` fields, so check what it does with real image lines once apps land; the Talos version strings in `talos/README.md` are prose and will not be bumped; the Nextcloud Postgres cap is keyed on the Compose file path and needs widening when Nextcloud moves.
+- CI for `talos/` needs talosctl 1.14 or later, so it waits for a `flake.lock` bump.
 - Tailnet access. Remote clients reach services today through `tailscaled` on docker-host. The cluster needs its own path (Tailscale operator or a subnet route).
 - Source allow-lists. Traefik's `kds-media-only` middleware has no Gateway API equivalent per route. Likely shape: two Gateways with separate addresses, filtered by the router and a CiliumNetworkPolicy.
 - The `truenas.local.elmurphy.com` route to a host outside the cluster with a self-signed certificate.

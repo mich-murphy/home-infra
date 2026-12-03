@@ -20,6 +20,91 @@
   "major": {
     "automerge": false
   },
+  "flux": {
+    "managerFilePatterns": [
+      "/^kubernetes/.+\\.ya?ml$/"
+    ]
+  },
+  "kubernetes": {
+    "managerFilePatterns": [
+      "/^kubernetes/.+\\.ya?ml$/"
+    ]
+  },
+  "customManagers": [
+    {
+      "description": "Flux distribution version in the FluxInstance (no built-in manager reads it)",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^kubernetes/bootstrap/base/flux-instance\\.yaml$/"
+      ],
+      "matchStrings": [
+        "version: (?<currentValue>\\d+\\.\\d+\\.(?:x|\\d+))\\n"
+      ],
+      "depNameTemplate": "fluxcd/flux2",
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^v(?<version>.+)$"
+    },
+    {
+      "description": "Flux Operator chart version pinned in the dev cluster script",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^scripts/dev-cluster\\.sh$/"
+      ],
+      "matchStrings": [
+        "FLUX_OPERATOR_VERSION=(?<currentValue>\\S+)"
+      ],
+      "depNameTemplate": "ghcr.io/controlplaneio-fluxcd/charts/flux-operator",
+      "datasourceTemplate": "docker"
+    },
+    {
+      "description": "Registry image tag and digest pinned in the dev cluster script",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^scripts/dev-cluster\\.sh$/"
+      ],
+      "matchStrings": [
+        "REGISTRY_IMAGE=(?<depName>[^:\\s]+):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]+)"
+      ],
+      "datasourceTemplate": "docker"
+    },
+    {
+      "description": "Gateway API CRD manifests fetched by tag from raw.githubusercontent.com",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^kubernetes/infrastructure/crds/kustomization\\.yaml$/"
+      ],
+      "matchStrings": [
+        "raw\\.githubusercontent\\.com/kubernetes-sigs/gateway-api/(?<currentValue>v\\d+\\.\\d+\\.\\d+)/"
+      ],
+      "depNameTemplate": "kubernetes-sigs/gateway-api",
+      "datasourceTemplate": "github-releases"
+    },
+    {
+      "description": "Talos version in the Image Factory installer reference",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^talos/patches/10-install\\.yaml$/"
+      ],
+      "matchStrings": [
+        "factory\\.talos\\.dev/metal-installer/[a-f0-9]+:(?<currentValue>v\\d+\\.\\d+\\.\\d+)"
+      ],
+      "depNameTemplate": "siderolabs/talos",
+      "datasourceTemplate": "github-releases"
+    },
+    {
+      "description": "Kubernetes version passed to talosctl gen config",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^talos/generate\\.sh$/"
+      ],
+      "matchStrings": [
+        "\\nk8s=(?<currentValue>\\d+\\.\\d+\\.\\d+)\\n"
+      ],
+      "depNameTemplate": "kubernetes/kubernetes",
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^v(?<version>.+)$"
+    }
+  ],
   "packageRules": [
     {
       "description": "Never automerge major or minor updates to high-risk infrastructure; PRs are still raised automatically. Digest and patch updates can still automerge under the general rule below",
@@ -41,6 +126,33 @@
         "minor"
       ],
       "automerge": false
+    },
+    {
+      "description": "Never automerge major or minor updates of the cluster platform (CNI, OS, Kubernetes, Flux, certificates, secrets, storage, Gateway API); PRs are still raised automatically. Digest and patch updates can still automerge under the general rule below",
+      "matchPackageNames": [
+        "cilium",
+        "cert-manager",
+        "external-secrets",
+        "siderolabs/talos",
+        "kubernetes/kubernetes",
+        "fluxcd/flux2",
+        "ghcr.io/controlplaneio-fluxcd/charts/flux-operator",
+        "kubernetes-sigs/gateway-api",
+        "local-path-provisioner",
+        "rancher/local-path-provisioner"
+      ],
+      "matchUpdateTypes": [
+        "major",
+        "minor"
+      ],
+      "automerge": false
+    },
+    {
+      "description": "Cilium 1.20.5 builds against Gateway API v1.6.3 (docs/kubernetes/platform-decisions.md section 3); approve Gateway API updates on the Dependency Dashboard only after checking the Cilium release notes for support, and bump Cilium first when needed",
+      "matchPackageNames": [
+        "kubernetes-sigs/gateway-api"
+      ],
+      "dependencyDashboardApproval": true
     },
     {
       "description": "Nextcloud only supports stepping one major at a time; raise each major separately",

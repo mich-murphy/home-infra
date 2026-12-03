@@ -56,6 +56,16 @@ hooks = [
     priority = 10,
   },
   {
+    id = "kubernetes-validate",
+    name = "kubernetes manifests (kustomize + kubeconform)",
+    language = "system",
+    entry = "nix shell .#kubernetes-validate-tools --command scripts/dev-cluster/validate.sh dev prod",
+    files = '^(kubernetes/|scripts/dev-cluster/validate\.sh$)',
+    pass_filenames = false,
+    priority = 10,
+    stages = ["pre-push"],
+  },
+  {
     id = "terraform-lock-root",
     name = "terraform lock hashes (terraform)",
     language = "system",
