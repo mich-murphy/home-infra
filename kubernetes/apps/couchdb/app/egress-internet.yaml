@@ -1,0 +1,12 @@
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: app-egress-internet
+  namespace: couchdb
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: couchdb
+  egress:
+    - toEntities:
+        - world
