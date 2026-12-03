@@ -16,3 +16,36 @@ spec:
   hostPath:
     path: /var/lib/dev-volumes/audiobooks
     type: DirectoryOrCreate
+---
+# Sample of the media export; Jellyfin reads its `media` subdirectory.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: jellyfin-media
+spec:
+  capacity:
+    storage: 4Ti
+  accessModes: [ReadOnlyMany]
+  persistentVolumeReclaimPolicy: Retain
+  claimRef:
+    namespace: jellyfin
+    name: media
+  hostPath:
+    path: /var/lib/dev-volumes/jellyfin-media
+    type: DirectoryOrCreate
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: jellyfin-music
+spec:
+  capacity:
+    storage: 300Gi
+  accessModes: [ReadOnlyMany]
+  persistentVolumeReclaimPolicy: Retain
+  claimRef:
+    namespace: jellyfin
+    name: music
+  hostPath:
+    path: /var/lib/dev-volumes/jellyfin-music
+    type: DirectoryOrCreate

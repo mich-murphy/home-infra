@@ -8,3 +8,4 @@ resources:
   - pocket-id/ks.yaml
   - seerr/ks.yaml
   - tautulli/ks.yaml
+  - jellyfin/ks.yaml

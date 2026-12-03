@@ -20,3 +20,46 @@ spec:
   nfs:
     server: 10.77.20.101
     path: /mnt/slow/media/audiobooks
+---
+# The export docker-host mounts at /mnt/data. Jellyfin reads only its `media`
+# subdirectory (a subPath in the pod). A PersistentVolume binds to one claim, so
+# each app that uses this export gets its own volume, named <app>-<share>.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: jellyfin-media
+spec:
+  capacity:
+    storage: 4Ti
+  accessModes: [ReadOnlyMany]
+  persistentVolumeReclaimPolicy: Retain
+  claimRef:
+    namespace: jellyfin
+    name: media
+  mountOptions:
+    - nfsvers=4.2
+    - hard
+  nfs:
+    server: 10.77.20.101
+    path: /mnt/slow/media
+    readOnly: true
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: jellyfin-music
+spec:
+  capacity:
+    storage: 300Gi
+  accessModes: [ReadOnlyMany]
+  persistentVolumeReclaimPolicy: Retain
+  claimRef:
+    namespace: jellyfin
+    name: music
+  mountOptions:
+    - nfsvers=4.2
+    - hard
+  nfs:
+    server: 10.77.20.101
+    path: /mnt/slow/media/music
+    readOnly: true
