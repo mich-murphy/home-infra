@@ -6,3 +6,5 @@ resources:
   - couchdb/ks.yaml
   - audiobookshelf/ks.yaml
   - pocket-id/ks.yaml
+  - seerr/ks.yaml
+  - tautulli/ks.yaml
