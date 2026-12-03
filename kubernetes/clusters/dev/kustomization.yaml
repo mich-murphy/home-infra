@@ -1,0 +1,39 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../base
+patches:
+  - target:
+      group: kustomize.toolkit.fluxcd.io
+      kind: Kustomization
+    patch: |-
+      - op: replace
+        path: /spec/sourceRef/kind
+        value: OCIRepository
+  - target:
+      group: kustomize.toolkit.fluxcd.io
+      kind: Kustomization
+      name: infra-configs
+    patch: |-
+      - op: replace
+        path: /spec/path
+        value: ./kubernetes/infrastructure/configs/dev
+      - op: add
+        path: /spec/postBuild
+        value:
+          substitute:
+            LB_POOL_START: 10.5.0.200
+            LB_POOL_STOP: 10.5.0.210
+            GATEWAY_INTERNAL_IP: 10.5.0.200
+            GATEWAY_MEDIA_IP: 10.5.0.201
+            L2_INTERFACE_REGEX: ^eth0$
+  - target:
+      group: kustomize.toolkit.fluxcd.io
+      kind: Kustomization
+      name: infra-controllers
+    patch: |-
+      - op: add
+        path: /spec/postBuild
+        value:
+          substitute:
+            LOCAL_PATH_DIR: /var/lib/local-path-provisioner

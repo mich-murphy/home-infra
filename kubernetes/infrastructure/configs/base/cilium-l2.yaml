@@ -1,0 +1,17 @@
+apiVersion: cilium.io/v2
+kind: CiliumLoadBalancerIPPool
+metadata:
+  name: lan
+spec:
+  blocks:
+    - start: ${LB_POOL_START}
+      stop: ${LB_POOL_STOP}
+---
+apiVersion: cilium.io/v2alpha1
+kind: CiliumL2AnnouncementPolicy
+metadata:
+  name: lan
+spec:
+  loadBalancerIPs: true
+  interfaces:
+    - ${L2_INTERFACE_REGEX}

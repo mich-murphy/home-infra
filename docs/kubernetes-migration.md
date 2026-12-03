@@ -88,8 +88,8 @@ shared data:
 | W1 | Platform facts and version pins, cited | `docs/kubernetes/platform-decisions.md` | completed, accepted as research (its Unverified list stands) |
 | W2 | Per-service inventory and test plan | `docs/kubernetes/service-inventory.md` | completed, accepted. Its test plans are untested proposals |
 | W3 | Local Talos-in-Docker and Cilium spike | scratchpad only | completed, accepted. Parent rechecked the live dev cluster |
-| W4 | Flux tree and platform layer, proven on the dev cluster | `kubernetes/`, `scripts/dev-cluster.sh`, `scripts/dev-cluster/`, `.gitignore` | dispatched |
-| W5 | Talos machine config and prod VM runbook, offline only | `talos/` | dispatched |
+| W4 | Flux tree and platform layer, proven on the dev cluster | `kubernetes/`, `scripts/dev-cluster.sh`, `scripts/dev-cluster/`, `.gitignore` | completed, accepted for dev. Parent reran validation and evidence E and F on the final cluster. The prod overlay is validated offline only |
+| W5 | Talos machine config and prod VM runbook, offline only | `talos/` | completed, accepted. Parent reran schematic ID, ISO HEAD, shellcheck, generate and validate; committed in `8ec3f43e`. Nothing run on a real node |
 
 Not yet assigned: the flake, prek and CI gate for `kubernetes/` and `talos/`. The flake's pinned nixpkgs ships talosctl 1.13.11, flux 2.9.5 and helm 3.20.2, which are older than the cluster pins, so workers use `nix shell nixpkgs#<tool>` (talosctl 1.14.7, flux 2.10.0, helm 4.3.2) until the lock is bumped in its own change.
 
@@ -102,10 +102,11 @@ Accepted by the parent on 2026-12-03. Sources are in `docs/kubernetes/platform-d
 | Talos / Kubernetes | v1.14.7 / v1.37.1 | dev node Ready |
 | Cilium | 1.20.5, kube-proxy replacement, Gateway API, L2 announcements, one operator replica | dev: Gateway programmed, HTTPRoute answered 200. Open issue cilium#50179 did not reproduce on dev (arm64); recheck on prod |
 | Gateway API CRDs | v1.6.3, standard channel | dev |
-| Flux | Flux Operator `FluxInstance`, Flux 2.10.x, anonymous HTTPS read | dev proved anonymous read with `flux install`; the operator path is W4's to prove |
-| External Secrets | 2.15.0, `onepasswordSDK` provider | unproven until the bootstrap token is available |
-| cert-manager | v1.21.3, Cloudflare DNS-01 | unproven |
-| App state | local-path-provisioner v0.0.38 on a Talos user volume | unproven |
+| Flux | Flux Operator v0.64.0 `FluxInstance`, Flux 2.10.1 | dev: reconciles the working tree from an OCI artifact; Flux adopted the Helm-installed Cilium release (history 1 to 2, agent pod not replaced). The prod `GitRepository` sync has not run |
+| External Secrets | 2.15.0. Prod `onepasswordSDK`, dev `fake`, both a `ClusterSecretStore` named `secrets` | dev: ExternalSecret synced. The 1Password path is unproven |
+| cert-manager | v1.21.3. Prod Cloudflare DNS-01, dev self-signed CA, both a `ClusterIssuer` named `local-issuer` | dev: wildcard certificate Ready. Let's Encrypt issuance is unproven |
+| Ingress | Gateways `internal` and `media` in namespace `gateway`, HTTP redirects to HTTPS | dev: both Programmed, TLS verified against the dev CA, 301 on HTTP |
+| App state | local-path-provisioner v0.0.38, default StorageClass | dev: PVC bound and written. The Talos user volume is unproven |
 | Databases | Plain StatefulSets with dump CronJobs, no operator | decision only |
 
 The earlier handover's rule "Do NOT bump Cilium to 1.19.x" is stale: cilium#46010 was fixed in 1.19.5.
@@ -113,6 +114,7 @@ The earlier handover's rule "Do NOT bump Cilium to 1.19.x" is stale: cilium#4601
 Corrections made to workers:
 
 - W3 hung for 8 minutes on a duplicate `allowSchedulingOnControlPlanes` patch. Steer sent, parent ended the hung process, uptake observed (patch removed, `KubeNodeConfig` form used), result verified on the live cluster.
+- W4 spent 32 minutes on upstream research with no files and no cluster. Steer sent to build in thin slices proven on the live cluster; acknowledged; uptake observed and the result verified by the parent.
 - W2 printed the Nextcloud Redis password once into its session transcript (`docker inspect` shows `--requirepass` on the command line). It is in no repository file or scratch file (parent grep). The user should rotate it at cutover; Kubernetes will pass it by env, not args.
 
 Design points:
@@ -131,6 +133,8 @@ Dev cluster (W3, parent-rechecked 2026-12-03): node Ready with no taints; `ciliu
 
 Measured idle memory on dev: platform pods 1,017 MiB, kubelet node working set 1,417 MiB. The 34 containers use about 4.2 GiB on docker-host today. So the prod node needs roughly 8 GiB to run everything, which exists only after docker-host releases memory at cutover.
 
+Dev platform (W4, parent-rechecked 2026-12-03 after `scripts/dev-cluster.sh down` and `up`, 4m39s): FluxInstance, OCIRepository, 5 Kustomizations and 4 HelmReleases Ready; no pod restarts; `scripts/dev-cluster/validate.sh dev prod` reports 0 invalid, with only the 7 Gateway API CRD documents skipped. Idle node working set with the full platform is about 2.2 GiB (one reading), so a 4 GiB prod node leaves under 2 GiB for apps.
+
 Limits of the dev cluster: the macOS host cannot reach the cluster's LoadBalancer addresses under OrbStack (use `kubectl port-forward` or a pod on the Docker network), there is no iGPU, and L2 announcement to real LAN clients is untested.
 
 Migration order (from W2): miniflux, wallabag, couchdb, audiobookshelf, pocket-id, beszel (if kept), seerr and tautulli, jellyfin, nextcloud, immich, the arrs and recyclarr, plex, then qbittorrent, qbitwebui and sabnzbd at cutover only.
@@ -139,8 +143,10 @@ Service status table: none started.
 
 ## Next action
 
-- Parent: review W4 and W5, commit, push, then prove the Flux-from-Git path on dev and start miniflux.
-- Blocked on the user unlocking 1Password (observed 2026-12-03: `op` hangs, SSH agent refuses to sign): pushing the branch, creating the External Secrets bootstrap secret, and reading the Portainer-held secret values.
+- Parent: dispatch the first app (miniflux) on dev to set the app pattern, with a dump copied from docker-host.
+- Dev cluster state lives in a session scratch directory; `DEV_CLUSTER_STATE=<dir> scripts/dev-cluster.sh up` rebuilds it anywhere.
+- 1Password unlocked again on 2026-12-03 and the branch is pushed (`origin/feat/kubernetes-migration`). It locks after idle, which blocks pushes and `op` until the user unlocks it.
+- 1Password facts (labels and limits only): the service-account token in vault `kubernetes` is valid and sees only that vault. Limits are 1,000 reads per hour per token and 1,000 requests per day for the whole account, so ExternalSecret refresh intervals must be long (hours, not minutes). The `cloudflare` item's token is in the field `credential`. Old `talos-secrets` and `talosconfig` documents from February 2026 exist; the new cluster gets a new secrets bundle under a new item name.
 - **User decision needed before step 2 can be more than a 3 GiB node:** how to find memory. Options: stop the UniFi VM as the README describes (about 2 GiB), fit the second 32 GB DIMM, or accept a small node with services proven one at a time.
 
 Open design items, not yet assigned:

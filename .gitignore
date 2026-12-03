@@ -26,3 +26,6 @@ terraform.tfstate.*.backup
 # ansible
 .vaultpass
 ansible/.ansible/
+
+# dev cluster state (scripts/dev-cluster.sh)
+.dev-cluster/

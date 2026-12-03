@@ -1,0 +1,46 @@
+# kubernetes
+
+Flux-managed platform layer for the Talos cluster. Two clusters share one definition: `dev` (Talos in Docker, `scripts/dev-cluster.sh`) and `prod` (a Proxmox VM).
+
+## Layout
+
+- `bootstrap/{base,dev,prod}`: the `FluxInstance`, applied once by hand (dev: by the script). Only the sync source differs.
+- `clusters/{base,dev,prod}`: the Flux `Kustomization` objects, ordered `infra-crds` -> `infra-controllers` -> `infra-configs` -> `apps`, each with `wait: true` and `prune: true`.
+- `infrastructure/crds`: Gateway API CRDs v1.6.3 (standard channel, remote files pinned by tag).
+- `infrastructure/controllers`: Cilium, cert-manager, External Secrets, local-path-provisioner. Identical on both clusters except `LOCAL_PATH_DIR`.
+- `infrastructure/configs/{base,dev,prod}`: LB pool, L2 policy, Gateways, wildcard certificate (base), issuer and secret store (per cluster).
+- `apps`: empty; one directory per app later.
+
+## Dev versus prod
+
+Each cluster directory patches the shared `clusters/base` with a few `postBuild.substitute` variables and the source kind. Substitution keeps the manifests as plain single copies, and the Flux docs support it directly.
+
+| Item | dev | prod |
+| --- | --- | --- |
+| Source | `OCIRepository` in a local registry, from the working tree | `GitRepository`, `feat/kubernetes-migration`, no credential |
+| LB pool / Gateways | `10.5.0.200-210`, internal `.200`, media `.201` | `10.77.20.30-39`, internal `.30`, media `.31` |
+| L2 interface | `^eth0$` | `^(eth\|en[ospx])[0-9a-z]*$` (usual virtio names, unconfirmed) |
+| Issuer `local-issuer` | self-signed CA | Let's Encrypt, Cloudflare DNS-01 |
+| ClusterSecretStore `secrets` | `fake` provider | 1Password SDK, vault `kubernetes` |
+| `LOCAL_PATH_DIR` | `/var/lib/local-path-provisioner` | `/var/mnt/local-path-provisioner` |
+
+## Prod bootstrap secret
+
+Created by hand, never in Git:
+
+- Namespace `external-secrets`, Secret `onepassword-service-account`, key `token` (the 1Password service account token).
+- Cloudflare token: ExternalSecret key `cloudflare/credential` in `infrastructure/configs/prod/issuer.yaml` (item `cloudflare`, field `credential`).
+
+1Password limits are 1,000 reads per hour per token and 1,000 requests per day per account, so every ExternalSecret needs `refreshInterval: 12h` or longer.
+
+## Gateways
+
+`internal` serves everything; `media` is for Plex and Jellyfin only, and the router will allow the kids' VLAN to reach only the `media` address. HTTPS listeners accept routes from all namespaces; HTTP listeners accept only the `gateway` namespace, where the redirect route lives.
+
+## Pod Security
+
+Talos default (enforce `baseline`) everywhere. `local-path-storage` is labelled `privileged` because its helper pods use hostPath. All other namespaces use the default.
+
+## Offline validation
+
+`scripts/dev-cluster/validate.sh [dev] [prod]` builds every path and runs `kubeconform -strict`. Gateway API CRD files are skipped because the schema catalog has no entry for them.

@@ -1,0 +1,15 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../base
+patches:
+  - target:
+      kind: FluxInstance
+    patch: |-
+      - op: add
+        path: /spec/sync
+        value:
+          kind: GitRepository
+          url: https://github.com/mich-murphy/home-infra
+          ref: refs/heads/feat/kubernetes-migration
+          path: kubernetes/clusters/prod
