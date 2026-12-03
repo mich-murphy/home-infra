@@ -1,0 +1,153 @@
+# Kubernetes migration brief
+
+<!-- markdownlint-disable MD013 -->
+
+Working record for moving the docker-host workload to Talos Kubernetes. The
+parent coordinator owns this file. Delete it when the migration is merged and
+the runbook has replaced it.
+
+## Checkout and continuation
+
+- Worktree `/Users/michael/dev/home-infra-k8s`, branch `feat/kubernetes-migration`, base `915d46df` (`origin/main`, 2026-12-03).
+- The main checkout `/Users/michael/dev/home-infra` has an untracked `docs/simplification-plan.md` that belongs to the user. Do not touch that checkout.
+- Earlier attempts: `kubernetes/` and `talos/` were built in June 2026 (PRs 1539 to 1557) and retired in `b9a2d285`. `origin/feat/talos-live-proof` (PR 2005, open) holds a 3 GiB proof VM (VMID 120, stopped) and about 78,000 lines of evidence. Both are reference only. Their ceremony is not a model to copy.
+
+## Scope and acceptance
+
+Objective, in the user's words (2026-12-03): "migrate the entire home lab over
+to Kubernetes", "We keep Proxmox base", "We keep TrueNAS offering ZFS
+management and storage", "We move Docker host and any related other VMs into
+Kubernetes directly", "Get everything running on a Kubernetes cluster using
+Talos Linux", "Ideally, we want to use Flux CD", "Use Cilium", "one password
+for password management via external secrets".
+
+Acceptance, per service: deployed by Flux from this branch, running on the
+cluster, tested end to end against the docker-host original ("one-to-one"),
+with the command and its output recorded in the status table below.
+
+Authority limits, in the user's words: "don't turn anything off Docker host.
+Don't touch the existing config. That needs to stay up and running in parallel
+to what we do on Kubernetes." Roll-out happens only "Once everything's finally
+proven, tested, and working".
+
+Parent's reading of those limits (not the user's words):
+
+- docker-host, its containers, volumes and Compose files are read-only until cutover. SSH there is for reading and for copying data off.
+- Proxmox, TrueNAS and the router get additive changes only (a new VM, an added NFS allowed host, an added firewall rule), each one recorded here first.
+- Cutover (stopping Compose stacks, moving the iGPU, repointing DNS) needs the user's go-ahead at that point.
+
+## Measured constraints (2026-12-03, read-only probes)
+
+| Fact | Value |
+| --- | --- |
+| Proxmox host | i7-14700, 28 threads, one 32 GB DIMM, PVE 9.2.21, kernel 7.0.14-24-pve |
+| Host memory | 3.9 GiB available. ARC 3.0 GiB (floor 1.0 GiB). zram swap 3.7 GiB |
+| VM 101 truenas | 10 GiB, HBA passthrough, so its memory is pinned |
+| VM 102 docker-host | 10 GiB, iGPU `0000:00:02.0` passthrough (whole device, `vfio-pci`), so its memory is pinned. Guest uses 4.1 GiB plus 2.7 GiB swap |
+| VM 111 unifi-controller | Running (up 2.9 days), 2.0 GiB resident. The README says it is normally stopped |
+| VM 120 talos-proof | Stopped. User-mode networking and guard units from the earlier proof. Leave alone |
+| Storage | `rpool` 815 GiB free. Docker volumes total 23 GiB |
+| Workload | 34 containers in 14 Compose projects, all healthy |
+| iGPU | UHD 770, `sriov_totalvfs` 7, bound to `vfio-pci` for VM 102 |
+| Laptop reach | On MGMT and DFLT. Router allows MGMT to docker-host on 443 only. `ssh mm@docker-host` and `ssh root@proxmox` work over the tailnet (Proxmox needs a Tailscale SSH check approval) |
+| 1Password | `xportal` account. Vault `kubernetes` (10 items, including a service-account token and a Cloudflare credential). Vault `homelab` (3 items) |
+| GitHub | Repo is public. Push works over SSH as `mich-murphy` |
+| Laptop | M5 Pro, 64 GB, OrbStack Docker (arm64) |
+
+**The host cannot run a second full copy of the workload.** A cluster VM large
+enough for all 34 containers does not fit beside docker-host and TrueNAS in
+32 GB. This is the open decision for the user (see Next action).
+
+## Plan
+
+1. **Dev cluster on the laptop** (Talos in Docker): the whole Flux tree, every app, synthetic data. Proves manifests, Cilium, Gateway, External Secrets and Flux ordering without touching the lab.
+2. **Prod cluster VM on Proxmox**, sized to what the host can give. Platform proven on the real network, TLS and NFS.
+3. **One service at a time on prod**: copy its data, deploy, test against the original, record evidence. Scale to zero afterwards if memory requires it.
+4. **Cutover** with the user's go-ahead: final data sync, iGPU and memory move from docker-host, DNS and firewall repoint.
+5. **Cleanup PR** after soak: remove `docker/`, the docker-host role and VM.
+
+### Parallel-run hazards (must be designed for, not discovered)
+
+A restored copy of a service shares its identity with the original. Until
+cutover, the Kubernetes copy of these must not reach the internet or write to
+shared data:
+
+- qBittorrent and SABnzbd: a second client on the same private-tracker passkey risks a ban. Start paused, with egress denied.
+- Radarr, Sonarr, Lidarr, Prowlarr, Seerr, Pinchflat, Recyclarr: a second copy would grab, rename and import on the same library.
+- Plex, Tautulli: same server identity at plex.tv.
+- Nextcloud, Immich: two writers on the same NFS dataset and separate databases would diverge.
+- Pocket-ID: same issuer URL. Safe if only reached through the test gateway address.
+
+## Ownership and work
+
+- Parent: requirements acceptance, this brief, all commits, all live changes to Proxmox, TrueNAS, the router and 1Password.
+- Workers (Sonnet). None may commit, push, or edit outside its owned paths.
+
+| ID | Objective | Owned paths | Status |
+| --- | --- | --- | --- |
+| W1 | Platform facts and version pins, cited | `docs/kubernetes/platform-decisions.md` | completed, accepted as research (its Unverified list stands) |
+| W2 | Per-service inventory and test plan | `docs/kubernetes/service-inventory.md` | completed, accepted. Its test plans are untested proposals |
+| W3 | Local Talos-in-Docker and Cilium spike | scratchpad only | completed, accepted. Parent rechecked the live dev cluster |
+| W4 | Flux tree and platform layer, proven on the dev cluster | `kubernetes/`, `scripts/dev-cluster.sh`, `scripts/dev-cluster/`, `.gitignore` | dispatched |
+| W5 | Talos machine config and prod VM runbook, offline only | `talos/` | dispatched |
+
+Not yet assigned: the flake, prek and CI gate for `kubernetes/` and `talos/`. The flake's pinned nixpkgs ships talosctl 1.13.11, flux 2.9.5 and helm 3.20.2, which are older than the cluster pins, so workers use `nix shell nixpkgs#<tool>` (talosctl 1.14.7, flux 2.10.0, helm 4.3.2) until the lock is bumped in its own change.
+
+## Material decisions and corrections
+
+Accepted by the parent on 2026-12-03. Sources are in `docs/kubernetes/platform-decisions.md`; "dev" means W3's run, rechecked by the parent with `kubectl`.
+
+| Component | Pin | Evidence |
+| --- | --- | --- |
+| Talos / Kubernetes | v1.14.7 / v1.37.1 | dev node Ready |
+| Cilium | 1.20.5, kube-proxy replacement, Gateway API, L2 announcements, one operator replica | dev: Gateway programmed, HTTPRoute answered 200. Open issue cilium#50179 did not reproduce on dev (arm64); recheck on prod |
+| Gateway API CRDs | v1.6.3, standard channel | dev |
+| Flux | Flux Operator `FluxInstance`, Flux 2.10.x, anonymous HTTPS read | dev proved anonymous read with `flux install`; the operator path is W4's to prove |
+| External Secrets | 2.15.0, `onepasswordSDK` provider | unproven until the bootstrap token is available |
+| cert-manager | v1.21.3, Cloudflare DNS-01 | unproven |
+| App state | local-path-provisioner v0.0.38 on a Talos user volume | unproven |
+| Databases | Plain StatefulSets with dump CronJobs, no operator | decision only |
+
+The earlier handover's rule "Do NOT bump Cilium to 1.19.x" is stale: cilium#46010 was fixed in 1.19.5.
+
+Corrections made to workers:
+
+- W3 hung for 8 minutes on a duplicate `allowSchedulingOnControlPlanes` patch. Steer sent, parent ended the hung process, uptake observed (patch removed, `KubeNodeConfig` form used), result verified on the live cluster.
+- W2 printed the Nextcloud Redis password once into its session transcript (`docker inspect` shows `--requirepass` on the command line). It is in no repository file or scratch file (parent grep). The user should rotate it at cutover; Kubernetes will pass it by env, not args.
+
+Design points:
+
+- One Talos node (control plane and worker) on SRV VLAN 20, static address below the DHCP pool (`10.77.20.20`), LoadBalancer addresses `10.77.20.30` to `.39`. No DHCP pool change needed.
+- Cilium as CNI with kube-proxy replacement, Gateway API for ingress, L2 announcements for LoadBalancer addresses, CiliumNetworkPolicy default-deny per namespace.
+- Flux reads this public repo over HTTPS with no credential. It tracks this branch until merge.
+- External Secrets Operator with the 1Password SDK provider (service-account token, no Connect server). One bootstrap secret, created by hand from `op`.
+- cert-manager with Cloudflare DNS-01 for `*.local.elmurphy.com`.
+- App state on a local-volume provisioner backed by a second virtual disk. Media and bulk data on static NFS volumes to TrueNAS.
+- Dropped rather than migrated: Traefik (Gateway replaces it), docker-socket-proxy, Portainer (Flux replaces it). Beszel is undecided: its container stats need a Docker socket, which Talos does not have (unverified).
+
+## Verification and acceptance
+
+Dev cluster (W3, parent-rechecked 2026-12-03): node Ready with no taints; `cilium`, `cilium-envoy`, `cilium-operator` 1/1; GatewayClass accepted; Gateway address from the LB pool, programmed; egress-deny CiliumNetworkPolicy valid, with internet denied and DNS and in-cluster allowed; Flux GitRepository and Kustomization Ready from a public repo with no credential; an amd64-only image ran on the arm64 node.
+
+Measured idle memory on dev: platform pods 1,017 MiB, kubelet node working set 1,417 MiB. The 34 containers use about 4.2 GiB on docker-host today. So the prod node needs roughly 8 GiB to run everything, which exists only after docker-host releases memory at cutover.
+
+Limits of the dev cluster: the macOS host cannot reach the cluster's LoadBalancer addresses under OrbStack (use `kubectl port-forward` or a pod on the Docker network), there is no iGPU, and L2 announcement to real LAN clients is untested.
+
+Migration order (from W2): miniflux, wallabag, couchdb, audiobookshelf, pocket-id, beszel (if kept), seerr and tautulli, jellyfin, nextcloud, immich, the arrs and recyclarr, plex, then qbittorrent, qbitwebui and sabnzbd at cutover only.
+
+Service status table: none started.
+
+## Next action
+
+- Parent: review W4 and W5, commit, push, then prove the Flux-from-Git path on dev and start miniflux.
+- Blocked on the user unlocking 1Password (observed 2026-12-03: `op` hangs, SSH agent refuses to sign): pushing the branch, creating the External Secrets bootstrap secret, and reading the Portainer-held secret values.
+- **User decision needed before step 2 can be more than a 3 GiB node:** how to find memory. Options: stop the UniFi VM as the README describes (about 2 GiB), fit the second 32 GB DIMM, or accept a small node with services proven one at a time.
+
+Open design items, not yet assigned:
+
+- Tailnet access. Remote clients reach services today through `tailscaled` on docker-host. The cluster needs its own path (Tailscale operator or a subnet route).
+- Source allow-lists. Traefik's `kds-media-only` middleware has no Gateway API equivalent per route. Likely shape: two Gateways with separate addresses, filtered by the router and a CiliumNetworkPolicy.
+- The `truenas.local.elmurphy.com` route to a host outside the cluster with a self-signed certificate.
+- Server-side calls to public hostnames (Collabora to Nextcloud, OIDC to Pocket-ID) need in-cluster DNS to resolve those names to the Gateway.
+- Backups of local volumes (VolSync or plain restic), needed before cutover, not before.
+- NFS exports allow only docker-host's address. Adding the node's address is an additive TrueNAS change for the parent.
