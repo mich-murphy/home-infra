@@ -1,0 +1,20 @@
+# Cutover policy, off until then (see kustomization.yaml). Tautulli calls plex.tv
+# (Plex Pass status, token checks), api.github.com (update check), the Plex
+# server, TMDB/other metadata services, and whatever notifier agents are set up
+# (none are configured today). The destinations are not a fixed short list, so
+# this allows the world entity like wallabag does; the default-deny set still
+# blocks everything else, including other namespaces and the cluster API.
+# Never apply it while the restored copy holds the original's Plex token and the
+# original is still running (the copy would record every session a second time).
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: app-egress-internet
+  namespace: tautulli
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: tautulli
+  egress:
+    - toEntities:
+        - world

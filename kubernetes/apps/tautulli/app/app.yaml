@@ -1,0 +1,110 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: tautulli
+  namespace: tautulli
+spec:
+  selector:
+    app.kubernetes.io/name: tautulli
+  ports:
+    - name: http
+      port: 8181
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: config
+  namespace: tautulli
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tautulli
+  namespace: tautulli
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: tautulli
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: tautulli
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: tautulli
+          image: ghcr.io/linuxserver/tautulli:v2.19.1-ls253@sha256:f7b4f820aace9cad346770bbd70da6329cf3acebac75534fe61cf8fae2d2262b
+          env:
+            - name: PUID
+              value: "1000"
+            - name: PGID
+              value: "1000"
+            - name: TZ
+              value: Australia/Melbourne
+          # Pod Security restricted: the s6 init cannot run as 1000 here. Its stage-2
+          # hook only enables non-root mode when /run is not owned by uid 0, and an
+          # emptyDir is always root-owned, so the init failed in turn on /run
+          # ownership and on s6-applyuidgid (SETGID). Start Tautulli directly, as
+          # svc-tautulli/run does in its LSIO_NON_ROOT_USER branch. PUID/PGID are
+          # kept for parity but have no effect; the pod user is 1000:1000.
+          # https://docs.linuxserver.io/misc/non-root/
+          command: [/lsiopy/bin/python3, /app/tautulli/Tautulli.py, --datadir, /config]
+          ports:
+            - name: http
+              containerPort: 8181
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          startupProbe:
+            httpGet:
+              path: /status
+              port: http
+            periodSeconds: 5
+            failureThreshold: 36
+          readinessProbe:
+            httpGet:
+              path: /status
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /status
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          # Working set 99-100 MiB steady 12+ min after start (kubelet summary API);
+          # cgroup peak 237 MiB over start-up, a verify run and the 122 MB database.
+          # The limit is about twice the peak, for the scheduled backup zips.
+          resources:
+            requests:
+              cpu: 20m
+              memory: 104Mi
+            limits:
+              memory: 512Mi
+          volumeMounts:
+            - name: config
+              mountPath: /config
+      volumes:
+        - name: config
+          persistentVolumeClaim:
+            claimName: config

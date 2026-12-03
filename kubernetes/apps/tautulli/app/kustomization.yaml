@@ -2,3 +2,8 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
   - namespace.yaml
+  - app.yaml
+  - httproute.yaml
+  - networkpolicy.yaml
+  # Parallel-run guard: uncomment at cutover only (plex.tv, GitHub, Plex, notifiers).
+  # - egress-internet.yaml
