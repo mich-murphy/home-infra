@@ -27,6 +27,10 @@ patches:
             GATEWAY_INTERNAL_IP: 10.5.0.200
             GATEWAY_MEDIA_IP: 10.5.0.201
             L2_INTERFACE_REGEX: ^eth0$
+          substituteFrom:
+            - kind: Secret
+              name: dev-secret-overrides
+              optional: true
   - target:
       group: kustomize.toolkit.fluxcd.io
       kind: Kustomization

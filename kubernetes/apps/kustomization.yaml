@@ -4,3 +4,5 @@ resources:
   - miniflux/ks.yaml
   - wallabag/ks.yaml
   - couchdb/ks.yaml
+  - audiobookshelf/ks.yaml
+  - pocket-id/ks.yaml

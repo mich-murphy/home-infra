@@ -4,3 +4,4 @@ resources:
   - ../base
   - issuer.yaml
   - secret-store.yaml
+  - volumes.yaml

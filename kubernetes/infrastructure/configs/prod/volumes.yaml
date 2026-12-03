@@ -1,0 +1,22 @@
+# Static NFS volumes on TrueNAS (no CSI driver; docs/kubernetes/platform-decisions.md
+# section 9). Mount options match the docker-host mounts. The capacity is nominal:
+# the dataset quota on TrueNAS is the real limit. The node address must be in the
+# export's allowed hosts.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: audiobooks
+spec:
+  capacity:
+    storage: 100Gi
+  accessModes: [ReadWriteMany]
+  persistentVolumeReclaimPolicy: Retain
+  claimRef:
+    namespace: audiobookshelf
+    name: audiobooks
+  mountOptions:
+    - nfsvers=4.2
+    - hard
+  nfs:
+    server: 10.77.20.101
+    path: /mnt/slow/media/audiobooks

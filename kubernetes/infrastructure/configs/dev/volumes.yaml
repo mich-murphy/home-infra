@@ -1,0 +1,18 @@
+# Static volumes for data that lives on TrueNAS in prod. The dev cluster cannot
+# reach TrueNAS, so each one is a directory on the dev node that holds a small
+# sample. Names, access modes and claims match prod, so app manifests are the same.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: audiobooks
+spec:
+  capacity:
+    storage: 100Gi
+  accessModes: [ReadWriteMany]
+  persistentVolumeReclaimPolicy: Retain
+  claimRef:
+    namespace: audiobookshelf
+    name: audiobooks
+  hostPath:
+    path: /var/lib/dev-volumes/audiobooks
+    type: DirectoryOrCreate

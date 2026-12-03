@@ -37,6 +37,16 @@ Each cluster directory patches the shared `clusters/base` with a few `postBuild.
 | Issuer `local-issuer` | self-signed CA | Let's Encrypt, Cloudflare DNS-01 |
 | ClusterSecretStore `secrets` | `fake` provider | 1Password SDK, vault `kubernetes` |
 | `LOCAL_PATH_DIR` | `/var/lib/local-path-provisioner` | `/var/mnt/local-path-provisioner` |
+| Static volumes (`infrastructure/configs/<cluster>/volumes.yaml`) | `hostPath` under `/var/lib/dev-volumes/` on the dev node, holding a small sample | NFS on TrueNAS, same mount options as docker-host |
+| Secret overrides | optional Secret `flux-system/dev-secret-overrides` | none |
+
+## Static volumes
+
+Bulk data that stays on TrueNAS is a static `PersistentVolume` per cluster, with the same name, access mode and `claimRef` on both. The app carries one `PersistentVolumeClaim` with `storageClassName: ""` and `volumeName: <name>`, so app manifests do not differ between clusters. The dev cluster cannot reach TrueNAS, so its volume is a directory on the dev node.
+
+## Dev secret overrides
+
+The dev `ClusterSecretStore` holds fake values. A few restored databases are readable only with the original's key (Pocket-ID's `ENCRYPTION_KEY`). For those, the fake value is written as `${VAR:=placeholder}` and `infra-configs` on dev reads the optional Secret `flux-system/dev-secret-overrides` through `postBuild.substituteFrom` (Flux docs: https://fluxcd.io/flux/components/kustomize/kustomizations/#post-build-variable-substitution). The Secret is created by hand from the source and is never in Git; without it the placeholder applies. Values must be safe to substitute into YAML.
 
 ## Prod bootstrap secret
 
