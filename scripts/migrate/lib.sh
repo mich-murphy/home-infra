@@ -24,9 +24,16 @@ src_run() {
 }
 
 # Flux suspend/resume through the documented spec.suspend field, so the
-# helper needs no flux CLI. https://fluxcd.io/flux/components/kustomize/kustomizations/#suspend
-flux_suspend() { kubectl -n flux-system patch kustomization "$1" --type merge -p '{"spec":{"suspend":true}}' >/dev/null; }
-flux_resume() { kubectl -n flux-system patch kustomization "$1" --type merge -p '{"spec":{"suspend":false}}' >/dev/null; }
+# helper needs no flux CLI. The field manager is the one the Flux docs give:
+# without it the parent Kustomization (apps) re-applies the child's ks.yaml and
+# removes the field, which un-suspends the app in the middle of a restore.
+# https://fluxcd.io/flux/components/kustomize/kustomizations/#suspending-and-resuming
+flux_set_suspend() {
+  kubectl -n flux-system patch kustomization "$1" --field-manager=flux-client-side-apply \
+    --type merge -p "{\"spec\":{\"suspend\":$2}}" >/dev/null
+}
+flux_suspend() { flux_set_suspend "$1" true; }
+flux_resume() { flux_set_suspend "$1" false; }
 
 FAILS=0
 # check <name> <expected> <actual>: print one line and count mismatches.

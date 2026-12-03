@@ -1,0 +1,3 @@
+# Follow sourced files (scripts/migrate/*.sh source lib.sh), so a script
+# checked on its own gives the same result as CI, which checks them together.
+external-sources=true
