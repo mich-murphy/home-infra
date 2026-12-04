@@ -1,0 +1,41 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: nextcloud
+  namespace: nextcloud
+spec:
+  parentRefs:
+    - name: internal
+      namespace: gateway
+      sectionName: https
+  hostnames:
+    - nextcloud.local.elmurphy.com
+    - owncloud.local.elmurphy.com
+  rules:
+    # Traefik (Compose labels) answers a permanent redirect to /remote.php/dav on the same
+    # host. Without these rules the app's own Apache rewrite redirects to http://, because
+    # the request reaches it as plain HTTP (verified on the copy: 301 to an http:// URL).
+    # No `scheme: https` here: Cilium turns that into a rule that only matches requests whose
+    # X-Forwarded-Proto is not https (seen in the generated Envoy route), so it would never fire.
+    # Without it the redirect stays on https; Cilium writes the listener port into the Location
+    # (https://<host>:443/remote.php/dav/), which is the same origin as the default port.
+    - matches:
+        - path: {type: Exact, value: /.well-known/caldav}
+        - path: {type: Exact, value: /.well-known/carddav}
+      filters:
+        - type: RequestRedirect
+          requestRedirect:
+            path:
+              type: ReplaceFullPath
+              replaceFullPath: /remote.php/dav
+            statusCode: 301
+    # HSTS as Traefik's default-headers set it; the app does not send it (checked on the copy).
+    - backendRefs:
+        - name: nextcloud
+          port: 80
+      filters:
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            set:
+              - name: Strict-Transport-Security
+                value: max-age=15552000; includeSubDomains; preload

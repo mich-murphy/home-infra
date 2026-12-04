@@ -21,7 +21,7 @@ Add the next app:
 4. Keep the namespace label `pod-security.kubernetes.io/enforce: restricted` if the pods allow it, and the default-deny `CiliumNetworkPolicy` set.
 5. `scripts/dev-cluster/validate.sh` picks up `apps/*/app` automatically.
 
-Parallel-run guard: an app's internet egress is off. At cutover, uncomment `egress-internet.yaml` in the app's `kustomization.yaml`.
+Parallel-run guard: an app's internet egress is off. At cutover, uncomment `egress-internet.yaml` in the app's `kustomization.yaml`. Anything else that must not run beside the original is held back the same way, as a file left commented out in `kustomization.yaml` (for example Nextcloud's `cron.yaml`, its background-job runner).
 
 Migration scripts live in `scripts/migrate/<app>.sh` (`dump`, `restore`, `verify`, and a dev-only `sample` where a library is sampled) with shared helpers in `lib.sh`.
 

@@ -1,0 +1,140 @@
+# Background jobs. Compose runs `php -f /var/www/html/cron.php` every 5 minutes in a second
+# container (busybox crond as root, www-data's crontab) with internet access. This is the
+# Kubernetes equivalent, LEFT OUT of kustomization.yaml UNTIL CUTOVER: cron.php writes to the
+# database (job runs, locks, activity) and the data directory, and a second Nextcloud instance
+# running the same jobs against the copy of the original's instance id, app passwords and
+# sessions would act on shared external state (federation, push, app store) while the original
+# is still live. With it off, the admin page's background-jobs check shows "last job ran N
+# hours ago" and the dashboard/notifications that depend on jobs stay stale; nothing is lost
+# and no data is changed, which is the point until cutover.
+#
+# Why a CronJob and not a second Deployment: concurrencyPolicy Forbid gives no overlapping runs
+# (cron.php also takes its own lock), a finished pod does not sit on the volumes, and there is no
+# busybox crond running as root. Both pods mount the html claim (ReadWriteOnce): that is allowed
+# for pods on the same node, and the cluster has one node. The job runs as 33:33 (the owner of
+# config.php: cron.php refuses to run as another user) and starts php directly, so the image
+# entrypoint (code sync, redis session ini, a2disconf) is not involved and no emptyDir copies
+# are needed. It selects the same egress policy as the app (egress-internet.yaml) through its label.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: nextcloud-cron
+  namespace: nextcloud
+spec:
+  schedule: "*/5 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 2
+  startingDeadlineSeconds: 120
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 900
+      ttlSecondsAfterFinished: 3600
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: nextcloud-cron
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 33
+            runAsGroup: 33
+            fsGroup: 33
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: cron
+              image: nextcloud:35.0.3-apache@sha256:8b59ac6b521409e84ae084429f1cc9e4b381aa39d836ac38f7a03e9fb913fd9f
+              command: [php, -f, /var/www/html/cron.php]
+              env:
+                - name: REDIS_HOST
+                  value: nextcloud-redis
+                - name: REDIS_HOST_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: nextcloud
+                      key: REDIS_PASSWORD
+                - name: TRUSTED_PROXIES
+                  value: 10.244.0.0/16
+                - name: OVERWRITEHOST
+                  value: nextcloud.local.elmurphy.com
+                - name: OVERWRITEPROTOCOL
+                  value: https
+                - name: OVERWRITECLIURL
+                  value: https://nextcloud.local.elmurphy.com
+                - name: PHP_MEMORY_LIMIT
+                  value: 1G
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: [ALL]
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 128Mi
+                limits:
+                  memory: 1536Mi
+              volumeMounts:
+                - name: html
+                  mountPath: /var/www/html
+                - name: data
+                  mountPath: /var/www/html/data
+          volumes:
+            - name: html
+              persistentVolumeClaim:
+                claimName: html
+            - name: data
+              persistentVolumeClaim:
+                claimName: data
+---
+# The job reaches Postgres and Redis like the app does. The app's own policies select
+# app.kubernetes.io/name: nextcloud only, so the job's label needs its own pair.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: cron-to-backends
+  namespace: nextcloud
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: nextcloud-cron
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: nextcloud-postgres
+      toPorts:
+        - ports:
+            - port: "5432"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: nextcloud-redis
+      toPorts:
+        - ports:
+            - port: "6379"
+              protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: backends-from-cron
+  namespace: nextcloud
+spec:
+  endpointSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: [nextcloud-postgres, nextcloud-redis]
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: nextcloud-cron
+      toPorts:
+        - ports:
+            - port: "5432"
+              protocol: TCP
+            - port: "6379"
+              protocol: TCP

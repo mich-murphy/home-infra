@@ -1,0 +1,929 @@
+#!/usr/bin/env bash
+# Nextcloud migration (core: app, PostgreSQL, Redis; Collabora is a later slice).
+# Dump from docker-host (read-only), restore into the cluster KUBECONFIG points at,
+# copy the data directory (dev only), and verify the copy against the original.
+#
+#   MIGRATE_SOURCE_HOST=user@host nextcloud.sh dump <dir>
+#   nextcloud.sh restore <dir>
+#   MIGRATE_SOURCE_HOST=user@host nextcloud.sh sample <dir>   # DEV ONLY
+#   MIGRATE_SOURCE_HOST=user@host nextcloud.sh verify <dir>
+#
+# VERIFY_WRITE=1 with verify adds a 1.25 GiB upload test (dev copy only).
+#
+# What each step does
+#   dump     reads the original (read-only: sudo tar/find/sha256sum, docker exec pg_dump,
+#            pg_dumpall --roles-only and SELECT-only psql with default_transaction_read_only=on,
+#            one curl of status.php inside its container; no occ, no write, no temp file there).
+#   restore  recreates the copy's database (the application's role first, with its original
+#            verifier, then pg_restore, then the database-level grants pg_dump does not carry),
+#            and rebuilds the html volume: the image's code (as the entrypoint's rsync does)
+#            with the carried state (config/, custom_apps/, themes/, .htaccess) laid over it.
+#   sample   DEV ONLY: copies the whole data directory into the dev volume (refuses elsewhere).
+#   verify   compares the copy with the dump and with the original (see the checks it prints).
+#
+# How the three parts relate in time (the original keeps running)
+#   1. database: one exported snapshot is held open on the source while pg_dump --snapshot and the
+#      per-table row hashes run in it, so the dump and the table hashes are one instant.
+#   2. html state: each carried tree is streamed, and accepted only when its (type, size, mtime,
+#      path) list was identical before and after; the whole-tree hash list is taken just before
+#      and after the stream too.
+#   3. data directory: a manifest of SHA-256 per file, accepted only when the state list was
+#      identical before and after. The three log files (nextcloud.log*, personal data, written
+#      all the time) are left out and not copied.
+#   The three are taken minutes apart, one after the other, not at one instant. That is acceptable
+#   because this is a rehearsal against a copy: the file cache in the database may know a file the
+#   data directory copy lacks or the reverse if the user changed something in between, and
+#   verify reports that as a failure (run dump again) rather than hiding it. At cutover the
+#   original is stopped first, so all three are taken from a quiet source.
+set -euo pipefail
+umask 077
+
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=lib.sh
+# shellcheck source-path=SCRIPTDIR
+. "$HERE/lib.sh"
+
+NS=nextcloud
+KS=nextcloud
+DEP=nextcloud
+PG_POD=nextcloud-postgres-0
+HELPER=nextcloud-restore
+SAMPLE_NS=nextcloud-sample
+# shellcheck disable=SC2034  # used by verify
+FQDN=nextcloud.local.elmurphy.com
+HTML_STATE_PATHS=(config custom_apps themes .htaccess)
+SRC_HTML=/var/lib/docker/volumes/nextcloud-html/_data
+SRC_DATA=/mnt/nextcloud/nextcloud-data
+SRC_PG=nextcloud-postgres
+DEV_DATA_HOSTPATH=/var/lib/dev-volumes/nextcloud-data
+
+usage() { die "usage: $0 dump <dir> | restore <dir> | sample <dir> | verify <dir>"; }
+h16() { shasum -a 256 | cut -c1-16; }
+kv() { awk -F= -v k="$1" '$1 == k { print substr($0, length(k) + 2) }' "$2"; }
+now() { date +%s; }
+src_ssh_in() { ssh -o BatchMode=yes -o ConnectTimeout=8 "${MIGRATE_SOURCE_HOST:?set MIGRATE_SOURCE_HOST}" "$@"; }
+
+# ---------------------------------------------------------------- SQL shared by both ends
+# Per table: "<table>|<rows>|<md5 over the sorted md5 of every row's text>". The session
+# settings pin every setting that changes how a value is rendered. It runs with the same
+# server version on both sides (18.7); verify also runs it on a scratch restore of the dump
+# in the copy's own server, so the dump is compared with a render from the same binary.
+HASH_SQL=$(cat <<'SQL'
+set timezone='UTC'; set datestyle='ISO, MDY'; set extra_float_digits=1; set bytea_output='hex'; set intervalstyle='postgres';
+select format('select %L || ''|'' || count(*) || ''|'' || coalesce(md5(string_agg(h, '''' order by h)), ''-'') from (select md5(t::text) as h from %I.%I t) s', tablename, schemaname, tablename) from pg_tables where schemaname='public' order by tablename \gexec
+SQL
+)
+# Facts about the server and the objects (the role name is never printed: only hashes and counts).
+FACTS_SQL=$(cat <<'SQL'
+select 'fact.server_version|'||current_setting('server_version');
+select 'fact.data_checksums|'||current_setting('data_checksums');
+select 'fact.database|'||pg_encoding_to_char(encoding)||'|'||datcollate||'|'||datctype||'|'||datlocprovider::text from pg_database where datname='nextcloud';
+select 'fact.database_acl_md5|'||md5(pg_get_userbyid(datdba)||coalesce(datacl::text,'')) from pg_database where datname='nextcloud';
+select 'fact.owners_acl_md5|'||md5(string_agg(c.relname||'|'||c.relkind::text||'|'||pg_get_userbyid(c.relowner)||'|'||coalesce(c.relacl::text,''), E'\n' order by c.relname, c.relkind)) from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public';
+select 'fact.tables_owned_by_app_role|'||count(*) from pg_tables where schemaname='public' and tableowner=(select tableowner from pg_tables where tablename='oc_users');
+select 'fact.tables_owned_by_other|'||count(*) from pg_tables where schemaname='public' and tableowner<>(select tableowner from pg_tables where tablename='oc_users');
+select 'fact.sequences_owned_by_app_role|'||count(*) from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relkind='S' and c.relowner=(select relowner from pg_class where relname='oc_users');
+select 'fact.app_role_len|'||length(tableowner) from pg_tables where tablename='oc_users';
+select 'fact.app_role_sha|'||left(md5(tableowner),8) from pg_tables where tablename='oc_users';
+select 'fact.app_role_attrs|'||rolsuper||'|'||rolcreatedb||'|'||rolcreaterole||'|'||rolcanlogin||'|'||rolreplication from pg_roles where oid=(select relowner from pg_class where relname='oc_users');
+select 'fact.app_role_verifier_md5|'||md5(rolpassword) from pg_authid where oid=(select relowner from pg_class where relname='oc_users');
+select 'fact.app_role_verifier_kind|'||left(rolpassword, 13) from pg_authid where oid=(select relowner from pg_class where relname='oc_users');
+select 'fact.role_count|'||count(*) from pg_roles where rolname !~ '^pg_';
+select 'fact.extensions|'||string_agg(extname, ',' order by extname) from pg_extension;
+select 'fact.large_objects|'||count(*) from pg_largeobject_metadata;
+SQL
+)
+
+status_fields() {
+  jq -r '"installed=\(.installed) maintenance=\(.maintenance) needsDbUpgrade=\(.needsDbUpgrade) version=\(.version)"' 2>/dev/null || echo unreadable
+}
+
+# tar_list <tar|-> <list-out>: read a tar as a stream (nothing is extracted: the laptop's
+# filesystem is case-insensitive). Writes "sha256  path" for every regular file, sorted
+# bytewise, to <list-out>; prints "files dirs bytes".
+tar_list() {
+  python3 -I -c '
+import hashlib, sys, tarfile
+tf = tarfile.open(fileobj=sys.stdin.buffer, mode="r|", encoding="utf-8", errors="surrogateescape") if sys.argv[1] == "-" else tarfile.open(sys.argv[1], mode="r|", encoding="utf-8", errors="surrogateescape")
+shas, files, dirs, total = [], 0, 0, 0
+for m in tf:
+    if m.isdir():
+        if m.name not in (".", "./"):
+            dirs += 1
+        continue
+    if not m.isreg():
+        continue
+    h = hashlib.sha256()
+    f = tf.extractfile(m)
+    while True:
+        b = f.read(1 << 20)
+        if not b:
+            break
+        h.update(b)
+    p = m.name.encode("utf-8", "surrogateescape")
+    shas.append(h.hexdigest().encode() + b"  " + p)
+    files += 1
+    total += m.size
+shas.sort()
+with open(sys.argv[2], "wb") as out:
+    out.write(b"".join(l + b"\n" for l in shas))
+print(files, dirs, total)
+' "$1" "$2"
+}
+
+# ---------------------------------------------------------------- source reads (read-only)
+# src_treestate <root> <path>...: "<type> <size> <mtime> <path>" of every file, link and directory.
+# shellcheck disable=SC2016  # expanded by the remote shell
+src_treestate() {
+  src_run sudo -n sh -c 'cd "$1" && shift && find "$@" \( -type f -o -type l -o -type d \) -printf "%y %s %Ts %p\n" 2>/dev/null | LC_ALL=C sort' _ "$@"
+}
+# The data directory without the three log files (see the header).
+# shellcheck disable=SC2016
+src_datastate() {
+  src_run sudo -n sh -c 'cd "$1" && find . -mindepth 1 \( -path ./nextcloud.log -o -path "./nextcloud.log.*" \) -prune -o \( -type f -o -type d \) -printf "%y %s %Ts %p\n" 2>/dev/null | LC_ALL=C sort' _ "$SRC_DATA"
+}
+src_datatar() { src_run sudo -n tar -C "$SRC_DATA" --exclude=./nextcloud.log --exclude='./nextcloud.log.*' -cf - .; }
+# The whole html tree but data/ and the lock: content hashes, then modes and owners.
+# shellcheck disable=SC2016
+src_htmlhashes() {
+  src_run sudo -n sh -c 'cd "$1" && find . -path ./data -prune -o -path ./nextcloud-init-sync.lock -prune -o \( -type f -o -type l \) -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum 2>/dev/null'  _ "$SRC_HTML"
+}
+# shellcheck disable=SC2016
+src_htmlmodes() {
+  src_run sudo -n sh -c 'cd "$1" && find . -path ./data -prune -o -path ./nextcloud-init-sync.lock -prune -o -printf "%p %y %m %U:%G\n" 2>/dev/null | LC_ALL=C sort' _ "$SRC_HTML"
+}
+
+# Stream the html state tar and accept it only when the (type, size, mtime, path) list of the
+# carried trees was identical before and after.
+html_state() { # <out.tar>
+  local out=$1 n before after
+  for n in 1 2 3 4; do
+    before=$(src_treestate "$SRC_HTML" "${HTML_STATE_PATHS[@]}" | shasum -a 256 | cut -c1-64)
+    src_run sudo -n tar -C "$SRC_HTML" -cf - "${HTML_STATE_PATHS[@]}" >"$out.part" 2>/dev/null || { log "html state: tar failed (attempt $n)"; continue; }
+    after=$(src_treestate "$SRC_HTML" "${HTML_STATE_PATHS[@]}" | shasum -a 256 | cut -c1-64)
+    if [ "$before" = "$after" ]; then mv "$out.part" "$out"; HTML_STATE_HASH=$before; HTML_ATTEMPTS=$n; return 0; fi
+    log "html state: the source changed during the stream (attempt $n)"
+  done
+  return 1
+}
+
+# data_manifest <dir>: stream the data directory (logs left out) through tar_list, accepted only
+# when the state list was identical before and after. Nothing is stored but the hash list.
+data_manifest() {
+  local dir=$1 n before after rc out
+  for n in 1 2 3 4; do
+    before=$(src_datastate) || { log "data: could not read the source state (attempt $n)"; continue; }
+    set +e
+    src_datatar | tar_list - "$dir/data-manifest.sha.part" >"$WORK/tl.out"
+    rc=("${PIPESTATUS[@]}")
+    set -e
+    if [ "${rc[0]}" != 0 ] || [ "${rc[1]}" != 0 ]; then log "data: stream failed (tar ${rc[0]}, hash ${rc[1]}; attempt $n)"; continue; fi
+    after=$(src_datastate) || after=
+    if [ "$before" = "$after" ]; then
+      out=$(cat "$WORK/tl.out")
+      mv "$dir/data-manifest.sha.part" "$dir/data-manifest.sha"
+      DATA_STATE_HASH=$(shasum -a 256 <<<"$before" | cut -c1-16)
+      DATA_FILES=$(awk '{ print $1 }' <<<"$out"); DATA_DIRS=$(awk '{ print $2 }' <<<"$out"); DATA_BYTES=$(awk '{ print $3 }' <<<"$out")
+      local sf sb sd
+      sf=$(awk '$1 == "f"' <<<"$before" | wc -l | tr -d ' '); sd=$(awk '$1 == "d"' <<<"$before" | wc -l | tr -d ' ')
+      sb=$(awk '$1 == "f" { s += $2 } END { print s + 0 }' <<<"$before")
+      [ "$sf $sd $sb" = "$DATA_FILES $DATA_DIRS $DATA_BYTES" ] || { log "data: the stream does not match the state list ($sf/$sd/$sb vs $out)"; continue; }
+      DATA_ATTEMPTS=$n
+      return 0
+    fi
+    log "data: the source changed during the stream (attempt $n)"
+  done
+  return 1
+}
+
+# ---------------------------------------------------------------- dump
+DUMP_WORK=
+SNAP_PID=
+dump_cleanup() {
+  trap - EXIT
+  exec 8>&- 2>/dev/null || true
+  [ -z "$SNAP_PID" ] || kill "$SNAP_PID" 2>/dev/null || true
+  [ -z "$DUMP_WORK" ] || rm -rf "$DUMP_WORK"
+}
+
+cmd_dump() {
+  local dir=${1:-} t0 snap n role
+  [ -n "$dir" ] || usage
+  need ssh python3 jq shasum
+  mkdir -p "$dir"
+  chmod 700 "$dir"
+  t0=$(now)
+  WORK=$(mktemp -d)
+  DUMP_WORK=$WORK
+  trap dump_cleanup EXIT
+  local rec="$dir/record.txt"
+  : >"$rec"
+  chmod 600 "$rec"
+
+  log "status.php of the original (curl inside its container)"
+  src_run docker exec nextcloud curl -fsS http://localhost/status.php | status_fields >"$dir/status-source.txt"
+  cat "$dir/status-source.txt"
+
+  # ---- database: one exported snapshot, held open while pg_dump and the per-table hashes use it
+  log "database: exporting a snapshot (read-only transaction held open over SSH)"
+  mkfifo "$WORK/in"
+  src_ssh_in "docker exec -i -e 'PGOPTIONS=-c default_transaction_read_only=on' $SRC_PG psql -U nextcloud -d nextcloud -At -q -v ON_ERROR_STOP=1" <"$WORK/in" >"$WORK/out" 2>"$WORK/err" &
+  SNAP_PID=$!
+  exec 8>"$WORK/in"
+  echo "begin isolation level repeatable read read only;" >&8
+  echo "select pg_export_snapshot();" >&8
+  for n in $(seq 1 30); do [ -s "$WORK/out" ] && break; sleep 1; done
+  snap=$(head -1 "$WORK/out")
+  [ -n "$snap" ] || die "no snapshot id from the source database"
+  log "pg_dump --snapshot (custom format, streamed)"
+  src_run docker exec -e 'PGOPTIONS=-c default_transaction_read_only=on' "$SRC_PG" pg_dump -U nextcloud -Fc --snapshot="$snap" nextcloud >"$dir/nextcloud.dump.part"
+  mv "$dir/nextcloud.dump.part" "$dir/nextcloud.dump"
+  chmod 600 "$dir/nextcloud.dump"
+  log "per-table counts and row hashes, and facts, in the same snapshot"
+  { echo "$HASH_SQL"; echo "$FACTS_SQL"; echo "select 'fact.role_name|'||tableowner from pg_tables where tablename='oc_users';"; echo "select 'END';"; } >&8
+  for n in $(seq 1 300); do grep -q '^END$' "$WORK/out" && break; kill -0 "$SNAP_PID" 2>/dev/null || break; sleep 1; done
+  grep -q '^END$' "$WORK/out" || die "the snapshot session did not finish (stderr $(wc -c <"$WORK/err" | tr -d ' ') bytes, not printed: it can name the role)"
+  exec 8>&-
+  wait "$SNAP_PID" || die "the snapshot session failed (stderr $(wc -c <"$WORK/err" | tr -d ' ') bytes, not printed)"
+  SNAP_PID=
+  # Table lines are "<table>|<rows>|<md5>"; every other line starts with "fact.".
+  grep -E '^[a-z_0-9]+\|[0-9]+\|' "$WORK/out" | LC_ALL=C sort >"$dir/table-hashes.txt"
+  grep -E '^fact\.' "$WORK/out" | grep -v '^fact\.role_name|' >"$dir/db-facts.txt"
+  role=$(awk -F'|' '$1 == "fact.role_name" { print $2 }' "$WORK/out")
+  [ -n "$role" ] || die "could not find the application's database role"
+  log "database: $(wc -l <"$dir/table-hashes.txt" | tr -d ' ') tables hashed; facts:"
+  cat "$dir/db-facts.txt"
+
+  # ---- roles: only the application's role (its name is personal data and is never printed)
+  log "roles: pg_dumpall --roles-only, filtered to the application's role (the superuser nextcloud is created by the Secret, not carried)"
+  src_run docker exec -e 'PGOPTIONS=-c default_transaction_read_only=on' "$SRC_PG" pg_dumpall -U nextcloud --roles-only | ROLE=$role awk '
+    { n = $3; sub(/;.*/, "", n); gsub(/"/, "", n) }
+    ($1 == "CREATE" || $1 == "ALTER") && $2 == "ROLE" { if (n == ENVIRON["ROLE"]) print; else other++ }
+    END { print "# other role statements left out: " other + 0 > "/dev/stderr" }' >"$dir/roles.sql.part"
+  mv "$dir/roles.sql.part" "$dir/roles.sql"
+  chmod 600 "$dir/roles.sql"
+  log "roles.sql: $(grep -c '^CREATE ROLE' "$dir/roles.sql") CREATE and $(grep -c '^ALTER ROLE' "$dir/roles.sql") ALTER statement(s), $(wc -c <"$dir/roles.sql" | tr -d ' ') bytes"
+  [ "$(grep -c '^CREATE ROLE' "$dir/roles.sql")" = 1 ] || die "roles.sql does not hold exactly one CREATE ROLE"
+
+  # ---- html state
+  log "html volume: whole-tree hash list (minus data/ and the lock), then the state tar (${HTML_STATE_PATHS[*]})"
+  src_htmlhashes >"$dir/html-tree.sha"
+  src_htmlmodes >"$dir/html-modes.txt"
+  html_state "$dir/html-state.tar" || die "the html state kept changing"
+  local h2
+  h2=$(src_htmlhashes | shasum -a 256 | cut -c1-64)
+  [ "$h2" = "$(shasum -a 256 <"$dir/html-tree.sha" | cut -c1-64)" ] || die "the html tree changed while it was read; run dump again"
+  tar_list "$dir/html-state.tar" "$dir/html-state.sha" >"$WORK/hs.out"
+  # every file in the state tar must equal the tree hash list's entry for that path
+  local bad
+  bad=$(awk 'NR == FNR { a[substr($0, 67)] = substr($0, 1, 64); next } { p = "./" substr($0, 67); if (!(p in a) || a[p] != substr($0, 1, 64)) bad++ } END { print bad + 0 }' "$dir/html-tree.sha" "$dir/html-state.sha")
+  [ "$bad" = 0 ] || die "$bad file(s) in the html state tar differ from the tree hash list"
+  chmod 600 "$dir"/html-*.sha "$dir"/html-modes.txt "$dir/html-state.tar"
+  log "html: $(wc -l <"$dir/html-tree.sha" | tr -d ' ') files and links in the tree list; state tar $(cut -d' ' -f1 "$WORK/hs.out") files (after $HTML_ATTEMPTS attempt(s), state hash $(cut -c1-16 <<<"$HTML_STATE_HASH"))"
+
+  # ---- data directory manifest
+  log "data directory: manifest of every file by SHA-256 (streamed, nothing stored but the list; the three log files are left out)"
+  data_manifest "$dir" || die "the data directory kept changing"
+  chmod 600 "$dir/data-manifest.sha"
+  local logs
+  # shellcheck disable=SC2016  # expanded by the remote shell
+  logs=$(src_run sudo -n sh -c 'cd "$1" && for f in nextcloud.log nextcloud.log.*; do [ -f "$f" ] && stat -c %s "$f"; done | awk "{ n++; s += \$1 } END { print n + 0, s + 0 }"' _ "$SRC_DATA")
+  log "data: $DATA_FILES files, $DATA_DIRS directories, $DATA_BYTES bytes (after $DATA_ATTEMPTS attempt(s), state $DATA_STATE_HASH); log files left out (count bytes): $logs"
+
+  {
+    echo "dumped_at=$(date -u +%FT%TZ)"
+    echo "role_len=${#role}"
+    echo "dump.sha256=$(shasum -a 256 <"$dir/nextcloud.dump" | cut -c1-64)"
+    echo "roles.sha256=$(shasum -a 256 <"$dir/roles.sql" | cut -c1-64)"
+    echo "html-state.sha256=$(shasum -a 256 <"$dir/html-state.tar" | cut -c1-64)"
+    echo "html-tree.sha256=$(shasum -a 256 <"$dir/html-tree.sha" | cut -c1-64)"
+    echo "data-manifest.sha256=$(shasum -a 256 <"$dir/data-manifest.sha" | cut -c1-64)"
+    echo "data.files=$DATA_FILES"
+    echo "data.dirs=$DATA_DIRS"
+    echo "data.bytes=$DATA_BYTES"
+    echo "data.logs=$logs"
+  } >>"$rec"
+  log "dump finished in $(($(now) - t0)) s"
+}
+
+# ---------------------------------------------------------------- restore
+RESTORE_REPLICAS=1
+RESTORE_WORK=
+restore_state() {
+  trap - EXIT
+  set +e
+  log "removing the helper pod, resuming Flux and scaling $DEP to $RESTORE_REPLICAS"
+  kubectl delete pod "$HELPER" -n "$NS" --ignore-not-found --wait=true --timeout=120s >/dev/null 2>&1
+  [ -z "$RESTORE_WORK" ] || rm -rf "$RESTORE_WORK"
+  flux_resume "$KS"
+  kubectl scale "deploy/$DEP" -n "$NS" --replicas="$RESTORE_REPLICAS" >/dev/null
+  timeout 650 kubectl rollout status "deploy/$DEP" -n "$NS" --timeout=600s >&2
+}
+
+# stop_app: suspend Flux (through flux_suspend: a plain patch does not hold) and scale to 0.
+stop_app() {
+  RESTORE_REPLICAS=$(kubectl get "deploy/$DEP" -n "$NS" -o jsonpath='{.spec.replicas}')
+  [ "${RESTORE_REPLICAS:-0}" -ge 1 ] || RESTORE_REPLICAS=1
+  flux_suspend "$KS"
+  kubectl scale "deploy/$DEP" -n "$NS" --replicas=0 >/dev/null
+  timeout 200 kubectl wait --for=delete pod -l app.kubernetes.io/name=nextcloud -n "$NS" --timeout=180s >/dev/null
+}
+
+# pg_admin <db>: psql as the superuser inside the copy's Postgres; SQL on stdin.
+pg_admin() { kubectl exec -i -n "$NS" "$PG_POD" -- psql -U nextcloud -d "${1:-postgres}" -At -q -v ON_ERROR_STOP=1; }
+
+# facts_compare <dir>: the same facts as at dump time, taken from the copy.
+facts_compare() {
+  local dir=$1 line k want got
+  kubectl exec -i -n "$NS" "$PG_POD" -- env 'PGOPTIONS=-c default_transaction_read_only=on' psql -U nextcloud -d nextcloud -At -q <<<"$FACTS_SQL" >"$WORK/facts-copy.txt"
+  while IFS= read -r line; do
+    k=${line%%|*}
+    want=${line#*|}
+    got=$(awk -F'|' -v k="$k" '$1 == k { print substr($0, length(k) + 2) }' "$WORK/facts-copy.txt")
+    if [ "$k" = fact.server_version ]; then want=${want%% *}; got=${got%% *}; fi
+    check "$k" "$want" "$got"
+  done <"$dir/db-facts.txt"
+}
+
+# A pod with the app's image and user on the html volume only (no credentials, no network need).
+start_helper() {
+  local image
+  image=$(kubectl get "deploy/$DEP" -n "$NS" -o jsonpath='{.spec.template.spec.containers[?(@.name=="nextcloud")].image}')
+  kubectl delete pod "$HELPER" -n "$NS" --ignore-not-found --wait=true >/dev/null
+  kubectl apply -n "$NS" -f - >/dev/null <<EOF
+apiVersion: v1
+kind: Pod
+metadata:
+  name: $HELPER
+  labels:
+    app.kubernetes.io/name: $HELPER
+spec:
+  automountServiceAccountToken: false
+  restartPolicy: Never
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 33
+    runAsGroup: 33
+    fsGroup: 33
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: tools
+      image: $image
+      command: [sleep, "7200"]
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: [ALL]
+      resources:
+        requests:
+          cpu: 50m
+          memory: 64Mi
+        limits:
+          memory: 512Mi
+      volumeMounts:
+        - {name: html, mountPath: /var/www/html}
+  volumes:
+    - name: html
+      persistentVolumeClaim:
+        claimName: html
+EOF
+  kubectl wait --for=condition=Ready "pod/$HELPER" -n "$NS" --timeout=240s >/dev/null
+}
+
+pod_htmlhashes() {
+  # shellcheck disable=SC2016  # expanded by the container's shell
+  kubectl exec -n "$NS" "$HELPER" -- sh -c 'cd /var/www/html && find . -path ./data -prune -o -path ./nextcloud-init-sync.lock -prune -o \( -type f -o -type l \) -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum 2>/dev/null'
+}
+
+cmd_restore() {
+  local dir=${1:-} t0 t1 role f want got
+  for f in nextcloud.dump roles.sql html-state.tar html-tree.sha html-modes.txt db-facts.txt table-hashes.txt record.txt; do
+    [ -f "$dir/$f" ] || die "no complete dump in $dir ($f is missing; run dump first)"
+  done
+  need kubectl shasum awk
+  FAILS=0
+  RESTORE_WORK=$(mktemp -d)
+  WORK=$RESTORE_WORK
+  t0=$(now)
+  trap restore_state EXIT
+  check dump-sha256-equals-record "$(kv dump.sha256 "$dir/record.txt")" "$(shasum -a 256 <"$dir/nextcloud.dump" | cut -c1-64)"
+  check html-state-sha256-equals-record "$(kv html-state.sha256 "$dir/record.txt")" "$(shasum -a 256 <"$dir/html-state.tar" | cut -c1-64)"
+  [ "$FAILS" = 0 ] || die "the dump files do not match their record"
+  log "suspending Flux Kustomization $KS and stopping $DEP"
+  stop_app
+  role=$(awk '$1 == "CREATE" && $2 == "ROLE" { n = $3; sub(/;.*/, "", n); gsub(/"/, "", n); print n }' "$dir/roles.sql")
+  [ -n "$role" ] || die "no role in roles.sql"
+
+  log "database: recreating (the application's role first, with its original verifier; the superuser comes from the Secret)"
+  kubectl wait --for=condition=Ready "pod/$PG_POD" -n "$NS" --timeout=180s >/dev/null
+  t1=$(now)
+  # Errors and notices can name the role: nothing from these two commands is printed.
+  printf 'drop database if exists nextcloud with (force);\ndrop role if exists "%s";\ncreate database nextcloud owner nextcloud;\n' "$role" | pg_admin postgres >/dev/null 2>&1 || die "could not recreate the database"
+  pg_admin postgres <"$dir/roles.sql" >/dev/null 2>&1 || die "could not create the application's role"
+  # pg_dump -Fc does not carry database-level grants. The source revoked PUBLIC and granted CONNECT
+  # to the application's role only (datacl {owner=CTc/owner,role=c/owner}); do the same.
+  printf 'revoke all on database nextcloud from public;\ngrant connect on database nextcloud to "%s";\n' "$role" | pg_admin postgres >/dev/null 2>&1 || die "could not set the database grants"
+  if ! kubectl exec -i -n "$NS" "$PG_POD" -- pg_restore -U nextcloud -d nextcloud --exit-on-error --single-transaction <"$dir/nextcloud.dump" >"$WORK/pgr.out" 2>"$WORK/pgr.err"; then
+    log "pg_restore failed; first line of its error with the role name replaced:"
+    head -1 "$WORK/pgr.err" | sed "s/$role/oc-role/g" | cut -c1-160 >&2 || true
+    die "pg_restore failed"
+  fi
+  echo 'analyze;' | pg_admin nextcloud >/dev/null
+  log "database restored in $(($(now) - t1)) s (pg_restore stderr: $(wc -c <"$WORK/pgr.err" | tr -d ' ') bytes)"
+  facts_compare "$dir"
+  check tables-in-public "$(wc -l <"$dir/table-hashes.txt" | tr -d ' ')" "$(echo "select count(*) from pg_tables where schemaname='public'" | pg_admin nextcloud)"
+
+  log "html volume: empty it, copy the image's code (what the entrypoint does), lay the carried state over it"
+  t1=$(now)
+  start_helper
+  kubectl exec -n "$NS" "$HELPER" -- find /var/www/html -mindepth 1 -delete
+  kubectl exec -n "$NS" "$HELPER" -- rsync -rlDp --exclude-from=/upgrade.exclude /usr/src/nextcloud/ /var/www/html/
+  kubectl exec -n "$NS" "$HELPER" -- rsync -rlDp --include /version.php --exclude '/*' /usr/src/nextcloud/ /var/www/html/
+  kubectl exec -i -n "$NS" "$HELPER" -- tar -C /var/www/html -p --no-same-owner -xf - <"$dir/html-state.tar"
+  log "html volume populated in $(($(now) - t1)) s; comparing the whole tree (data/ and the lock left out) with the source's hash list"
+  pod_htmlhashes >"$WORK/vol-tree.sha"
+  check html-tree-equals-source "$(shasum -a 256 <"$dir/html-tree.sha" | cut -c1-64)" "$(shasum -a 256 <"$WORK/vol-tree.sha" | cut -c1-64)"
+  if ! cmp -s "$dir/html-tree.sha" "$WORK/vol-tree.sha"; then
+    echo "differing path classes (first two components, count):"
+    diff "$dir/html-tree.sha" "$WORK/vol-tree.sha" | awk '/^[<>]/ { split(substr($0, 69), a, "/"); print $1, a[2] "/" a[3] }' | sort | uniq -c | sort -rn | head -12 || true
+  fi
+  # shellcheck disable=SC2016
+  kubectl exec -n "$NS" "$HELPER" -- sh -c 'cd /var/www/html && find . -path ./data -prune -o -path ./nextcloud-init-sync.lock -prune -o -printf "%p %y %m %U:%G\n" | LC_ALL=C sort' >"$WORK/vol-modes.txt"
+  grep -v '^\. d ' "$dir/html-modes.txt" >"$WORK/src-modes.txt" || true
+  grep -v '^\. d ' "$WORK/vol-modes.txt" >"$WORK/vol-modes2.txt" || true
+  got=$(diff "$WORK/src-modes.txt" "$WORK/vol-modes2.txt" | grep -c '^>' || true)
+  echo "INFO modes or owners on the volume that differ from the source: $got of $(wc -l <"$WORK/src-modes.txt" | tr -d ' ') entries (the top directory is left out)"
+  if [ "$got" != 0 ]; then diff "$WORK/src-modes.txt" "$WORK/vol-modes2.txt" | awk '/^>/ { print $(NF-2), $(NF-1), $NF }' | sort | uniq -c | sort -rn | head -5 || true; fi
+  if [ "$FAILS" -gt 0 ]; then die "restore: $FAILS check(s) FAILED"; fi
+  log "restore finished in $(($(now) - t0)) s; $DEP starts when the trap scales it back up"
+}
+
+# ---------------------------------------------------------------- sample (dev only)
+SAMPLE_CLEAN=0
+sample_cleanup() {
+  trap - EXIT
+  set +e
+  if [ "$SAMPLE_CLEAN" = 1 ]; then
+    timeout 180 kubectl delete namespace "$SAMPLE_NS" --ignore-not-found --wait=true >/dev/null 2>&1
+  fi
+  restore_state
+}
+
+# DEV ONLY: copy the whole data directory (the three log files left out) into the dev volume.
+cmd_sample() {
+  local dir=${1:-} image t0 got n
+  [ -f "$dir/data-manifest.sha" ] || die "no $dir/data-manifest.sha (run dump first)"
+  need kubectl ssh shasum
+  kubectl get secret dev-ca -n cert-manager >/dev/null 2>&1 || die "refusing to run: this is not the dev cluster (no dev-ca secret)"
+  FAILS=0
+  RESTORE_WORK=$(mktemp -d)
+  WORK=$RESTORE_WORK
+  t0=$(now)
+  image=$(kubectl get "deploy/$DEP" -n "$NS" -o jsonpath='{.spec.template.spec.containers[?(@.name=="nextcloud")].image}')
+  trap sample_cleanup EXIT
+  log "suspending Flux Kustomization $KS and stopping $DEP while the files are copied"
+  stop_app
+  SAMPLE_CLEAN=1
+  timeout 180 kubectl delete namespace "$SAMPLE_NS" --ignore-not-found --wait=true >/dev/null
+  # A short-lived privileged namespace: the dev volume is a root-owned hostPath.
+  kubectl apply -f - >/dev/null <<EOF
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: $SAMPLE_NS
+  labels:
+    pod-security.kubernetes.io/enforce: privileged
+EOF
+  for n in $(seq 1 30); do kubectl get sa default -n "$SAMPLE_NS" >/dev/null 2>&1 && break; sleep 1; done
+  kubectl apply -f - >/dev/null <<EOF
+apiVersion: v1
+kind: Pod
+metadata:
+  name: sample
+  namespace: $SAMPLE_NS
+spec:
+  automountServiceAccountToken: false
+  restartPolicy: Never
+  containers:
+    - name: tar
+      image: $image
+      command: [sleep, "7200"]
+      volumeMounts:
+        - {name: data, mountPath: /dest}
+  volumes:
+    - name: data
+      hostPath:
+        path: $DEV_DATA_HOSTPATH
+        type: DirectoryOrCreate
+EOF
+  kubectl wait --for=condition=Ready pod/sample -n "$SAMPLE_NS" --timeout=240s >/dev/null
+  kubectl exec -n "$SAMPLE_NS" sample -- find /dest -mindepth 1 -delete
+  log "copying the data directory (read-only sudo tar on the source, streamed to the pod)"
+  src_datatar | kubectl exec -i -n "$SAMPLE_NS" sample -- tar -C /dest -p --no-same-owner -xf -
+  # Nextcloud refuses a data directory whose mode does not end in 0 (OC_Util::checkDataDirectoryPermissions
+  # tries chmod 0770 itself), and the app runs as 33:33.
+  kubectl exec -n "$SAMPLE_NS" sample -- chown -R 33:33 /dest
+  # shellcheck disable=SC2016
+  kubectl exec -n "$SAMPLE_NS" sample -- sh -c 'cd /dest && find . -type f -print0 | xargs -0 -r sha256sum | LC_ALL=C sort' >"$WORK/vol-data.sha"
+  check data-hash-list-equals-dump "$(shasum -a 256 <"$dir/data-manifest.sha" | cut -c1-64)" "$(shasum -a 256 <"$WORK/vol-data.sha" | cut -c1-64)"
+  check data-file-count "$(kv data.files "$dir/record.txt")" "$(wc -l <"$WORK/vol-data.sha" | tr -d ' ')"
+  # shellcheck disable=SC2016
+  got=$(kubectl exec -n "$SAMPLE_NS" sample -- sh -c 'find /dest \( ! -user 33 -o ! -group 33 \) | wc -l; stat -c %a /dest' | tr '\n' ' ')
+  check owner-33-and-top-mode "0 770 " "$got"
+  if [ "$FAILS" -gt 0 ]; then
+    echo "(a mismatch can mean the original changed a file after the dump: run dump again)"
+    die "sample: $FAILS check(s) FAILED"
+  fi
+  log "sample finished in $(($(now) - t0)) s"
+}
+
+# ---------------------------------------------------------------- verify
+# Tables the copy changes by itself after a start with no cron (measured, see the header):
+# the audit trail of its own app-password creation. Everything else must equal the dump.
+SELF_CHANGING="oc_activity oc_activity_mq oc_notifications"
+SCRATCH_DB=nc_scratch
+TOKEN_MADE=0
+
+# app_sh: run a script given on stdin in the app pod (nothing but the script's output comes back).
+app_sh() { kubectl exec -i -n "$NS" "deploy/$DEP" -c nextcloud -- sh -s; }
+
+# remove_token: delete every app password named $TOKEN_NAME; prints the user's token count.
+remove_token() {
+  app_sh <<'EOF'
+cd /var/www/html
+uid=$(php occ user:list --output=json | php -r '$a=json_decode(stream_get_contents(STDIN),true); echo array_key_first($a);')
+for id in $(php occ user:auth-tokens:list "$uid" --output=json | php -r '$a=json_decode(stream_get_contents(STDIN),true); foreach($a as $t) if($t["name"]==="verify-temporary") echo $t["id"],"\n";'); do
+  php occ user:auth-tokens:delete "$uid" "$id" --no-warnings >/dev/null 2>&1
+done
+php occ user:auth-tokens:list "$uid" --output=json | php -r '$a=json_decode(stream_get_contents(STDIN),true); echo count($a),"\n";'
+EOF
+}
+
+verify_cleanup() {
+  trap - EXIT
+  set +e
+  if [ "$TOKEN_MADE" = 1 ]; then
+    log "removing the temporary app password"
+    remove_token >/dev/null 2>&1
+  fi
+  echo "drop database if exists $SCRATCH_DB with (force);" | pg_admin postgres >/dev/null 2>&1
+  [ -z "$WORK" ] || rm -rf "$WORK"
+}
+
+# db_hashes <db>: "<table>|<rows>|<md5>" for every table, sorted, from the copy's own server.
+db_hashes() {
+  kubectl exec -i -n "$NS" "$PG_POD" -- env 'PGOPTIONS=-c default_transaction_read_only=on' psql -U nextcloud -d "$1" -At -q <<<"$HASH_SQL" | LC_ALL=C sort
+}
+# row_hashes <db> <table>: the md5 of every row's text, sorted (same session settings as HASH_SQL).
+row_hashes() {
+  kubectl exec -i -n "$NS" "$PG_POD" -- env 'PGOPTIONS=-c default_transaction_read_only=on' psql -U nextcloud -d "$1" -At -q <<<"set timezone='UTC'; set datestyle='ISO, MDY'; set extra_float_digits=1; set bytea_output='hex'; set intervalstyle='postgres'; select md5(t::text) from public.$2 t;" | LC_ALL=C sort
+}
+
+PREF_VOLATILE_DESC="the login time, the quota-used marker, the share-refresh marker and the remember-me token timestamps"
+PREF_VOLATILE="(appid = 'login_token' or (appid, configkey) in (('login','lastLogin'),('files','lastSeenQuotaUsage'),('files_sharing','user_needs_share_refresh')))"
+# pref_state <db>: "<count and md5 of the stable rows>|<count of the volatile rows>" (no key or value is printed).
+pref_state() {
+  kubectl exec -i -n "$NS" "$PG_POD" -- env 'PGOPTIONS=-c default_transaction_read_only=on' psql -U nextcloud -d "$1" -At -q <<EOF
+set timezone='UTC'; set datestyle='ISO, MDY'; set extra_float_digits=1; set bytea_output='hex'; set intervalstyle='postgres';
+select (select count(*)||'|'||coalesce(md5(string_agg(h, '' order by h)), '-') from (select md5(t::text) h from public.oc_preferences t where not $PREF_VOLATILE) s) || '|volatile=' || (select count(*) from public.oc_preferences where $PREF_VOLATILE);
+EOF
+}
+
+# names_hash <propfind|lines>: "<http code> <count> <sha256 prefix of the sorted names>" from stdin.
+# propfind: a Depth-1 multistatus body followed by "\n__HTTP__<code>" (the collection itself is skipped).
+names_hash() {
+  python3 -I -c '
+import hashlib, sys
+mode = sys.argv[1]
+data = sys.stdin.buffer.read()
+code = "-"
+if mode == "propfind":
+    import urllib.parse, xml.etree.ElementTree as ET
+    data, _, c = data.rpartition(b"\n__HTTP__")
+    code = c.decode()
+    names = []
+    try:
+        for r in ET.fromstring(data).findall("{DAV:}response")[1:]:
+            names.append(urllib.parse.unquote(r.find("{DAV:}href").text.rstrip("/").rsplit("/", 1)[1]).encode())
+    except Exception:
+        pass
+else:
+    names = [l for l in data.split(b"\n") if l]
+names.sort()
+print(code, len(names), hashlib.sha256(b"\n".join(names)).hexdigest()[:16])
+' "$1"
+}
+
+# hash_stream: bodies followed by "\n__HTTP__<code>" markers on stdin; prints "<codes> <bytes> <sha256 prefix>".
+hash_stream() {
+  python3 -I -c '
+import hashlib, re, sys
+pat = re.compile(rb"\n__HTTP__(\d{3})")
+h = hashlib.sha256(); n = 0; buf = b""; codes = []
+while True:
+    c = sys.stdin.buffer.read(1 << 20)
+    if not c:
+        break
+    buf += c
+    while True:
+        m = pat.search(buf)
+        if not m:
+            break
+        h.update(buf[:m.start()]); n += m.start(); codes.append(m.group(1).decode()); buf = buf[m.end():]
+    k = len(buf) - 12
+    if k > 0:
+        h.update(buf[:k]); n += k; buf = buf[k:]
+h.update(buf); n += len(buf)
+print(",".join(codes) or "none", n, h.hexdigest()[:16])
+'
+}
+
+# mkcfg <name> <webdav path, raw> [curl config lines...]: a curl config file in $WORK, so that a
+# file name never appears on a command line. The path is read from stdin when <path> is "-".
+mkcfg() {
+  local name=$1 p=$2
+  shift 2
+  if [ "$p" = - ]; then p=$(cat); fi
+  python3 -I -c '
+import sys, urllib.parse
+out, fqdn, path = sys.argv[1], sys.argv[2], sys.argv[3]
+import os
+base = os.environ.get("MKCFG_BASE", "remote.php/webdav/")
+lines = ["url = \"https://%s/%s%s\"" % (fqdn, base, urllib.parse.quote(path, safe="/"))] + sys.argv[4:]
+open(out, "w").write("\n".join(lines) + "\n")
+' "$WORK/$name.cfg" "$FQDN" "$p" "$@"
+}
+cfg_path() { if [ "$MODE" = dev ]; then echo "/work/$1.cfg"; else echo "$WORK/$1.cfg"; fi; }
+
+# src_sha <path on the export> (read on stdin, never on a command line): sha256 of the original's file.
+src_sha() {
+  src_ssh_in "sudo -n sh -c 'IFS= read -r p; sha256sum -- \"\$p\" | cut -c1-64' 2>/dev/null" 2>/dev/null
+}
+
+gw_status_wait() {
+  local n
+  for n in $(seq 1 60); do
+    [ "$(gw_curl -o /dev/null -w '%{http_code}' "https://$FQDN/status.php" 2>/dev/null || true)" = 200 ] && return 0
+    sleep 5
+  done
+  die "the Gateway never answered /status.php with 200"
+}
+
+# mem_summary: working set of every pod in the namespace from the kubelet summary API, in MiB.
+mem_summary() {
+  kubectl get --raw "/api/v1/nodes/$(kubectl get pod -n "$NS" -l app.kubernetes.io/name=nextcloud -o jsonpath='{.items[0].spec.nodeName}')/proxy/stats/summary" |
+    jq -r --arg ns "$NS" '[.pods[] | select(.podRef.namespace == $ns) | "\(.podRef.name | sub("-[0-9a-f]{8,10}-[a-z0-9]{5}$"; "")): \(.memory.workingSetBytes / 1048576 | floor)"] | join(", ")'
+}
+
+# gw_curl_in: like gw_curl, but stdin is passed to curl (a streamed upload). Dev mode only.
+gw_curl_in() {
+  local args=(-sS --max-time "${GW_MAX_TIME:-20}" --resolve "$GW_HOST:443:$GW_IP")
+  [ -f "$WORK/hdr" ] && args+=(-H @/work/hdr)
+  docker run --rm -i --name "home-infra-dev-verify-put-$$-$RANDOM" --network home-infra-dev \
+    -v "$WORK:/work:ro" "$CURL_IMAGE" "${args[@]}" --cacert /work/ca.crt "$@"
+}
+
+# Generator for the upload: <bytes> chunks of random data to stdout, SHA-256 written to <file>.
+WRITE_GEN='
+import hashlib, os, sys
+left = int(sys.argv[1]); h = hashlib.sha256(); out = sys.stdout.buffer
+while left > 0:
+    b = os.urandom(min(left, 1 << 20)); h.update(b); out.write(b); left -= len(b)
+out.flush()
+open(sys.argv[2], "w").write(h.hexdigest())
+'
+# Names in a trash-bin PROPFIND body that start with <prefix> (one per line).
+TRASH_NAMES='
+import sys, urllib.parse, xml.etree.ElementTree as ET
+try:
+    for r in ET.fromstring(sys.stdin.buffer.read()).findall("{DAV:}response"):
+        n = urllib.parse.unquote(r.find("{DAV:}href").text.rstrip("/").rsplit("/", 1)[1])
+        if n.startswith(sys.argv[1]):
+            print(n)
+except Exception:
+    pass
+'
+
+# write_test <uid> <dir>: DEV COPY ONLY. One generated file through the Gateway by WebDAV PUT
+# (streamed from a generator, nothing stored on the laptop), read back, deleted, and its entry
+# emptied from the trash bin (only that entry: the copy's other trash is part of the dump).
+write_test() {
+  local uid=$1 dir=$2 size=1342177280 name=verify-write-test.bin t0 out n entry want
+  [ "$MODE" = dev ] || die "VERIFY_WRITE is for the dev copy only"
+  echo "# write test (VERIFY_WRITE=1): $((size / 1048576)) MiB PUT, read back, delete, empty its trash entry. The copy changes: restore and sample put it back."
+  mkcfg put "$name" 'upload-file = "-"' "header = \"Content-Length: $size\""
+  mkcfg get "$name"
+  mkcfg del "$name" 'request = "DELETE"'
+  t0=$(now)
+  out=$(python3 -I -c "$WRITE_GEN" "$size" "$WORK/put.sha" | GW_MAX_TIME=1800 gw_curl_in -K "$(cfg_path put)" -o /dev/null -w '%{http_code} %{time_total}s' 2>&1 || true)
+  echo "INFO PUT: ${out##*$'\n'} (wall $(($(now) - t0)) s); working set during the upload is not sampled (one reading below)"
+  check write.put-http 201 "${out%% *}"
+  echo "INFO working set after the upload (MiB): $(mem_summary)"
+  t0=$(now)
+  out=$(GW_MAX_TIME=1800 gw_curl -K "$(cfg_path get)" -w '\n__HTTP__%{http_code}' | hash_stream)
+  echo "INFO GET: $(($(now) - t0)) s"
+  check "write.read-back($size bytes)" "200 $size $(cut -c1-16 <"$WORK/put.sha")" "$out"
+  check write.delete-http 204 "$(gw_curl -K "$(cfg_path del)" -o /dev/null -w '%{http_code}')"
+  printf 'trashbin/%s/trash/' "$uid" | MKCFG_BASE=remote.php/dav/ mkcfg tl - 'request = "PROPFIND"' 'header = "Depth: 1"'
+  entry=$(gw_curl -K "$(cfg_path tl)" | python3 -I -c "$TRASH_NAMES" "$name.d")
+  check write.trash-entries-for-the-file 1 "$(grep -c . <<<"$entry")"
+  if [ -n "$entry" ]; then
+    printf 'trashbin/%s/trash/%s' "$uid" "$entry" | MKCFG_BASE=remote.php/dav/ mkcfg td - 'request = "DELETE"'
+    check write.trash-delete-http 204 "$(gw_curl -K "$(cfg_path td)" -o /dev/null -w '%{http_code}')"
+  fi
+  n=$(gw_curl -K "$(cfg_path tl)" | python3 -I -c "$TRASH_NAMES" "$name.d" | grep -c . || true)
+  check write.trash-entries-left 0 "$n"
+  # oc_filecache must be back to the dump's count. oc_files_trash: the app's permanent delete from the
+  # trash bin (DAV DELETE on the trash entry) removes the file and its filecache rows but left one
+  # oc_files_trash row on 35.0.3 (seen on the copy: file gone from disk, no filecache row). That
+  # orphan is reported, counted, and removed by restore; it is not hidden.
+  want=$(awk -F'|' '$1 == "oc_filecache" { print $2 }' "$dir/table-hashes.txt")
+  check "write.oc_filecache-rows-back-to-dump" "$want" "$(pg_admin nextcloud <<<"select count(*) from oc_filecache")"
+  want=$(awk -F'|' '$1 == "oc_files_trash" { print $2 }' "$dir/table-hashes.txt")
+  got=$(pg_admin nextcloud <<<"select count(*) from oc_files_trash")
+  check "write.oc_files_trash-rows-above-dump(orphan row of the test file)" 1 "$((got - want))"
+  check "write.trash-orphan-has-no-file-on-volume" 0 "$(app_sh <<'EOF'
+cd /var/www/html/data; find . -name 'verify-write-test*' | wc -l
+EOF
+)"
+  rm -f "$WORK/put.sha"
+}
+
+cmd_verify() {
+  local dir=${1:-} t0 f n want got uid tok out sf scratch copy t miss new bad
+  for f in nextcloud.dump html-tree.sha data-manifest.sha table-hashes.txt record.txt status-source.txt; do
+    [ -f "$dir/$f" ] || die "no complete dump in $dir ($f is missing; run dump first)"
+  done
+  need kubectl ssh jq shasum openssl python3
+  FAILS=0
+  t0=$(now)
+  gw_setup "$FQDN"
+  trap verify_cleanup EXIT
+  umask 077
+
+  echo "# the dump against its record"
+  check dump-sha256-equals-record "$(kv dump.sha256 "$dir/record.txt")" "$(shasum -a 256 <"$dir/nextcloud.dump" | cut -c1-64)"
+  echo "# readiness: rollout, then the health path through the Gateway (503 until the pod is ready)"
+  timeout 330 kubectl rollout status "deploy/$DEP" -n "$NS" --timeout=300s >/dev/null || die "the app is not rolled out"
+  gw_status_wait
+  echo "flux Kustomization $KS spec.suspend=$(kubectl get ks "$KS" -n flux-system -o jsonpath='{.spec.suspend}')"
+
+  echo "# status.php: original (inside its container) against the copy (through the Gateway)"
+  sf=$(src_run docker exec nextcloud curl -fsS http://localhost/status.php | status_fields)
+  check status.original-now-vs-dump "$(cat "$dir/status-source.txt")" "$sf"
+  check status.copy-vs-original "$sf" "$(gw_curl "https://$FQDN/status.php" | status_fields)"
+
+  echo "# database: the dump is restored into a scratch database in the copy's own server and rendered by the same binary as the copy"
+  printf 'drop database if exists %s with (force);\ncreate database %s owner nextcloud;\n' "$SCRATCH_DB" "$SCRATCH_DB" | pg_admin postgres >/dev/null
+  kubectl exec -i -n "$NS" "$PG_POD" -- pg_restore -U nextcloud -d "$SCRATCH_DB" --exit-on-error --single-transaction <"$dir/nextcloud.dump" >/dev/null 2>&1 || die "scratch restore failed"
+  scratch="$WORK/scratch.txt"; copy="$WORK/copy.txt"
+  db_hashes "$SCRATCH_DB" >"$scratch"
+  db_hashes nextcloud >"$copy"
+  check tables.recorded-vs-scratch-render "0" "$(diff <(LC_ALL=C sort "$dir/table-hashes.txt") "$scratch" | grep -c '^[<>]' || true)"
+  bad=$(awk -F'|' -v self=" $SELF_CHANGING oc_preferences " 'NR == FNR { h[$1] = $2 "|" $3; next } !index(self, " " $1 " ") && h[$1] != $2 "|" $3 { printf "%s ", $1; n++ } END { print "" }' "$copy" "$scratch")
+  check "tables.rows-and-hash-equal-dump($(($(wc -l <"$scratch" | tr -d ' ') - $(wc -w <<<"$SELF_CHANGING") - 1)) tables)" "" "${bad% }"
+  # oc_preferences: the app updates a few login-bookkeeping values whenever anyone signs in (this
+  # script's own authenticated reads included). Those rows must still exist (same count); every
+  # other row must equal the dump.
+  check "oc_preferences.stable-rows-equal-dump" "$(pref_state "$SCRATCH_DB")" "$(pref_state nextcloud)"
+  echo "INFO oc_preferences: values of $PREF_VOLATILE_DESC change on sign-in (values only; the rows stay)"
+  for t in $SELF_CHANGING; do
+    row_hashes "$SCRATCH_DB" "$t" >"$WORK/rows-dump.txt"
+    row_hashes nextcloud "$t" >"$WORK/rows-copy.txt"
+    miss=$(comm -23 "$WORK/rows-dump.txt" "$WORK/rows-copy.txt" | wc -l | tr -d ' ')
+    new=$(comm -13 "$WORK/rows-dump.txt" "$WORK/rows-copy.txt" | wc -l | tr -d ' ')
+    check "self-changing.$t.dump-rows-all-present" 0 "$miss"
+    echo "INFO $t: $new row(s) added since the dump (audit rows of the app's own start or of an earlier verify's temporary app password; measured, section K)"
+  done
+  echo "INFO original's live counts, context only (it keeps running): $(src_run docker exec -e 'PGOPTIONS=-c default_transaction_read_only=on' "$SRC_PG" psql -U nextcloud -d nextcloud -At -c "select 'oc_job_runs='||(select count(*) from oc_job_runs)||' oc_filecache='||(select count(*) from oc_filecache)||' oc_authtoken='||(select count(*) from oc_authtoken)")"
+
+  echo "# html volume (read from the running app pod)"
+  app_sh >"$WORK/pod-tree.sha" <<'EOF'
+cd /var/www/html && find . -path ./data -prune -o -path ./nextcloud-init-sync.lock -prune -o \( -type f -o -type l \) -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum 2>/dev/null
+EOF
+  check html-tree-equals-source-list "$(shasum -a 256 <"$dir/html-tree.sha" | cut -c1-64)" "$(shasum -a 256 <"$WORK/pod-tree.sha" | cut -c1-64)"
+  if ! cmp -s "$dir/html-tree.sha" "$WORK/pod-tree.sha"; then
+    echo "INFO paths whose hash differs from the source list (class, count; < only in dump, > only on volume):"
+    diff "$dir/html-tree.sha" "$WORK/pod-tree.sha" | awk '/^[<>]/ { split(substr($0, 69), a, "/"); print $1, a[2] "/" a[3] }' | sort | uniq -c | sort -rn | head -8 || true
+    # (diff exits 1 when the lists differ: under pipefail that must not end verify)
+  fi
+  check config.php-equals-dump "$(grep -F '  ./config/config.php' "$dir/html-tree.sha" | cut -c1-64)" "$(grep -F '  ./config/config.php' "$WORK/pod-tree.sha" | cut -c1-64)"
+  check custom_apps-equals-dump "$(grep -F '  ./custom_apps/' "$dir/html-tree.sha" | shasum -a 256 | cut -c1-16) $(grep -cF '  ./custom_apps/' "$dir/html-tree.sha")" \
+    "$(grep -F '  ./custom_apps/' "$WORK/pod-tree.sha" | shasum -a 256 | cut -c1-16) $(grep -cF '  ./custom_apps/' "$WORK/pod-tree.sha")"
+
+  echo "# data directory on the volume against the dump's manifest (the three log files are not part of it)"
+  app_sh >"$WORK/pod-data.sha" <<'EOF'
+cd /var/www/html/data && find . -type f ! -path ./nextcloud.log ! -path './nextcloud.log.*' -print0 | xargs -0 -r sha256sum | LC_ALL=C sort
+EOF
+  out=$(awk 'NR == FNR { m[substr($0, 67)] = substr($0, 1, 64); next } { p = substr($0, 67); if (!(p in m)) extra++; else if (m[p] != substr($0, 1, 64)) changed++; seen[p] = 1 } END { for (p in m) if (!(p in seen)) missing++; print changed + 0, missing + 0, extra + 0 }' "$dir/data-manifest.sha" "$WORK/pod-data.sha")
+  check data.changed-and-missing-files "0 0" "${out% *}"
+  echo "INFO data: files on the volume that are not in the manifest: ${out##* } (class: created by the app after the dump, e.g. an empty marker or cache; none counts as a failure, a missing or changed file does)"
+  check data.manifest-count "$(kv data.files "$dir/record.txt")" "$(grep -c . "$WORK/pod-data.sha")"
+
+  echo "# file cache against the files on the volume (the user's files/ tree; files only, no scan)"
+  want=$(pg_admin nextcloud <<'EOF'
+select count(*)||' '||coalesce(sum(size),0) from oc_filecache where storage=(select numeric_id from oc_storages where id like 'home::%') and path like 'files/%' and mimetype<>(select id from oc_mimetypes where mimetype='httpd/unix-directory');
+EOF
+)
+  got=$(app_sh <<'EOF'
+cd /var/www/html/data
+for d in */; do [ -d "${d}files" ] && u=${d%/}; done
+find "$u/files" -type f -printf '%s\n' | awk '{ n++; s += $1 } END { print n + 0, s + 0 }'
+EOF
+)
+  check filecache-vs-volume "$want" "$got"
+
+  echo "# through the Gateway (verified TLS, mode=$MODE), unauthenticated"
+  check login-page-http "200" "$(gw_curl -o /dev/null -w '%{http_code}' "https://$FQDN/login")"
+  check webdav-unauthenticated-http "401" "$(gw_curl -X PROPFIND -o /dev/null -w '%{http_code}' "https://$FQDN/remote.php/dav/")"
+  # Both hostnames, both paths. Cilium writes the listener port into the Location (same origin as
+  # the default port): exactly one ":443/" after the host is dropped; status, scheme, host and
+  # path must otherwise match exactly.
+  for h in nextcloud.local.elmurphy.com owncloud.local.elmurphy.com; do
+    GW_HOST=$h
+    for t in caldav carddav; do
+      out=$(gw_curl -o /dev/null -w '%{http_code} %{redirect_url}' "https://$h/.well-known/$t")
+      out=${out/:443\//\/}
+      check "well-known.$h.$t" "301 https://$h/remote.php/dav" "$out"
+    done
+  done
+  GW_HOST=$FQDN
+  echo "INFO security headers on the login page: $(gw_curl -D - -o /dev/null "https://$FQDN/login" | tr -d '\r' | awk -F: 'tolower($1) ~ /^(strict-transport-security|x-frame-options|x-content-type-options|referrer-policy|x-robots-tag|x-permitted-cross-domain-policies|content-security-policy)$/ { printf "%s ", tolower($1) }')"
+
+  echo "# authenticated reads: a temporary app password on the copy only (removed by the exit trap)"
+  out=$(app_sh <<'EOF'
+cd /var/www/html
+uid=$(php occ user:list --output=json | php -r '$a=json_decode(stream_get_contents(STDIN),true); echo array_key_first($a);')
+echo "$uid"
+php occ user:auth-tokens:add -n --no-warnings "$uid" --name verify-temporary 2>/dev/null | tail -1
+EOF
+)
+  TOKEN_MADE=1
+  uid=$(sed -n 1p <<<"$out")
+  tok=$(tail -1 <<<"$out")
+  [ "${#tok}" -ge 32 ] || die "no app password was created"
+  (umask 077; printf 'Authorization: Basic %s\n' "$(printf %s "$uid:$tok" | base64 | tr -d '\n')" >"$WORK/hdr")
+  tok=; out=
+  echo "credential: header file in a mode-700 temp dir; never printed, never in a URL or on a command line"
+
+  mkcfg propfind "" 'request = "PROPFIND"' 'header = "Depth: 1"'
+  got=$(gw_curl -K "$(cfg_path propfind)" -w '\n__HTTP__%{http_code}' | names_hash propfind)
+  want=$(pg_admin nextcloud <<'EOF' | names_hash lines
+select name from oc_filecache where storage=(select numeric_id from oc_storages where id like 'home::%') and parent=(select fileid from oc_filecache where storage=(select numeric_id from oc_storages where id like 'home::%') and path='files');
+EOF
+)
+  check "propfind-root-depth1(code count name-hash)" "207 ${want#* }" "$got"
+
+  app_sh >"$WORK/files.txt" <<'EOF'
+cd /var/www/html/data
+for d in */; do [ -d "${d}files" ] && u=${d%/}; done
+cd "$u/files" && find . -type f -size +0 -printf '%s\t%P\n' | sort -n
+EOF
+  n=$(grep -c "$(printf '^[0-9]*\t')" "$WORK/files.txt")
+  {
+    sed -n "${n}p" "$WORK/files.txt"
+    sed -n "$(((n + 1) / 2))p" "$WORK/files.txt"
+    sed -n 1p "$WORK/files.txt"
+  } >"$WORK/pick.txt"
+  local i=0 size rel half
+  while IFS=$'\t' read -r size rel; do
+    i=$((i + 1))
+    half=$((size / 2))
+    want=$(printf '%s\n' "$SRC_DATA/$uid/files/$rel" | src_sha)
+    printf '%s' "$rel" | mkcfg whole -
+    printf '%s' "$rel" | mkcfg r1 - "range = \"0-$((half - 1))\""
+    printf '%s' "$rel" | mkcfg r2 - "range = \"$half-\""
+    got=$(gw_curl -K "$(cfg_path whole)" -w '\n__HTTP__%{http_code}' | hash_stream)
+    check "file$i.whole($size bytes)" "200 $size ${want:0:16}" "$got"
+    got=$({ gw_curl -K "$(cfg_path r1)" -w '\n__HTTP__%{http_code}'; gw_curl -K "$(cfg_path r2)" -w '\n__HTTP__%{http_code}'; } | hash_stream)
+    check "file$i.two-ranges($size bytes)" "206,206 $size ${want:0:16}" "$got"
+  done <"$WORK/pick.txt"
+  check pick-count 3 "$i"
+
+  got=$(gw_curl -H 'OCS-APIRequest: true' "https://$FQDN/ocs/v2.php/cloud/user?format=json" | jq -r .ocs.data.id | tr -d '\n' | openssl md5 | awk '{print $NF}')
+  check ocs.user-id-md5 "$(pg_admin nextcloud <<<"select md5(uid) from oc_users")" "$got"
+  check ocs.version "$(src_run docker exec nextcloud curl -fsS http://localhost/status.php | jq -r .versionstring)" "$(gw_curl -H 'OCS-APIRequest: true' "https://$FQDN/ocs/v2.php/cloud/capabilities?format=json" | jq -r .ocs.data.version.string)"
+  echo "INFO working set during verify (MiB, kubelet summary API): $(mem_summary)"
+  if [ "${VERIFY_WRITE:-0}" = 1 ]; then write_test "$uid" "$dir"; fi
+  rm -f "$WORK/hdr" "$WORK/files.txt" "$WORK/pick.txt" "$WORK"/*.cfg
+
+  echo "# the temporary app password is removed again"
+  got=$(remove_token | tail -1)
+  TOKEN_MADE=0
+  check authtoken-count-back-to-dump "$(awk -F'|' '$1 == "oc_authtoken" { print $2 }' "$dir/table-hashes.txt")" "$got"
+  echo "INFO side effects of the app password on the copy: one audit row in oc_activity, oc_activity_mq and oc_notifications each (they stay), one oc_authtoken row (removed)"
+
+  echo "verify took $(($(now) - t0)) s"
+  if [ "$FAILS" -gt 0 ]; then echo "RESULT: $FAILS check(s) FAILED"; exit 1; fi
+  echo "RESULT: all checks passed"
+}
+
+case "${1:-}" in
+  dump) shift; cmd_dump "$@" ;;
+  restore) shift; cmd_restore "$@" ;;
+  sample) shift; cmd_sample "$@" ;;
+  verify) shift; cmd_verify "$@" ;;
+  *) usage ;;
+esac

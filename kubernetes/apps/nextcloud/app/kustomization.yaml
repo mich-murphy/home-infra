@@ -2,3 +2,13 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
   - namespace.yaml
+  - externalsecret.yaml
+  - database.yaml
+  - redis.yaml
+  - app.yaml
+  - httproute.yaml
+  - networkpolicy.yaml
+  # Cutover: uncomment to give the app pod internet egress (app store, update check).
+  # - egress-internet.yaml
+  # Cutover: uncomment to run cron.php every 5 minutes (see cron.yaml for why it is off).
+  # - cron.yaml

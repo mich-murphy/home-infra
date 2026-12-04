@@ -1,0 +1,65 @@
+# Cutover policy, off until then (see kustomization.yaml).
+# Compose: only nextcloud-cron is on the internet-facing network nextcloud-egress; the app
+# (nextcloud) is on the `proxy` network, which is not internal either (docker network inspect),
+# so the original's app container can also reach the internet. Here the app and the
+# background-job runner (cron.yaml) get the same short list, because both run Nextcloud code that
+# calls out. The names come from a grep of the 35.0.3 image's lib/private/App, lib/private/Updater
+# and the enabled apps that call out (updatenotification, nextcloud_announcements, survey_client,
+# weather_status, lookup_server_connector, federation); apps whose names are not in this list
+# fail closed.
+#   updates.nextcloud.com    update check (updatenotification)
+#   apps.nextcloud.com       app store (app updates, the app list in the admin UI)
+#   download.nextcloud.com   app and release downloads
+#   lookup.nextcloud.com     global address book (lookup_server_connector, federation)
+#   pushfeed.nextcloud.com   announcements (nextcloud_announcements)
+#   surveyserver.nextcloud.com  usage survey (survey_client)
+#   api.met.no               weather widget (weather_status)
+#   nominatim.openstreetmap.org  weather location search
+# Collabora (nextcloud-office) is a later slice: its rule (toEndpoints on the office pod, port
+# 9980, and the public-hostname problem) goes in a separate policy next to this one.
+# toFQDNs only works when Cilium's DNS proxy sees the lookup, so the DNS rule below carries an L7
+# dns section for these names (same method as seerr and pocket-id).
+# https://docs.cilium.io/en/stable/security/policy/language/#dns-based
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: app-egress-internet
+  namespace: nextcloud
+spec:
+  endpointSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: [nextcloud, nextcloud-cron]
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: ANY
+          rules:
+            dns:
+              - matchName: updates.nextcloud.com
+              - matchName: apps.nextcloud.com
+              - matchName: download.nextcloud.com
+              - matchName: lookup.nextcloud.com
+              - matchName: pushfeed.nextcloud.com
+              - matchName: surveyserver.nextcloud.com
+              - matchName: api.met.no
+              - matchName: nominatim.openstreetmap.org
+    - toFQDNs:
+        - matchName: updates.nextcloud.com
+        - matchName: apps.nextcloud.com
+        - matchName: download.nextcloud.com
+        - matchName: lookup.nextcloud.com
+        - matchName: pushfeed.nextcloud.com
+        - matchName: surveyserver.nextcloud.com
+        - matchName: api.met.no
+        - matchName: nominatim.openstreetmap.org
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP

@@ -72,6 +72,10 @@ spec:
 # PARALLEL-RUN GUARD: the original Nextcloud writes to this dataset with its own
 # database, so the mount is read-only until cutover. Remove `readOnly` at cutover,
 # after the original is stopped.
+# Measured on dev (2026-12-04): Nextcloud does not start on a read-only data
+# directory (the entrypoint stops at "Your data directory is not writable", and
+# there is no setting for that check). So the app cannot run on prod before
+# cutover; see the Nextcloud cutover notes in docs/kubernetes-migration.md.
 apiVersion: v1
 kind: PersistentVolume
 metadata:

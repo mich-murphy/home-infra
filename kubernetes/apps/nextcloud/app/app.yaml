@@ -1,0 +1,205 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: nextcloud
+  namespace: nextcloud
+spec:
+  selector:
+    app.kubernetes.io/name: nextcloud
+  ports:
+    - name: http
+      port: 80
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: html
+  namespace: nextcloud
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 5Gi
+---
+# Static volume nextcloud-data (see kubernetes/README.md, Static volumes). No subPath.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: data
+  namespace: nextcloud
+spec:
+  accessModes: [ReadWriteMany]
+  storageClassName: ""
+  volumeName: nextcloud-data
+  resources:
+    requests:
+      storage: 50Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nextcloud
+  namespace: nextcloud
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: nextcloud
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: nextcloud
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 33
+        runAsGroup: 33
+        fsGroup: 33
+        seccompProfile:
+          type: RuntimeDefault
+        # Port 80 without the NET_BIND_SERVICE capability: a namespaced "safe" sysctl.
+        sysctls:
+          - name: net.ipv4.ip_unprivileged_port_start
+            value: "0"
+      initContainers:
+        # The image's entrypoint writes /usr/local/etc/php/conf.d/redis-session.ini when
+        # REDIS_HOST is set; that directory is root-owned. Seen without this copy:
+        #   /entrypoint.sh: 121: cannot create /usr/local/etc/php/conf.d/redis-session.ini: Permission denied
+        # Likewise APACHE_DISABLE_REWRITE_IP makes it run a2disconf, which removes a symlink in
+        # /etc/apache2/conf-enabled and state under /var/lib/apache2/conf. Seen without these copies:
+        #   Could not remove /etc/apache2/conf-enabled/remoteip.conf: Permission denied
+        #   mkdir /var/lib/apache2/conf/disabled_by_admin: Permission denied at /usr/sbin/a2disconf line 537.
+        - name: phpconf
+          image: nextcloud:35.0.3-apache@sha256:8b59ac6b521409e84ae084429f1cc9e4b381aa39d836ac38f7a03e9fb913fd9f
+          command: [sh, -c, "cp -R /usr/local/etc/php/conf.d/. /phpconf/ && cp -R /etc/apache2/conf-enabled/. /apacheconf/ && cp -R /var/lib/apache2/. /apachelib/"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+          volumeMounts:
+            - name: phpconf
+              mountPath: /phpconf
+            - name: apacheconf
+              mountPath: /apacheconf
+            - name: apachelib
+              mountPath: /apachelib
+      containers:
+        - name: nextcloud
+          image: nextcloud:35.0.3-apache@sha256:8b59ac6b521409e84ae084429f1cc9e4b381aa39d836ac38f7a03e9fb913fd9f
+          env:
+            - name: REDIS_HOST
+              value: nextcloud-redis
+            - name: REDIS_HOST_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: nextcloud
+                  key: REDIS_PASSWORD
+            - name: APACHE_DISABLE_REWRITE_IP
+              value: "1"
+            # Compose: 172.20.1.0/24 (the Docker proxy network). Here the Gateway's requests arrive
+            # from the node's Cilium host address inside the pod CIDR (Talos default 10.244.0.0/16),
+            # and ingress to port 80 is limited to the Gateway by app-from-gateway.
+            - name: TRUSTED_PROXIES
+              value: 10.244.0.0/16
+            - name: OVERWRITEHOST
+              value: nextcloud.local.elmurphy.com
+            - name: OVERWRITEPROTOCOL
+              value: https
+            - name: OVERWRITECLIURL
+              value: https://nextcloud.local.elmurphy.com
+            - name: NEXTCLOUD_INIT_HTACCESS
+              value: "true"
+            - name: PHP_MEMORY_LIMIT
+              value: 1G
+            - name: PHP_OPCACHE_MEMORY_CONSUMPTION
+              value: "256"
+            - name: PHP_UPLOAD_LIMIT
+              value: 10G
+            - name: APACHE_BODY_LIMIT
+              value: "10737418240"
+          ports:
+            - name: http
+              containerPort: 80
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          # Probes: /status.php answers without a database, Redis, Collabora or the internet, and
+          # without a trusted-domain match (Host: localhost works; checked through the pod IP too).
+          # Measured first start on the restored copy: init container done to Ready in 6 s
+          # (measured once on dev). The startup probe still allows 300 s because an image bump runs
+          # `occ upgrade` in the entrypoint before Apache starts.
+          # Resources: working set (kubelet summary API) was 62 MiB on the empty install, 72 MiB
+          # right after start, 137-163 MiB during verify and after a 1.25 GiB upload; the request
+          # sits just above that. The limit is PHP_MEMORY_LIMIT (1G, per request) plus the
+          # opcache (256M) and Apache with a margin; not measured at that ceiling.
+          readinessProbe:
+            httpGet:
+              path: /status.php
+              port: http
+              httpHeaders:
+                - name: Host
+                  value: localhost
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /status.php
+              port: http
+              httpHeaders:
+                - name: Host
+                  value: localhost
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 10
+          startupProbe:
+            httpGet:
+              path: /status.php
+              port: http
+              httpHeaders:
+                - name: Host
+                  value: localhost
+            periodSeconds: 5
+            timeoutSeconds: 10
+            failureThreshold: 60
+          resources:
+            requests:
+              cpu: 100m
+              memory: 192Mi
+            limits:
+              memory: 1536Mi
+          volumeMounts:
+            - name: html
+              mountPath: /var/www/html
+            - name: data
+              mountPath: /var/www/html/data
+            - name: phpconf
+              mountPath: /usr/local/etc/php/conf.d
+            - name: apacheconf
+              mountPath: /etc/apache2/conf-enabled
+            - name: apachelib
+              mountPath: /var/lib/apache2
+      volumes:
+        - name: phpconf
+          emptyDir: {}
+        - name: apacheconf
+          emptyDir: {}
+        - name: apachelib
+          emptyDir: {}
+        - name: html
+          persistentVolumeClaim:
+            claimName: html
+        - name: data
+          persistentVolumeClaim:
+            claimName: data
