@@ -1,0 +1,32 @@
+# Cutover policy, off until then (see kustomization.yaml). Never apply it while
+# the restored copy holds the original's provider keys and plugin accounts and
+# the original is still running: both would run the same scheduled tasks
+# (library scans, metadata refresh, subtitle downloads, intro analysis).
+#
+# What this server calls, from the dumped configuration (host names only):
+#   plugin repositories      repo.jellyfin.org, manifest.intro-skipper.org,
+#                            plugins.neptuneplayer.com (and the release download
+#                            hosts those manifests point at, which vary)
+#   metadata providers       TMDB, TVDB, OMDb, MusicBrainz, AudioDB and the
+#                            image hosts they redirect to
+#   studio images            raw.githubusercontent.com
+#   subtitles                Open Subtitles API and its download hosts
+#   Neptune.Indexers/MDM     endpoints not visible in the plugin configuration
+#                            (unverified: not read from the plugin code)
+# The destinations are not a fixed short list (redirects to CDNs, plugin
+# downloads, two plugins whose hosts could not be enumerated), so a toFQDNs list
+# would either break the server quietly after a plugin or provider change or have
+# to be wider than useful. This allows the world entity, as tautulli does; the
+# default-deny set still blocks other namespaces and the cluster API.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: app-egress-internet
+  namespace: jellyfin
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: jellyfin
+  egress:
+    - toEntities:
+        - world

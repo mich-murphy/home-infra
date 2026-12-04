@@ -23,7 +23,7 @@ Add the next app:
 
 Parallel-run guard: an app's internet egress is off. At cutover, uncomment `egress-internet.yaml` in the app's `kustomization.yaml`.
 
-Migration scripts live in `scripts/migrate/<app>.sh` (`dump`, `restore`, `verify`) with shared helpers in `lib.sh`.
+Migration scripts live in `scripts/migrate/<app>.sh` (`dump`, `restore`, `verify`, and a dev-only `sample` where a library is sampled) with shared helpers in `lib.sh`.
 
 ## Dev versus prod
 

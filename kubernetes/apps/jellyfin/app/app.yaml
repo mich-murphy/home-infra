@@ -1,0 +1,115 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: jellyfin
+  namespace: jellyfin
+spec:
+  selector:
+    app.kubernetes.io/name: jellyfin
+  ports:
+    - name: http
+      port: 8096
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: jellyfin
+  namespace: jellyfin
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: jellyfin
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: jellyfin
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: jellyfin
+          image: jellyfin/jellyfin:12.4@sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771
+          env:
+            - name: JELLYFIN_PublishedServerUrl
+              value: https://jellyfin.local.elmurphy.com
+          ports:
+            - name: http
+              containerPort: 8096
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          # /health does not touch the internet. Measured on the restored data:
+          # "Startup complete" 2.8 s after the container started, Ready after 6 s
+          # (also with fsGroup off or Always). 36 x 5 s = 180 s leaves about 30x for
+          # a database migration after an upgrade.
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+            failureThreshold: 36
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 2
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          # Working set (kubelet summary API): 157-169 MiB idle 1.5-13 min after a
+          # restart, 250 MiB during verify, 315 MiB while one software (libx264)
+          # transcode ran. Request just above the highest reading. The limit stays at
+          # 2Gi: only one low-bitrate transcode was measured; a 4K software transcode
+          # or several streams were not, so that headroom is a guess. The original
+          # used about 515 MiB. No CPU limit, so transcodes are not throttled.
+          resources:
+            requests:
+              cpu: 100m
+              memory: 320Mi
+            limits:
+              memory: 2Gi
+          volumeMounts:
+            - name: config
+              mountPath: /config
+            - name: cache
+              mountPath: /cache
+            - name: media
+              mountPath: /data/media
+              readOnly: true
+            - name: music
+              mountPath: /data/music
+              readOnly: true
+      volumes:
+        - name: config
+          persistentVolumeClaim:
+            claimName: config
+        - name: cache
+          persistentVolumeClaim:
+            claimName: cache
+        - name: media
+          persistentVolumeClaim:
+            claimName: media
+            readOnly: true
+        - name: music
+          persistentVolumeClaim:
+            claimName: music
+            readOnly: true

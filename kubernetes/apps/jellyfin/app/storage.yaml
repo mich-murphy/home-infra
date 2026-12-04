@@ -1,0 +1,57 @@
+# /config holds the database, metadata images, plugins and settings: 5.2 GiB
+# measured on the original (metadata 4.0 GiB, data 1.2 GiB). 12Gi leaves room
+# for more than double (metadata grows with the library).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: config
+  namespace: jellyfin
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 12Gi
+---
+# /cache holds image resizes (126 MiB measured) and the transcode directory
+# (TranscodingTempPath /cache/transcodes, nearly empty on the original). A
+# software transcode of one long film at high bitrate writes a few GiB of
+# segments; Jellyfin deletes them when the session ends. 8Gi is an assumption,
+# not a measurement.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: cache
+  namespace: jellyfin
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 8Gi
+---
+# Static volumes provided by the cluster config (NFS to TrueNAS on prod, a
+# hostPath sample on dev). Read-only, as in Compose, before and after cutover.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: media
+  namespace: jellyfin
+spec:
+  accessModes: [ReadOnlyMany]
+  storageClassName: ""
+  volumeName: jellyfin-media
+  resources:
+    requests:
+      storage: 4Ti
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: music
+  namespace: jellyfin
+spec:
+  accessModes: [ReadOnlyMany]
+  storageClassName: ""
+  volumeName: jellyfin-music
+  resources:
+    requests:
+      storage: 300Gi
