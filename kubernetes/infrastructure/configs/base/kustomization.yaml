@@ -5,3 +5,4 @@ resources:
   - cilium-l2.yaml
   - certificate.yaml
   - gateways.yaml
+  - cluster-vars.yaml

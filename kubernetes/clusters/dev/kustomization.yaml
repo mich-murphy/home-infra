@@ -26,6 +26,9 @@ patches:
             LB_POOL_STOP: 10.5.0.210
             GATEWAY_INTERNAL_IP: 10.5.0.200
             GATEWAY_MEDIA_IP: 10.5.0.201
+            # Whether a pod can verify the Gateway certificate with public CAs (the dev wildcard certificate comes from a self-signed CA).
+            GATEWAY_CERT_PUBLIC: "false"
+            quote: '"'
             L2_INTERFACE_REGEX: ^eth0$
           substituteFrom:
             - kind: Secret

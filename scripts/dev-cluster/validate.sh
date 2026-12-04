@@ -13,8 +13,12 @@ for cluster in "${@:-dev prod}"; do
     kfile=$ROOT/kubernetes/clusters/$c/kustomization.yaml
     sedargs=()
     while read -r key value; do
+      case $value in
+      \"*\") value=${value#\"} value=${value%\"} ;;
+      \'*\') value=${value#\'} value=${value%\'} ;;
+      esac
       sedargs+=(-e "s${sep}\${${key%:}}${sep}${value}${sep}g")
-    done < <(grep -E '^ {12}[A-Z0-9_]+: ' "$kfile" | sed 's/^ *//')
+    done < <(grep -E '^ {12}([A-Z0-9_]+|quote): ' "$kfile" | sed 's/^ *//')
     for p in clusters/"$c" infrastructure/crds infrastructure/controllers \
       infrastructure/configs/"$c" apps $(cd "$ROOT/kubernetes" && ls -d apps/*/app) bootstrap/"$c"; do
       echo "== $c: kubernetes/$p"

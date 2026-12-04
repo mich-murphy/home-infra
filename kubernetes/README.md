@@ -37,8 +37,11 @@ Each cluster directory patches the shared `clusters/base` with a few `postBuild.
 | Issuer `local-issuer` | self-signed CA | Let's Encrypt, Cloudflare DNS-01 |
 | ClusterSecretStore `secrets` | `fake` provider | 1Password SDK, vault `kubernetes` |
 | `LOCAL_PATH_DIR` | `/var/lib/local-path-provisioner` | `/var/mnt/local-path-provisioner` |
+| `GATEWAY_CERT_PUBLIC` (can a pod verify the Gateway certificate with public CAs) | `false` | `true` |
 | Static volumes (`infrastructure/configs/<cluster>/volumes.yaml`) | `hostPath` under `/var/lib/dev-volumes/` on the dev node, holding a small sample | NFS on TrueNAS, same mount options as docker-host |
 | Secret overrides | optional Secret `flux-system/dev-secret-overrides` | none |
+
+An app that needs a per-cluster value does not get its own copy per cluster. `infra-configs` renders the ConfigMap `flux-system/cluster-vars` (`GATEWAY_INTERNAL_IP`, `GATEWAY_CERT_PUBLIC`) from the variables above (the `quote` variable there keeps `true` and `false` strings, as the Flux docs describe for numbers and booleans), and the app's `ks.yaml` lists it under `postBuild.substituteFrom` ([Flux post-build substitution](https://fluxcd.io/flux/components/kustomize/kustomizations/#post-build-variable-substitution)). Substitution then applies to every `${…}` in that app's manifests, so write a literal one as `$${…}`. Nextcloud's Collabora uses both: a `hostAliases` entry sends Nextcloud's public name to the Gateway, and certificate verification follows `GATEWAY_CERT_PUBLIC`.
 
 ## Static volumes
 

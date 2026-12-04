@@ -166,6 +166,7 @@ Design points:
 - cert-manager with Cloudflare DNS-01 for `*.local.elmurphy.com`.
 - App state on a local-volume provisioner backed by a second virtual disk. Media and bulk data on static NFS volumes to TrueNAS.
 - Dropped rather than migrated: Traefik (Gateway replaces it), docker-socket-proxy, Portainer (Flux replaces it). Beszel is undecided: its container stats need a Docker socket, which Talos does not have (unverified).
+- Per-cluster values for apps (2026-12-04, parent). W16 found that a Collabora document load needs the pod to fetch user settings from Nextcloud's public name over HTTPS, and inside the cluster that name resolves to docker-host. `infra-configs` now renders a ConfigMap `flux-system/cluster-vars` (`GATEWAY_INTERNAL_IP`, `GATEWAY_CERT_PUBLIC`) that an app's `ks.yaml` can list under `postBuild.substituteFrom`, so shared manifests can send a public name to the Gateway (`hostAliases`) and follow whether its certificate is publicly trusted. Correction to my first attempt: a quoted `false` reached the ConfigMap as a boolean, because Flux substitutes after the build, and `infra-configs` was not Ready on dev for about 7 minutes; fixed with the `quote` variable from the Flux docs. This is not the general fix for server-side calls to public names (a CoreDNS rewrite is still open).
 
 ## Verification and acceptance
 

@@ -1,0 +1,14 @@
+# Per-cluster values for apps. infra-configs fills these in from the variables in
+# kubernetes/clusters/<cluster>/kustomization.yaml; an app that needs one lists this
+# ConfigMap under postBuild.substituteFrom in its ks.yaml (kubernetes/README.md).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cluster-vars
+  namespace: flux-system
+data:
+  GATEWAY_INTERNAL_IP: ${GATEWAY_INTERNAL_IP}
+  # Flux substitutes after the build, where YAML quotes are gone, so a bare true or
+  # false would arrive as a boolean. The quote variable keeps it a string (Flux docs,
+  # "Post build substitution of numbers and booleans").
+  GATEWAY_CERT_PUBLIC: ${quote}${GATEWAY_CERT_PUBLIC}${quote}

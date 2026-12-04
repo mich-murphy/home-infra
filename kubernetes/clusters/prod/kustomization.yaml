@@ -19,6 +19,9 @@ patches:
             LB_POOL_STOP: 10.77.20.39
             GATEWAY_INTERNAL_IP: 10.77.20.30
             GATEWAY_MEDIA_IP: 10.77.20.31
+            # Whether a pod can verify the Gateway certificate with public CAs (Let's Encrypt).
+            GATEWAY_CERT_PUBLIC: "true"
+            quote: '"'
             L2_INTERFACE_REGEX: ^(eth|en[ospx])[0-9a-z]*$
   - target:
       group: kustomize.toolkit.fluxcd.io
