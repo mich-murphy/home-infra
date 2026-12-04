@@ -66,3 +66,28 @@ spec:
     server: 10.77.20.101
     path: /mnt/slow/media/music
     readOnly: true
+---
+# The `nextcloud-data` subdirectory of the export docker-host mounts at
+# /mnt/nextcloud (the export squashes every client to the dataset's own user).
+# PARALLEL-RUN GUARD: the original Nextcloud writes to this dataset with its own
+# database, so the mount is read-only until cutover. Remove `readOnly` at cutover,
+# after the original is stopped.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: nextcloud-data
+spec:
+  capacity:
+    storage: 50Gi
+  accessModes: [ReadWriteMany]
+  persistentVolumeReclaimPolicy: Retain
+  claimRef:
+    namespace: nextcloud
+    name: data
+  mountOptions:
+    - nfsvers=4.2
+    - hard
+  nfs:
+    server: 10.77.20.101
+    path: /mnt/slow/owncloud/nextcloud-data
+    readOnly: true

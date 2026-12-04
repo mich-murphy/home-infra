@@ -49,3 +49,21 @@ spec:
   hostPath:
     path: /var/lib/dev-volumes/jellyfin-music
     type: DirectoryOrCreate
+---
+# A full copy of Nextcloud's data directory (it is small), on the dev node only,
+# so the dev copy can write without touching the original's dataset.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: nextcloud-data
+spec:
+  capacity:
+    storage: 50Gi
+  accessModes: [ReadWriteMany]
+  persistentVolumeReclaimPolicy: Retain
+  claimRef:
+    namespace: nextcloud
+    name: data
+  hostPath:
+    path: /var/lib/dev-volumes/nextcloud-data
+    type: DirectoryOrCreate
