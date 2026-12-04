@@ -95,3 +95,28 @@ spec:
     server: 10.77.20.101
     path: /mnt/slow/owncloud/nextcloud-data
     readOnly: true
+---
+# Immich's upload root: the export docker-host mounts at /mnt/photos (originals,
+# thumbnails, encoded video, profile images, the app's own database backups).
+# Read-only until cutover: the original Immich writes to this dataset, and a second
+# writer with its own database would rename or delete files the original still
+# points to. At cutover remove `readOnly` here after the original is stopped.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: immich-photos
+spec:
+  capacity:
+    storage: 512Gi
+  accessModes: [ReadWriteMany]
+  persistentVolumeReclaimPolicy: Retain
+  claimRef:
+    namespace: immich
+    name: photos
+  mountOptions:
+    - nfsvers=4.2
+    - hard
+  nfs:
+    server: 10.77.20.101
+    path: /mnt/slow/photos
+    readOnly: true

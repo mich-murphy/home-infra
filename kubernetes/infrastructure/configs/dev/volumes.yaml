@@ -67,3 +67,21 @@ spec:
   hostPath:
     path: /var/lib/dev-volumes/nextcloud-data
     type: DirectoryOrCreate
+---
+# Immich's upload root (prod: the export slow/photos). A sample of originals with their
+# thumbnails and encoded videos, filled by scripts/migrate/immich.sh sample.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: immich-photos
+spec:
+  capacity:
+    storage: 512Gi
+  accessModes: [ReadWriteMany]
+  persistentVolumeReclaimPolicy: Retain
+  claimRef:
+    namespace: immich
+    name: photos
+  hostPath:
+    path: /var/lib/dev-volumes/immich-photos
+    type: DirectoryOrCreate
