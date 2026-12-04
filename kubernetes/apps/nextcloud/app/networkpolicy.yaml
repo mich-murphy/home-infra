@@ -104,3 +104,94 @@ spec:
         - ports:
             - port: "80"
               protocol: TCP
+---
+# Nextcloud calls Collabora (richdocuments wopi_url is http://nextcloud-office:9980).
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: app-to-office
+  namespace: nextcloud
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: nextcloud
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: nextcloud-office
+      toPorts:
+        - ports:
+            - port: "9980"
+              protocol: TCP
+---
+# Collabora's only egress: the WOPI callback to the app (wopi_callback_url is http://nextcloud) and
+# the Gateway on 443: while a document loads it fetches the user's settings from the public name
+# https://nextcloud.local.elmurphy.com, which hostAliases points at the Gateway. `ingress` is the
+# Cilium entity for the Gateway's Envoy, never the original on docker-host.
+# Measured on dev from a pod with this label: through the Gateway only the Nextcloud host answers
+# (200); every other app's host answers 403. The Gateway's port 80 redirect listener also answers.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: office-to-app
+  namespace: nextcloud
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: nextcloud-office
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: nextcloud
+      toPorts:
+        - ports:
+            - port: "80"
+              protocol: TCP
+    - toEntities:
+        - ingress
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: app-from-office
+  namespace: nextcloud
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: nextcloud
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: nextcloud-office
+      toPorts:
+        - ports:
+            - port: "80"
+              protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: office-from-app-and-gateway
+  namespace: nextcloud
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: nextcloud-office
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: nextcloud
+      toPorts:
+        - ports:
+            - port: "9980"
+              protocol: TCP
+    - fromEntities:
+        - ingress
+      toPorts:
+        - ports:
+            - port: "9980"
+              protocol: TCP

@@ -10,6 +10,12 @@ spec:
   path: ./kubernetes/apps/nextcloud/app
   prune: true
   wait: true
+  # GATEWAY_INTERNAL_IP and GATEWAY_CERT_PUBLIC (see kubernetes/README.md, Dev versus prod).
+  # Every ${...} in these manifests is substituted: write a literal one as $${...}.
+  postBuild:
+    substituteFrom:
+      - kind: ConfigMap
+        name: cluster-vars
   sourceRef:
     kind: GitRepository
     name: flux-system

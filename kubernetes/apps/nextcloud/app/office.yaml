@@ -1,0 +1,132 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: nextcloud-office
+  namespace: nextcloud
+spec:
+  selector:
+    app.kubernetes.io/name: nextcloud-office
+  ports:
+    - name: http
+      port: 9980
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nextcloud-office
+  namespace: nextcloud
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: nextcloud-office
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: nextcloud-office
+    spec:
+      automountServiceAccountToken: false
+      # While a document loads, Collabora fetches the user's settings server-side from the
+      # PUBLIC name (https://nextcloud.local.elmurphy.com/apps/richdocuments/settings/...: the URL
+      # comes from the app's own settings JSON, built from OVERWRITEHOST). Without it the load
+      # ends in `docunloading` (33 s with the name silently dropped, 3 s with a refusal; measured
+      # on dev). The name must therefore reach the Gateway, not the original that DNS still
+      # returns before cutover. On prod this also keeps the copy's Collabora off the original
+      # during the parallel run; after cutover it is harmless.
+      hostAliases:
+        - ip: "${GATEWAY_INTERNAL_IP}"
+          hostnames:
+            - nextcloud.local.elmurphy.com
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        runAsGroup: 1001
+        # The emptyDirs below are group-writable for the non-root user.
+        fsGroup: 1001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: office
+          image: collabora/code:26.04.6.2.1@sha256:a2f5d4e88addd46033d8440f7a13b82f7e6fe444bf8c6b5a3eadc789f0b5342b
+          env:
+            - name: aliasgroup1
+              value: https://nextcloud.local.elmurphy.com:443
+            - name: aliasgroup2
+              value: http://nextcloud:80
+            - name: dictionaries
+              value: en_AU en_GB en_US
+            - name: username
+              valueFrom:
+                secretKeyRef:
+                  name: nextcloud-office
+                  key: username
+            - name: password
+              valueFrom:
+                secretKeyRef:
+                  name: nextcloud-office
+                  key: password
+            # ssl.ssl_verification applies to Collabora's own outgoing HTTPS (the settings fetch above).
+            # dev: the Gateway certificate is from a private CA Collabora does not trust (GATEWAY_CERT_PUBLIC=false);
+            # prod: Let's Encrypt, verified. (ssl.ca_file_path did not make it trust a CA on dev; SSL_CERT_FILE did.)
+            - name: extra_params
+              value: --o:ssl.enable=false --o:ssl.termination=true --o:server_name=office.local.elmurphy.com --o:mount_jail_tree=false --o:net.frame_ancestors=https://nextcloud.local.elmurphy.com --o:num_prespawn_children=1 --o:ssl.ssl_verification=${GATEWAY_CERT_PUBLIC}
+          ports:
+            - name: http
+              containerPort: 9980
+          # Least privilege: the image runs at `restricted` with every capability dropped. The
+          # setuid helper (coolforkit-caps) then fails with EPERM and Collabora isolates its
+          # document processes with landlock instead of a chroot. A read-only root works with
+          # writable emptyDirs for the three paths it writes; without them it crash-loops on
+          # /opt/cool/child-roots (measured on dev).
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          readinessProbe:
+            httpGet:
+              path: /hosting/capabilities
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 3
+          startupProbe:
+            httpGet:
+              path: /hosting/capabilities
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 10
+            failureThreshold: 60
+          livenessProbe:
+            httpGet:
+              path: /hosting/capabilities
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 10
+          volumeMounts:
+            - name: child-roots
+              mountPath: /opt/cool/child-roots
+            - name: cache
+              mountPath: /opt/cool/cache
+            - name: tmp
+              mountPath: /tmp
+          # Working set on dev (arm64): 258 to 273 MiB idle after a start, 299 to 323 MiB idle after
+          # several document loads, 318 MiB with one document open.
+          # Several open documents were not measured; num_prespawn_children=1 keeps idle kit
+          # processes down, as in Compose.
+          resources:
+            requests:
+              cpu: 100m
+              memory: 320Mi
+            limits:
+              memory: 1Gi
+      volumes:
+        - name: child-roots
+          emptyDir: {}
+        - name: cache
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}

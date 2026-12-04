@@ -6,6 +6,7 @@ resources:
   - database.yaml
   - redis.yaml
   - app.yaml
+  - office.yaml
   - httproute.yaml
   - networkpolicy.yaml
   # Cutover: uncomment to give the app pod internet egress (app store, update check).

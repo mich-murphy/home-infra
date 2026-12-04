@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Nextcloud migration (core: app, PostgreSQL, Redis; Collabora is a later slice).
+# Nextcloud migration (core: app, PostgreSQL, Redis; Collabora Online, checked by verify).
 # Dump from docker-host (read-only), restore into the cluster KUBECONFIG points at,
 # copy the data directory (dev only), and verify the copy against the original.
 #
@@ -568,6 +568,10 @@ verify_cleanup() {
     log "removing the temporary app password"
     remove_token >/dev/null 2>&1
   fi
+  [ ! -s "$WORK/etags.before" ] || office_etag_restore >/dev/null 2>&1
+  if [ -n "$OFFICE_WOPI_MAX" ]; then
+    echo "delete from oc_richdocuments_wopi where id > $OFFICE_WOPI_MAX;" | pg_admin nextcloud >/dev/null 2>&1
+  fi
   echo "drop database if exists $SCRATCH_DB with (force);" | pg_admin postgres >/dev/null 2>&1
   [ -z "$WORK" ] || rm -rf "$WORK"
 }
@@ -751,6 +755,269 @@ EOF
   rm -f "$WORK/put.sha"
 }
 
+# ---------------------------------------------------------------- verify: Collabora
+OFFICE=nextcloud-office
+OFFICE_FQDN=office.local.elmurphy.com
+OFFICE_UP=0
+OFFICE_WOPI_MAX=""
+# Node 22 (global WebSocket) pinned by digest; it runs on the dev Docker network like the curl image.
+NODE_IMAGE=${NODE_IMAGE:-node@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a}
+OFFICE_DOC_MIMES="'application/vnd.openxmlformats-officedocument.wordprocessingml.document','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','application/vnd.openxmlformats-officedocument.presentationml.presentation','application/vnd.oasis.opendocument.text','application/vnd.oasis.opendocument.spreadsheet','application/vnd.oasis.opendocument.presentation'"
+
+# Writes $WORK/ws.json (client settings), $WORK/ws101.cfg (curl upgrade request) and $WORK/contents.cfg
+# (WOPI contents URL) from the token on stdin, so the token is in files only, never on a command line.
+OFFICE_PREP='
+import json, sys, urllib.parse
+fid, inst, work, host, nc = sys.argv[1:6]
+tok = sys.stdin.read().strip()
+q = lambda s: urllib.parse.quote(s, safe="")
+wopisrc = "http://nextcloud/index.php/apps/richdocuments/wopi/files/%s_%s" % (fid, inst)
+path = "/cool/" + q(wopisrc + "?access_token=" + tok) + "/ws?WOPISrc=" + q(wopisrc) + "&compat=/ws"
+json.dump({"host": host, "path": path, "wopisrc": wopisrc, "token": tok, "timeout": 40}, open(work + "/ws.json", "w"))
+open(work + "/ws101.cfg", "w").write("\n".join([
+    "url = \"https://%s%s\"" % (host, path), "http1.1", "include",
+    "header = \"Connection: Upgrade\"", "header = \"Upgrade: websocket\"", "header = \"Sec-WebSocket-Version: 13\"",
+    "header = \"Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\"", "header = \"Origin: https://%s\"" % nc]) + "\n")
+open(work + "/contents.cfg", "w").write("url = \"https://%s/index.php/apps/richdocuments/wopi/files/%s_%s/contents?access_token=%s\"\n" % (nc, fid, inst, tok))
+'
+
+# Node client: load command over a WebSocket, prints one line of classes (no frame content, no names).
+OFFICE_WS_JS='
+const fs = require("fs");
+const c = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+const t0 = Date.now();
+let kind = "-", err = "-", opened = false, got = false, loaded = false, parts = 0, fin = false, frames = 0;
+const ws = new WebSocket("wss://" + c.host + c.path);
+const done = (why) => {
+  if (fin) return; fin = true;
+  console.log("opened=" + opened + " status=" + kind + " parts=" + parts + " loaded=" + loaded + " error=" + err + " why=" + why + " ms=" + (Date.now() - t0) + " frames=" + frames);
+  try { ws.close(1000); } catch (e) {}
+  setTimeout(() => process.exit(got ? 0 : 1), 300);
+};
+setTimeout(() => done("timeout"), (c.timeout || 40) * 1000);
+ws.onopen = () => { opened = true; ws.send("coolclient 0.1"); ws.send("load url=" + encodeURIComponent(c.wopisrc + "?access_token=" + c.token) + " lang=en-US"); };
+ws.onmessage = (ev) => {
+  if (typeof ev.data !== "string") return;
+  frames++;
+  const m = ev.data.match(/^([a-z]+):?/), cls = m ? m[1] : "text";
+  if (cls === "status" && !got) {
+    got = true;
+    const t = ev.data.match(/"type"\s*:\s*"(\w+)"/);
+    kind = t ? t[1] : "?";
+    parts = (ev.data.match(/"visible"/g) || []).length;
+    setTimeout(() => done("status-received"), 1500);
+  }
+  if (cls === "loaded") loaded = true;
+  if (cls === "error" && err === "-") { const k = ev.data.match(/kind=(\S+)/); err = k ? k[1] : "unknown"; }
+};
+ws.onerror = () => { if (err === "-") err = "socket-error"; };
+ws.onclose = (e) => done("closed code=" + e.code);
+'
+
+# Opening a document makes Collabora lock it through WOPI (a POST to wopi/files/<id>); the lock touches
+# the file's etag and the etags of its parent folders up to the storage root (measured: only etag
+# values change; row count, size and mtime do not). verify takes a snapshot of every "fileid|etag"
+# before the load and puts the changed etags back afterwards, printing how many and what class
+# (never an id or a name).
+office_etag_snapshot() { pg_admin nextcloud <<<"select fileid||'|'||coalesce(etag,'') from oc_filecache order by fileid" >"$WORK/etags.before"; }
+office_etag_restore() { # prints the number of etags put back
+  [ -s "$WORK/etags.before" ] || { echo 0; return 0; }
+  pg_admin nextcloud <<<"select fileid||'|'||coalesce(etag,'') from oc_filecache order by fileid" >"$WORK/etags.after"
+  python3 -I -c '
+import sys
+b = dict(l.rstrip("\n").split("|", 1) for l in open(sys.argv[1]) if "|" in l)
+a = dict(l.rstrip("\n").split("|", 1) for l in open(sys.argv[2]) if "|" in l)
+rows = [(k, b[k]) for k in a if k in b and a[k] != b[k]]
+if not all(c in "0123456789abcdef" for _, e in rows for c in e):
+    sys.exit("unexpected etag characters")
+for k, e in rows:
+    print("update oc_filecache set etag = %s where fileid = %s;" % ("'"'"'" + e + "'"'"'", int(k)))
+' "$WORK/etags.before" "$WORK/etags.after" >"$WORK/etags.sql"
+  grep -c . "$WORK/etags.sql" || true
+  [ ! -s "$WORK/etags.sql" ] || pg_admin nextcloud <"$WORK/etags.sql" >/dev/null
+  rm -f "$WORK/etags.before" "$WORK/etags.after" "$WORK/etags.sql"
+}
+
+# office_wait: up to 120 s for the Deployment to have its one pod ready.
+office_wait() {
+  local n r
+  for n in $(seq 1 24); do
+    r=$(kubectl get deploy "$OFFICE" -n "$NS" -o jsonpath='{.status.readyReplicas}/{.status.updatedReplicas}/{.spec.replicas}' 2>/dev/null || true)
+    [ "$r" = 1/1/1 ] && return 0
+    sleep 5
+  done
+  return 1
+}
+
+# app_curl <curl args>: curl from inside the app pod (its image carries curl).
+app_curl() { kubectl exec -n "$NS" "deploy/$DEP" -c nextcloud -- curl -sS -m 10 "$@" 2>/dev/null; }
+# src_get <words>: src_run, retried once (SSH to docker-host times out now and then).
+src_get() { src_run "$@" || { sleep 3; src_run "$@"; }; }
+
+OFFICE_URLS_SQL="select configkey||'='||configvalue from oc_appconfig where appid='richdocuments' and configkey in ('wopi_url','wopi_callback_url','public_wopi_url') order by 1"
+
+office_static() {
+  local a b wurl
+  echo "# Collabora ($OFFICE): up, the original's version, wired as the original is"
+  check office.stored-urls-equal-dump "$(pg_admin "$SCRATCH_DB" <<<"$OFFICE_URLS_SQL" | paste -sd, -)" "$(pg_admin nextcloud <<<"$OFFICE_URLS_SQL" | paste -sd, -)"
+  if office_wait; then OFFICE_UP=1; else OFFICE_UP=0; fi
+  check office.deployment-ready 1 "$OFFICE_UP"
+  if [ "$OFFICE_UP" != 1 ]; then
+    echo "INFO Collabora is not ready after 120 s: the other Collabora checks need it and are skipped"
+    return 0
+  fi
+  a=$(src_get docker exec nextcloud curl -fsS -m 10 http://nextcloud-office:9980/hosting/capabilities | jq -c '[.productName, .productVersion, .productVersionHash]' || true)
+  b=$(app_curl http://nextcloud-office:9980/hosting/capabilities | jq -c '[.productName, .productVersion, .productVersionHash]' || true)
+  check office.capabilities-product-version-hash-equal-original "$a" "$b"
+  echo "INFO capabilities differ between original and copy only in serverId and productKitVersionHash (the arm64 image's kit build id; measured), not compared"
+  a=$(src_get docker exec nextcloud curl -fsS -m 10 http://nextcloud-office:9980/hosting/discovery | grep -o 'urlsrc="https\?://[^/"]*' | sort | uniq -c | tr -s ' ' || true)
+  b=$(app_curl http://nextcloud-office:9980/hosting/discovery | grep -o 'urlsrc="https\?://[^/"]*' | sort | uniq -c | tr -s ' ' || true)
+  check office.discovery-urlsrc-hosts-equal-original "$a" "$b"
+  wurl=$(pg_admin nextcloud <<<"select configvalue from oc_appconfig where appid='richdocuments' and configkey='wopi_url'")
+  check office.app-reaches-stored-wopi_url-capabilities 200 "$(app_curl -o /dev/null -w '%{http_code}' "$wurl/hosting/capabilities" || true)"
+  GW_HOST=$OFFICE_FQDN
+  check office.gateway-capabilities-http-verified-tls 200 "$(gw_curl -o /dev/null -w '%{http_code}' "https://$OFFICE_FQDN/hosting/capabilities" || true)"
+  echo "INFO response headers on the Collabora route: $(gw_curl -D - -o /dev/null "https://$OFFICE_FQDN/hosting/capabilities" | tr -d '\r' | awk -F: 'NR > 1 && NF > 1 { printf "%s ", tolower($1) }' || true)"
+  GW_HOST=$FQDN
+}
+
+# office_vsha <uid> <base64 of the path under files/>: first 16 hex of the file's SHA-256 on the volume.
+office_vsha() {
+  app_sh 2>/dev/null <<EOS | cut -c1-16
+cd /var/www/html/data/$1/files && sha256sum -- "\$(printf %s '$2' | base64 -d | sed 's#^files/##')" | cut -c1-64
+EOS
+}
+
+# office_logcount <egrep pattern>: lines of the app's access log matching (counts only, nothing printed).
+office_logcount() {
+  kubectl logs -n "$NS" "deploy/$DEP" -c nextcloud --tail=-1 2>/dev/null | grep -c -E "$1" || true
+}
+
+# office_load <uid> <dir>: one document through Collabora, nothing saved (see the echo below).
+office_load() {
+  local uid=$1 dir=$2 doc fid size b64 inst tok out vsha vsha2 oip want i n pat_ci pat_ct pat_uc pat_save
+  local ci0 ct0 uc0 sv0 ci1 ct1 uc1 sv1
+  if [ "$OFFICE_UP" != 1 ]; then echo "INFO document load skipped: Collabora is not ready"; return 0; fi
+  echo "# a real document load: WOPI token from the copy, WebSocket through the Gateway on $OFFICE_FQDN (verified TLS), load command, status frames; nothing is saved"
+  doc=$(pg_admin nextcloud <<EOF
+select f.fileid||'|'||f.size||'|'||replace(encode(convert_to(f.path,'UTF8'),'base64'), E'\n', '') from oc_filecache f join oc_mimetypes m on m.id=f.mimetype where f.storage=(select numeric_id from oc_storages where id like 'home::%') and f.path like 'files/%' and f.size>0 and m.mimetype in ($OFFICE_DOC_MIMES) order by f.size, f.fileid limit 1
+EOF
+)
+  check office.copy-has-an-office-document yes "$([ -n "$doc" ] && echo yes || echo no)"
+  [ -n "$doc" ] || return 0
+  fid=${doc%%|*}; b64=${doc#*|}; size=${b64%%|*}; b64=$(tr -d '\n ' <<<"${b64#*|}")
+  echo "INFO the smallest office document of the user is used: $size bytes (id and name not printed)"
+  inst=$(app_sh <<'EOS'
+cd /var/www/html && php occ config:system:get instanceid
+EOS
+)
+  oip=$(kubectl get pod -n "$NS" -l "app.kubernetes.io/name=$OFFICE" -o jsonpath='{.items[0].status.podIP}')
+  office_etag_snapshot
+  OFFICE_WOPI_MAX=$(pg_admin nextcloud <<<"select coalesce(max(id),0) from oc_richdocuments_wopi")
+  out=$(gw_curl -H 'OCS-APIRequest: true' -H 'Content-Type: application/json' -X POST -d "{\"fileId\":$fid}" "https://$FQDN/index.php/apps/richdocuments/token" 2>/dev/null || true)
+  tok=$(jq -r '.token // empty' <<<"$out" 2>/dev/null || true)
+  check office.token-length-and-urlsrc-host "32 https://$OFFICE_FQDN" "${#tok} $(jq -r '.urlSrc // ""' <<<"$out" 2>/dev/null | sed -E 's#^(https?://[^/]+).*#\1#')"
+  out=
+  [ -n "$tok" ] || return 0
+  printf %s "$tok" | python3 -I -c "$OFFICE_PREP" "$fid" "$inst" "$WORK" "$OFFICE_FQDN" "$FQDN"
+  tok=
+  printf '%s' "$OFFICE_WS_JS" >"$WORK/ws.js"
+  # the user's own credential is not sent with the WOPI requests below
+  mv "$WORK/hdr" "$WORK/hdr.keep"
+  vsha=$(office_vsha "$uid" "$b64")
+  pat_ci="^$oip .*\"GET /index.php/apps/richdocuments/wopi/files/${fid}_[a-z0-9]+\\?access_token=[^ ]* HTTP/[0-9.]+\" 200 "
+  pat_ct="^$oip .*\"GET /index.php/apps/richdocuments/wopi/files/${fid}_[a-z0-9]+/contents\\?access_token=[^ ]* HTTP/[0-9.]+\" 200 "
+  pat_uc="\"GET /apps/richdocuments/settings/userconfig/[^ ]* HTTP/[0-9.]+\" 200 "
+  pat_save="\"POST /index.php/apps/richdocuments/wopi/files/${fid}_[a-z0-9]+/contents"
+  ci0=$(office_logcount "$pat_ci"); ct0=$(office_logcount "$pat_ct"); uc0=$(office_logcount "$pat_uc"); sv0=$(office_logcount "$pat_save")
+
+  GW_HOST=$OFFICE_FQDN
+  out=$(GW_MAX_TIME=5 gw_curl -i -K "$(cfg_path ws101)" 2>/dev/null | head -1 | tr -d '\r' || true)
+  GW_HOST=$FQDN
+  echo "  websocket upgrade on a real document URL through the Gateway, first response line: $out"
+  check office.gateway-websocket-101 101 "$(awk '{ print $2 }' <<<"$out")"
+
+  if [ "$MODE" = dev ]; then
+    out=$(docker run --rm --name "home-infra-dev-verify-ws-$$-$RANDOM" --network home-infra-dev --add-host "$OFFICE_FQDN:$GW_IP" \
+      -v "$WORK:/work:ro" -e NODE_EXTRA_CA_CERTS=/work/ca.crt "$NODE_IMAGE" node /work/ws.js /work/ws.json 2>"$WORK/ws.err" || true)
+  else
+    out=$(node "$WORK/ws.js" "$WORK/ws.json" 2>"$WORK/ws.err" || true)
+  fi
+  echo "  load result (classes only): $out; client stderr $(wc -c <"$WORK/ws.err" | tr -d ' ') bytes"
+  check office.ws-load-opened-loaded-no-error "opened=true loaded=true error=-" "$(sed -E 's/^(opened=[a-z]+) .*(loaded=[a-z]+) (error=[^ ]+) .*/\1 \2 \3/' <<<"$out")"
+  check office.ws-load-status-frame yes "$(grep -q -E ' status=[a-z]+ ' <<<"$out" && ! grep -q ' status=- ' <<<"$out" && echo yes || echo no)"
+
+  # Collabora's own requests to the app, from the Collabora pod's address, 200: the callback to http://nextcloud
+  sleep 2
+  ci1=$(office_logcount "$pat_ci"); ct1=$(office_logcount "$pat_ct"); uc1=$(office_logcount "$pat_uc"); sv1=$(office_logcount "$pat_save")
+  check office.callback-checkfileinfo-from-collabora-200 yes "$([ "$ci1" -gt "$ci0" ] && echo yes || echo no)"
+  check office.callback-contents-from-collabora-200 yes "$([ "$ct1" -gt "$ct0" ] && echo yes || echo no)"
+  check office.settings-fetch-via-public-name-200 yes "$([ "$uc1" -gt "$uc0" ] && echo yes || echo no)"
+  check office.nothing-saved-no-POST-contents 0 "$((sv1 - sv0))"
+  echo "INFO app access-log lines added by the load: checkfileinfo $((ci1 - ci0)), contents $((ct1 - ct0)), settings fetch via the public name $((uc1 - uc0)), saves $((sv1 - sv0))"
+  # the endpoint Collabora read, read again with a fresh token through the Gateway: bytes equal the file on the volume
+  GW_HOST=$FQDN
+  got=$(gw_curl -K "$(cfg_path contents)" -w '\n__HTTP__%{http_code}' 2>/dev/null | hash_stream)
+  check "office.wopi-contents-equal-volume-file($size bytes)" "200 $size $vsha" "$got"
+  echo "INFO working set right after the load (MiB): $(mem_summary)"
+
+  # Collabora unloads the document and releases its WOPI lock once the view is gone; wait for that
+  # before the token rows are removed (an unlock needs its row).
+  want=$(awk -F'|' '$1 == "oc_files_lock" { print $2 }' "$dir/table-hashes.txt")
+  for i in $(seq 1 45); do
+    n=$(pg_admin nextcloud <<<"select count(*) from oc_files_lock")
+    [ "$n" = "$want" ] && break
+    sleep 2
+  done
+  check office.wopi-lock-released-after-close "$want" "$n"
+  vsha2=$(office_vsha "$uid" "$b64")
+  check office.document-on-volume-unchanged "$vsha" "$vsha2"
+  n=$(office_etag_restore)
+  echo "INFO oc_filecache: $n etag value(s) changed by the document's lock (the document, its parent folders, the storage root) put back to what they were before the load; no other column changed"
+  n=$(pg_admin nextcloud <<<"with d as (delete from oc_richdocuments_wopi where id > $OFFICE_WOPI_MAX returning 1) select count(*) from d")
+  OFFICE_WOPI_MAX=""
+  echo "INFO oc_richdocuments_wopi: $n token row(s) created by the load, removed again (class: WOPI access tokens, values never read)"
+  want=$(awk -F'|' '$1 == "oc_richdocuments_wopi" { print $2 }' "$dir/table-hashes.txt")
+  check office.richdocuments_wopi-rows-back-to-dump "$want" "$(pg_admin nextcloud <<<"select count(*) from oc_richdocuments_wopi")"
+  mv "$WORK/hdr.keep" "$WORK/hdr"
+  rm -f "$WORK/ws.json" "$WORK/ws.js" "$WORK/ws101.cfg" "$WORK/contents.cfg" "$WORK/ws.err"
+}
+
+# tables_bad <scratch file> <copy file>: tables that differ from the dump, except the self-changing ones and oc_preferences.
+tables_bad() {
+  awk -F'|' -v self=" $SELF_CHANGING oc_preferences " 'NR == FNR { h[$1] = $2 "|" $3; next } !index(self, " " $1 " ") && h[$1] != $2 "|" $3 { printf "%s ", $1; n++ } END { print "" }' "$2" "$1"
+}
+
+# class_rows <db> <table> <class sql>: "<md5 of the row>|<class>" for every row, sorted.
+class_rows() {
+  kubectl exec -i -n "$NS" "$PG_POD" -- env 'PGOPTIONS=-c default_transaction_read_only=on' psql -U nextcloud -d "$1" -At -q <<<"set timezone='UTC'; set datestyle='ISO, MDY'; set extra_float_digits=1; set bytea_output='hex'; set intervalstyle='postgres'; select md5(t::text) || '|' || ($3) from public.$2 t;" | LC_ALL=C sort
+}
+# class_counts: "<md5>|<class>" lines on stdin to "class=n class=n".
+class_counts() { cut -d'|' -f2- | LC_ALL=C sort | uniq -c | awk '{ printf "%s%s=%s", (NR > 1 ? " " : ""), $2, $1 }'; }
+
+# What the write test leaves in the database until the next restore (measured twice on 35.0.3, by
+# class and count; no name is read): in oc_filecache the mtime, etag and size of the storage root,
+# the files root and two trash-bin folders; one orphan oc_files_trash row; two queued background
+# jobs; one mime type for the test file's extension. write_delta checks exactly that against the
+# dump, so any other change in these four tables still fails.
+WRITE_TABLES="oc_filecache oc_files_trash oc_jobs oc_mimetypes"
+write_delta() {
+  local t gone new cls
+  echo "# the four tables the write test touches: only its measured changes may differ from the dump"
+  while IFS='|' read -r t gone new cls; do
+    class_rows "$SCRATCH_DB" "$t" "$cls" >"$WORK/wd-dump.txt"
+    class_rows nextcloud "$t" "$cls" >"$WORK/wd-copy.txt"
+    check "write.$t.dump-rows-changed-or-gone" "$gone" "$(comm -23 "$WORK/wd-dump.txt" "$WORK/wd-copy.txt" | class_counts)"
+    check "write.$t.rows-new-or-changed" "$new" "$(comm -13 "$WORK/wd-dump.txt" "$WORK/wd-copy.txt" | class_counts)"
+  done <<'EOT'
+oc_filecache|files-root=1 storage-root=1 trashbin-tree=2|files-root=1 storage-root=1 trashbin-tree=2|case when path = '' then 'storage-root' when path = 'files' then 'files-root' when path = 'files_trashbin' or path like 'files_trashbin/%' then 'trashbin-tree' else 'other' end
+oc_files_trash||row=1|'row'
+oc_jobs||OC\Command\CommandJob=1 OC\FilesMetadata\Job\UpdateSingleMetadata=1|class
+oc_mimetypes||application/x-bin=1|mimetype
+EOT
+  rm -f "$WORK/wd-dump.txt" "$WORK/wd-copy.txt"
+}
+
 cmd_verify() {
   local dir=${1:-} t0 f n want got uid tok out sf scratch copy t miss new bad
   for f in nextcloud.dump html-tree.sha data-manifest.sha table-hashes.txt record.txt status-source.txt; do
@@ -795,9 +1062,11 @@ cmd_verify() {
     miss=$(comm -23 "$WORK/rows-dump.txt" "$WORK/rows-copy.txt" | wc -l | tr -d ' ')
     new=$(comm -13 "$WORK/rows-dump.txt" "$WORK/rows-copy.txt" | wc -l | tr -d ' ')
     check "self-changing.$t.dump-rows-all-present" 0 "$miss"
-    echo "INFO $t: $new row(s) added since the dump (audit rows of the app's own start or of an earlier verify's temporary app password; measured, section K)"
+    echo "INFO $t: $new row(s) added since the dump (audit rows of the app's own start or of an earlier verify's temporary app password; measured)"
   done
   echo "INFO original's live counts, context only (it keeps running): $(src_run docker exec -e 'PGOPTIONS=-c default_transaction_read_only=on' "$SRC_PG" psql -U nextcloud -d nextcloud -At -c "select 'oc_job_runs='||(select count(*) from oc_job_runs)||' oc_filecache='||(select count(*) from oc_filecache)||' oc_authtoken='||(select count(*) from oc_authtoken)")"
+
+  office_static
 
   echo "# html volume (read from the running app pod)"
   app_sh >"$WORK/pod-tree.sha" <<'EOF'
@@ -906,6 +1175,7 @@ EOF
   check ocs.user-id-md5 "$(pg_admin nextcloud <<<"select md5(uid) from oc_users")" "$got"
   check ocs.version "$(src_run docker exec nextcloud curl -fsS http://localhost/status.php | jq -r .versionstring)" "$(gw_curl -H 'OCS-APIRequest: true' "https://$FQDN/ocs/v2.php/cloud/capabilities?format=json" | jq -r .ocs.data.version.string)"
   echo "INFO working set during verify (MiB, kubelet summary API): $(mem_summary)"
+  office_load "$uid" "$dir"
   if [ "${VERIFY_WRITE:-0}" = 1 ]; then write_test "$uid" "$dir"; fi
   rm -f "$WORK/hdr" "$WORK/files.txt" "$WORK/pick.txt" "$WORK"/*.cfg
 
@@ -914,6 +1184,15 @@ EOF
   TOKEN_MADE=0
   check authtoken-count-back-to-dump "$(awk -F'|' '$1 == "oc_authtoken" { print $2 }' "$dir/table-hashes.txt")" "$got"
   echo "INFO side effects of the app password on the copy: one audit row in oc_activity, oc_activity_mq and oc_notifications each (they stay), one oc_authtoken row (removed)"
+
+  echo "# the tables again after the Collabora checks and the token removal: only the self-changing tables and oc_preferences may differ from the dump"
+  db_hashes nextcloud >"$copy"
+  bad=$(tables_bad "$scratch" "$copy")
+  if [ "${VERIFY_WRITE:-0}" = 1 ]; then
+    bad=$(tr ' ' '\n' <<<"$bad" | grep -v -x -F -f <(tr ' ' '\n' <<<"$WRITE_TABLES") | paste -sd' ' - || true)
+    write_delta
+  fi
+  check "tables.equal-dump-after-office-checks" "" "${bad% }"
 
   echo "verify took $(($(now) - t0)) s"
   if [ "$FAILS" -gt 0 ]; then echo "RESULT: $FAILS check(s) FAILED"; exit 1; fi
