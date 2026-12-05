@@ -46,7 +46,12 @@ resource "unifi_wlan" "dflt" {
   minrate_setting_preference = "manual"
   minimum_data_rate_2g_kbps  = 12000
   minimum_data_rate_5g_kbps  = 6000
-  roaming_assistant_na       = { enabled = false }
+
+  # Roaming Assistant (BSS transition "soft kick"). 2026-12-05 walk: with it off,
+  # an iPhone stayed on the far AP down to -91 dBm (144-216 Mbps link, up to 28%
+  # retries); down to -76 dBm it still held ~1 Gbps with under 6% retries.
+  roaming_assistant_na = { enabled = true, rssi = -75 }
+  roaming_assistant_6e = { enabled = true, rssi = -78 }
 
   mac_filter = {
     enabled = false
@@ -78,7 +83,10 @@ resource "unifi_wlan" "kds" {
   minrate_setting_preference = "manual"
   minimum_data_rate_2g_kbps  = 12000
   minimum_data_rate_5g_kbps  = 6000
-  roaming_assistant_na       = { enabled = false }
+
+  # Same Roaming Assistant thresholds as madviLANy.
+  roaming_assistant_na = { enabled = true, rssi = -75 }
+  roaming_assistant_6e = { enabled = true, rssi = -78 }
 
   mac_filter = {
     enabled = false
@@ -121,19 +129,32 @@ resource "unifi_wlan" "gst" {
   user_group_id = data.unifi_client_qos_rate.default.id
 }
 
-# Two roof-mounted U7-Pros at opposite ends of the house. Fixed channels from the
-# 2026-11-30 survey: AP 1 hears a strong hidden network on 2.4 GHz ch 1, AP 2 hears
-# one on ch 11, and a neighbour sits on 5 GHz ch 132. In Australia 5 GHz ch 36-64
-# is capped at 200 mW EIRP; ch 100 (DFS) allows 1 W and ch 149-161 allows 4 W
-# with no DFS, which fixes AP 2's weak 5 GHz cell (it auto-picked ch 40).
-# 6 GHz: on auto both APs picked ch 37, and the 2026-12-01 walk test showed
-# AP 1's 6 GHz radio ~36% busy with AP 2's traffic. AU allows 6 GHz ch 1-93
-# (three 160 MHz blocks); pin each AP to its own block on a PSC channel.
+# Two roof-mounted U7-Pros at opposite ends of the house, keyed by location:
+# channels belong to the spot, not the unit (the units were swapped 2026-12-05).
+# Rear is on ether4, front on ether8. Fixed channels from the 2026-11-30 survey:
+# the rear hears a strong hidden network on 2.4 GHz ch 1 (-31 dBm), the front
+# hears one on ch 11, and a neighbour sits on 5 GHz ch 132. In Australia 5 GHz
+# ch 36-64 is capped at 200 mW EIRP; ch 100 (DFS) allows 1 W and ch 149-161
+# allows 4 W with no DFS, which fixes the front's weak 5 GHz cell (it
+# auto-picked ch 40). 6 GHz: on auto both APs picked ch 37, and the 2026-12-01
+# walk test showed one 6 GHz radio ~36% busy with the other AP's traffic. AU
+# allows 6 GHz ch 1-93 (three 160 MHz blocks); pin each AP to its own block on
+# a PSC channel.
 locals {
   access_points = {
-    ap1 = { mac = "74:f9:2c:7c:f9:30", name = "AP 1 (ether4)", ng = "6", na = "100", six = "69" }
-    ap2 = { mac = "74:f9:2c:42:04:dc", name = "AP 2 (ether8)", ng = "1", na = "149", six = "37" }
+    front = { mac = "74:f9:2c:7c:f9:30", name = "Front AP (ether8)", ng = "1", na = "149", six = "37" }
+    rear  = { mac = "74:f9:2c:42:04:dc", name = "Rear AP (ether4)", ng = "6", na = "100", six = "69" }
   }
+}
+
+moved {
+  from = unifi_device.ap["ap1"]
+  to   = unifi_device.ap["front"]
+}
+
+moved {
+  from = unifi_device.ap["ap2"]
+  to   = unifi_device.ap["rear"]
 }
 
 # 2.4 GHz at medium power so clients prefer 5 GHz; 6 GHz at 160 MHz because two
@@ -183,13 +204,12 @@ import {
   id = "6a236937239387a52956feb2"
 }
 
-
 import {
-  to = unifi_device.ap["ap1"]
+  to = unifi_device.ap["front"]
   id = "6b0d0d4320480b4c52d288b5"
 }
 
 import {
-  to = unifi_device.ap["ap2"]
+  to = unifi_device.ap["rear"]
   id = "6a235a91239387a52956fe48"
 }
