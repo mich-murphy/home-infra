@@ -90,6 +90,9 @@ push_artifact() {
   rm -rf "$stage"
   mkdir -p "$stage"
   cp -R "$ROOT/kubernetes" "$stage/kubernetes"
+  # kubernetes/apps/recyclarr builds its ConfigMap from these files.
+  mkdir -p "$stage/docker"
+  cp -R "$ROOT/docker/recyclarr" "$stage/docker/recyclarr"
   flux push artifact "oci://127.0.0.1:$port/home-infra:dev" --path "$stage" \
     --source local-working-tree --revision "dev@sha1:$(git -C "$ROOT" rev-parse HEAD)" \
     --insecure-registry >/dev/null

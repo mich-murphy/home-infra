@@ -29,7 +29,9 @@ Two traps to check for every new image, both met on dev with Immich:
 
 Parallel-run guard: an app's internet egress is off. At cutover, uncomment `egress-internet.yaml` in the app's `kustomization.yaml`. These files name the hosts an app may reach (`toFQDNs`), with one exception: `apps/arrs` allows HTTPS to public addresses only (private, tailnet and link-local ranges excluded), because the indexer hosts are personal and cannot be named in this public repository. Anything else that must not run beside the original is held back the same way, as a file left commented out in `kustomization.yaml` (for example Nextcloud's `cron.yaml`, its background-job runner).
 
-Migration scripts live in `scripts/migrate/<app>.sh` (`dump`, `restore`, `verify`, and a dev-only `sample` where a library is sampled) with shared helpers in `lib.sh`.
+An app whose configuration already lives elsewhere in this repository builds it from there instead of keeping a second copy: `apps/recyclarr` generates its ConfigMap from `docker/recyclarr/`, which the Compose stack reads until cutover. Flux builds with load restrictions off inside the source root (`kustomize.Build` in `fluxcd/pkg` sets `LoadRestrictionsNone` on a filesystem confined to the artifact), so `scripts/dev-cluster/validate.sh` passes `--load-restrictor LoadRestrictionsNone` and `scripts/dev-cluster.sh sync` copies `docker/recyclarr` into the dev artifact. Proven on dev; on prod the Git source carries the whole repository (unverified there).
+
+Migration scripts live in `scripts/migrate/<app>.sh` (`dump`, `restore`, `verify`, and a dev-only `sample` where a library is sampled, or `dev-keys` for Recyclarr) with shared helpers in `lib.sh`.
 
 ## Dev versus prod
 
@@ -64,7 +66,7 @@ Bulk data that stays on TrueNAS is a static `PersistentVolume` per cluster, with
 
 ## Dev secret overrides
 
-The dev `ClusterSecretStore` holds fake values. A few restored databases are readable only with the original's key (Pocket-ID's `ENCRYPTION_KEY`). For those, the fake value is written as `${VAR:=placeholder}` and `infra-configs` on dev reads the optional Secret `flux-system/dev-secret-overrides` through `postBuild.substituteFrom` (Flux docs: https://fluxcd.io/flux/components/kustomize/kustomizations/#post-build-variable-substitution). The Secret is created by hand from the source and is never in Git; without it the placeholder applies. Values must be safe to substitute into YAML.
+The dev `ClusterSecretStore` holds fake values. A few restored databases are readable only with the original's key (Pocket-ID's `ENCRYPTION_KEY`). For those, the fake value is written as `${VAR:=placeholder}` and `infra-configs` on dev reads the optional Secret `flux-system/dev-secret-overrides` through `postBuild.substituteFrom` (Flux docs: https://fluxcd.io/flux/components/kustomize/kustomizations/#post-build-variable-substitution). The Secret is created by hand from the source and is never in Git; without it the placeholder applies. Substitution runs after the build, so YAML quotes around `${VAR}` do not survive it: a value made only of digits becomes a number and the apply fails (met on dev with an all-digit test key). Write new entries as `${quote}${VAR:=placeholder}${quote}`, as `radarr/api-key` and `sonarr/api-key` are; `scripts/migrate/recyclarr.sh dev-keys` fills those two from the restored copies. The older `pocket-id/encryption-key` entry is not wrapped and works with its current value.
 
 ## Prod bootstrap secret
 
@@ -85,4 +87,4 @@ Talos default (enforce `baseline`) everywhere. `local-path-storage` is labelled 
 
 ## Offline validation
 
-`scripts/dev-cluster/validate.sh [dev] [prod]` builds every path and runs `kubeconform -strict`. Gateway API CRD files are skipped because the schema catalog has no entry for them.
+`scripts/dev-cluster/validate.sh [dev] [prod]` builds every path (with `--load-restrictor LoadRestrictionsNone`, as Flux does) and runs `kubeconform -strict`. Gateway API CRD files are skipped because the schema catalog has no entry for them.

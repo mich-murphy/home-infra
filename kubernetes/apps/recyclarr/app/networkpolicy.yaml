@@ -1,0 +1,46 @@
+# The arrs namespace's default-deny and allow-dns policies (kubernetes/apps/arrs) cover this
+# pod too. Recyclarr reads and writes custom formats and quality profiles in Radarr and Sonarr.
+# Nothing calls Recyclarr, so it gets no ingress rule.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: recyclarr-to-apps
+  namespace: arrs
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: recyclarr
+  egress:
+    - toEndpoints:
+        - matchExpressions:
+            - key: app.kubernetes.io/name
+              operator: In
+              values: [radarr, sonarr]
+      toPorts:
+        - ports:
+            - port: "7878"
+              protocol: TCP
+            - port: "8989"
+              protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: apps-from-recyclarr
+  namespace: arrs
+spec:
+  endpointSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: [radarr, sonarr]
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: recyclarr
+      toPorts:
+        - ports:
+            - port: "7878"
+              protocol: TCP
+            - port: "8989"
+              protocol: TCP

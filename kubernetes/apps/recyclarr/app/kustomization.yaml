@@ -1,0 +1,24 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - externalsecret.yaml
+  - app.yaml
+  - networkpolicy.yaml
+  # Cutover, after the original is stopped (see docs/kubernetes-migration.md):
+  # uncomment egress-internet.yaml (guide updates from GitHub).
+  # - egress-internet.yaml
+# Recyclarr's configuration stays in docker/recyclarr until cutover, where the Compose stack
+# reads it too, so there is one copy. Flux builds with load restrictions off inside the source
+# root (fluxcd/pkg kustomize.Build: LoadRestrictionsNone on a filesystem confined to the
+# artifact), and scripts/dev-cluster/validate.sh passes the same flag to kustomize.
+# The name gets a content hash, so a change to any file restarts the pod.
+configMapGenerator:
+  - name: recyclarr-config
+    namespace: arrs
+    files:
+      - recyclarr.yml=../../../../docker/recyclarr/recyclarr.yml
+      - settings.yml=../../../../docker/recyclarr/settings.yml
+      - radarr-dual-audio-original-english.json=../../../../docker/recyclarr/custom-formats/radarr/dual-audio-original-english.json
+      - radarr-dual-audio-release-title.json=../../../../docker/recyclarr/custom-formats/radarr/dual-audio-release-title.json
+      - sonarr-dual-audio-original-english.json=../../../../docker/recyclarr/custom-formats/sonarr/dual-audio-original-english.json
+      - sonarr-dual-audio-release-title.json=../../../../docker/recyclarr/custom-formats/sonarr/dual-audio-release-title.json

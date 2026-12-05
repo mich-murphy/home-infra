@@ -12,3 +12,4 @@ resources:
   - nextcloud/ks.yaml
   - immich/ks.yaml
   - arrs/ks.yaml
+  - recyclarr/ks.yaml

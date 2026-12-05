@@ -22,7 +22,9 @@ for cluster in "${@:-dev prod}"; do
     for p in clusters/"$c" infrastructure/crds infrastructure/controllers \
       infrastructure/configs/"$c" apps $(cd "$ROOT/kubernetes" && ls -d apps/*/app) bootstrap/"$c"; do
       echo "== $c: kubernetes/$p"
-      kustomize build "$ROOT/kubernetes/$p" | sed "${sedargs[@]}" |
+      # Flux builds with load restrictions off inside the source root (fluxcd/pkg
+      # kustomize.Build), which apps/recyclarr relies on to read docker/recyclarr.
+      kustomize build --load-restrictor LoadRestrictionsNone "$ROOT/kubernetes/$p" | sed "${sedargs[@]}" |
         kubeconform -strict -ignore-missing-schemas -summary \
           -schema-location default -schema-location "$CATALOG" - || status=1
     done

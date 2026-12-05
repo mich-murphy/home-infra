@@ -1,0 +1,138 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: recyclarr-data
+  namespace: arrs
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+# No Service and no route: as in Compose, nothing calls the Recyclarr server. Its CLI runs
+# inside the pod (`kubectl exec deploy/recyclarr -n arrs -- recyclarr sync --preview`).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: recyclarr
+  namespace: arrs
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: recyclarr
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: recyclarr
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        # The image's fixed user, and the owner of the files on the original's volume.
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: recyclarr
+          image: ghcr.io/recyclarr/recyclarr:9.0.0@sha256:4973d11b18b5ef09fb226f4161eecb16434ff7e6b43c56d50fceb52fb22c66c7
+          env:
+            - name: TZ
+              value: Australia/Melbourne
+            # The files of docker/recyclarr, read-only (Compose reads them from the Git checkout).
+            - name: RECYCLARR_CONFIG_DIR
+              value: /etc/recyclarr
+            - name: RECYCLARR_DATA_DIR
+              value: /config
+            - name: RECYCLARR_STATE_DIR
+              value: /config/state
+            - name: RADARR_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: recyclarr
+                  key: RADARR_API_KEY
+            - name: SONARR_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: recyclarr
+                  key: SONARR_API_KEY
+            - name: RECYCLARR_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: recyclarr
+                  key: RECYCLARR_API_KEY
+          ports:
+            # 7982 is the API (needs the key), 7983 health and metrics (no key).
+            - name: management
+              containerPort: 7983
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          readinessProbe:
+            httpGet:
+              path: /livez
+              port: management
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /livez
+              port: management
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          # The server answers /livez only after its first attempt to update the guide. The
+          # image's healthcheck allows 300 s for that. Without internet (before cutover) the
+          # attempt takes about 270 s to fail (measured on dev), so allow 600 s here.
+          startupProbe:
+            httpGet:
+              path: /livez
+              port: management
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 120
+          resources:
+            requests:
+              cpu: 20m
+              memory: 192Mi
+            limits:
+              memory: 512Mi
+          volumeMounts:
+            # Exactly the path the image declares as its VOLUME.
+            - name: data
+              mountPath: /config
+            - name: config
+              mountPath: /etc/recyclarr
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: recyclarr-data
+        - name: config
+          configMap:
+            name: recyclarr-config
+            items:
+              - key: recyclarr.yml
+                path: recyclarr.yml
+              - key: settings.yml
+                path: settings.yml
+              - key: radarr-dual-audio-original-english.json
+                path: custom-formats/radarr/dual-audio-original-english.json
+              - key: radarr-dual-audio-release-title.json
+                path: custom-formats/radarr/dual-audio-release-title.json
+              - key: sonarr-dual-audio-original-english.json
+                path: custom-formats/sonarr/dual-audio-original-english.json
+              - key: sonarr-dual-audio-release-title.json
+                path: custom-formats/sonarr/dual-audio-release-title.json
+        - name: tmp
+          emptyDir: {}

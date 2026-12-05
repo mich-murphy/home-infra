@@ -1,0 +1,34 @@
+# Cutover policy, off until then (see kustomization.yaml). Recyclarr 9.0.0 keeps a Git clone of
+# the TRaSH Guides (and of its config templates) and fetches updates from github.com; the
+# original's clone records https://github.com/TRaSH-Guides/Guides.git as its source. The only
+# other hosts named in its assemblies are documentation links. Notifications are not configured.
+# toFQDNs only works when Cilium's DNS proxy sees the lookup, so the DNS rule below carries an
+# L7 dns section for the one name (same method as seerr and pocket-id).
+# https://docs.cilium.io/en/stable/security/policy/language/#dns-based
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: recyclarr-egress-internet
+  namespace: arrs
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: recyclarr
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: ANY
+          rules:
+            dns:
+              - matchName: github.com
+    - toFQDNs:
+        - matchName: github.com
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
