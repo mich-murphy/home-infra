@@ -66,7 +66,14 @@ again, then verify the replacement plays through.
 
 ## Jellyfin container mounts
 
-Music is mounted once, at `/data/music`, which is the library path. Keep
-nested bind mounts out of read-only binds: a nested mount that depends on a
+`/data/media` is writable so that clients such as Neptune can delete items
+(Jellyfin needs both `EnableContentDeletion` on the user and write access to the
+path). The TrueNAS share maps every client uid to `media` (1215), so the
+container's `1000:1000` user needs no extra group. Deleting in Jellyfin does not
+unmonitor the item in Sonarr or Radarr; unmonitor it there first or it will be
+downloaded again.
+
+Music is mounted once, at `/data/music`, which is the library path, and stays
+read-only. Keep nested bind mounts out of read-only binds: a nested mount that depends on a
 directory existing inside the read-only share stops the container starting the
 moment that directory disappears.
