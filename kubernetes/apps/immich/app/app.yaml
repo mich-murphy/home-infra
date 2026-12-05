@@ -1,0 +1,148 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: immich
+  namespace: immich
+spec:
+  selector:
+    app.kubernetes.io/name: immich
+  ports:
+    - name: http
+      port: 2283
+---
+# Static volume immich-photos (see kubernetes/README.md, Static volumes). No subPath.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: photos
+  namespace: immich
+spec:
+  accessModes: [ReadWriteMany]
+  storageClassName: ""
+  volumeName: immich-photos
+  resources:
+    requests:
+      storage: 512Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: immich
+  namespace: immich
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: immich
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: immich
+    spec:
+      automountServiceAccountToken: false
+      # The Service named `immich` would otherwise inject IMMICH_PORT=tcp://<ip>:2283 into every
+      # pod of the namespace, and this image reads IMMICH_PORT as its listen port (seen on dev:
+      # "[IMMICH_PORT] Invalid input: expected number, received NaN").
+      enableServiceLinks: false
+      # Login is OAuth only (password login is off in the restored settings), and the server
+      # itself calls the issuer by its PUBLIC name for discovery, the token and the user info.
+      # The name must reach the Gateway and so Pocket-ID in this cluster, not the original that
+      # DNS still returns before cutover; after cutover it is harmless.
+      hostAliases:
+        - ip: "${GATEWAY_INTERNAL_IP}"
+          hostnames:
+            - pocket-id.local.elmurphy.com
+      securityContext:
+        runAsNonRoot: true
+        # The owner of every file on the photos export. Compose runs the container as root and
+        # the files still land as 1210, so the export maps every client to that owner.
+        runAsUser: 1210
+        runAsGroup: 1210
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: immich
+          image: ghcr.io/immich-app/immich-server:v3.4.2@sha256:fc880c1bf665b4aab1e74c15e56ab871225989cd546536e6b77e771869af06bd
+          env:
+            # Compose relies on the image defaults (hosts `database` and `redis`, user and
+            # password `postgres`); here the Services carry the app's name.
+            - name: DB_HOSTNAME
+              value: immich-postgres
+            - name: DB_USERNAME
+              value: postgres
+            - name: DB_DATABASE_NAME
+              value: immich
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: immich
+                  key: DB_PASSWORD
+            - name: REDIS_HOSTNAME
+              value: immich-redis
+            - name: IMMICH_MACHINE_LEARNING_URL
+              value: http://immich-ml:3003
+            # Verification of the Gateway certificate on the call above: off only on dev.
+            - name: NODE_TLS_REJECT_UNAUTHORIZED
+              value: ${quote}${NODE_TLS_REJECT_UNAUTHORIZED}${quote}
+            # Until cutover this pod is the API worker only: the job worker (thumbnails,
+            # transcodes, nightly jobs, backups) writes to the photos dataset the original still
+            # owns. Remove at cutover; the default runs both workers in this pod, as Compose does.
+            - name: IMMICH_WORKERS_INCLUDE
+              value: api
+            # Until cutover the photos mount is read-only, and the start-up check that rewrites
+            # the .immich marker in each folder would stop the server. Remove at cutover.
+            - name: IMMICH_IGNORE_MOUNT_CHECK_ERRORS
+              value: "true"
+          ports:
+            - name: http
+              containerPort: 2283
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          readinessProbe:
+            httpGet:
+              path: /api/server/ping
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /api/server/ping
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 5
+          startupProbe:
+            httpGet:
+              path: /api/server/ping
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 48
+          resources:
+            requests:
+              cpu: 100m
+              # Measured on dev as the API worker only: 470 MiB settled, 523 MiB during verify.
+              memory: 512Mi
+            limits:
+              memory: 2Gi
+          volumeMounts:
+            - name: photos
+              mountPath: /usr/src/app/upload
+              # Remove at cutover (see kustomization.yaml).
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+            # The image also declares VOLUME /data, which the runtime backs with a per-container
+            # scratch volume. Nothing is kept there: the restored settings store the media
+            # location /usr/src/app/upload, and /data is empty on the original too.
+      volumes:
+        - name: photos
+          persistentVolumeClaim:
+            claimName: photos
+        - name: tmp
+          emptyDir: {}

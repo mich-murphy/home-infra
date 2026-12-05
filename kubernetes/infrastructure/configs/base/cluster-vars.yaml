@@ -12,3 +12,9 @@ data:
   # false would arrive as a boolean. The quote variable keeps it a string (Flux docs,
   # "Post build substitution of numbers and booleans").
   GATEWAY_CERT_PUBLIC: ${quote}${GATEWAY_CERT_PUBLIC}${quote}
+  # For Node apps that call a public name through the Gateway (hostAliases): "0" on dev, where
+  # the wildcard certificate comes from a self-signed CA that pods are not given (the same
+  # choice as GATEWAY_CERT_PUBLIC; no CA ConfigMap per app); "1" (Node's default: verify) on prod.
+  NODE_TLS_REJECT_UNAUTHORIZED: ${quote}${NODE_TLS_REJECT_UNAUTHORIZED}${quote}
+  # So that an app manifest can keep a substituted number or boolean a string too.
+  quote: '"'

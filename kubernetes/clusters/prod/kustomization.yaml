@@ -21,6 +21,8 @@ patches:
             GATEWAY_MEDIA_IP: 10.77.20.31
             # Whether a pod can verify the Gateway certificate with public CAs (Let's Encrypt).
             GATEWAY_CERT_PUBLIC: "true"
+            # Node's NODE_TLS_REJECT_UNAUTHORIZED for pods that call the Gateway by a public name ("0" only where GATEWAY_CERT_PUBLIC is false).
+            NODE_TLS_REJECT_UNAUTHORIZED: "1"
             quote: '"'
             L2_INTERFACE_REGEX: ^(eth|en[ospx])[0-9a-z]*$
   - target:

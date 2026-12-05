@@ -28,6 +28,8 @@ patches:
             GATEWAY_MEDIA_IP: 10.5.0.201
             # Whether a pod can verify the Gateway certificate with public CAs (the dev wildcard certificate comes from a self-signed CA).
             GATEWAY_CERT_PUBLIC: "false"
+            # Node's NODE_TLS_REJECT_UNAUTHORIZED for pods that call the Gateway by a public name ("0" only where GATEWAY_CERT_PUBLIC is false).
+            NODE_TLS_REJECT_UNAUTHORIZED: "0"
             quote: '"'
             L2_INTERFACE_REGEX: ^eth0$
           substituteFrom:

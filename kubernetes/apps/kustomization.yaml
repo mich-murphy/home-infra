@@ -10,3 +10,4 @@ resources:
   - tautulli/ks.yaml
   - jellyfin/ks.yaml
   - nextcloud/ks.yaml
+  - immich/ks.yaml

@@ -1,0 +1,75 @@
+# Cutover policy, off until then (see kustomization.yaml). What Immich v3.4.2 calls out to,
+# from a grep of both images for URLs and a download test on dev:
+#   server            version.immich.cloud   release check (job worker)
+#   machine learning  huggingface.co and its download hosts   models missing from the cache
+#                     (seen on dev: us.aws.cdn.hf.co, cas-server.xethub.hf.co,
+#                     transfer.xethub.hf.co). The patterns use `**.`, which also matches names
+#                     several labels deep: with `*.hf.co` the connections to us.aws.cdn.hf.co
+#                     were dropped and the download hung (measured on dev). Cilium 1.20.5,
+#                     pkg/policy/api/fqdn.go: "`**.` is a special prefix which matches all
+#                     multilevel subdomains", while `*.cilium.io` "matches subdomains of
+#                     cilium at that level".
+# Not here: the OAuth issuer (through the Gateway, see networkpolicy.yaml), map tiles and fonts
+# (fetched by the browser), reverse geocoding (data shipped in the image), SMTP (not configured).
+# toFQDNs only works when Cilium's DNS proxy sees the lookup, so each DNS rule below carries an
+# L7 dns section for the same names (same method as seerr and pocket-id).
+# https://docs.cilium.io/en/stable/security/policy/language/#dns-based
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: app-egress-internet
+  namespace: immich
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: immich
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: ANY
+          rules:
+            dns:
+              - matchName: version.immich.cloud
+    - toFQDNs:
+        - matchName: version.immich.cloud
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: ml-egress-internet
+  namespace: immich
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: immich-ml
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: ANY
+          rules:
+            dns:
+              - matchName: huggingface.co
+              - matchPattern: "**.huggingface.co"
+              - matchPattern: "**.hf.co"
+    - toFQDNs:
+        - matchName: huggingface.co
+        - matchPattern: "**.huggingface.co"
+        - matchPattern: "**.hf.co"
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP

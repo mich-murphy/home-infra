@@ -21,6 +21,11 @@ Add the next app:
 4. Keep the namespace label `pod-security.kubernetes.io/enforce: restricted` if the pods allow it, and the default-deny `CiliumNetworkPolicy` set.
 5. `scripts/dev-cluster/validate.sh` picks up `apps/*/app` automatically.
 
+Two traps to check for every new image, both met on dev with Immich:
+
+- A Service's name becomes environment variables in every pod of its namespace (`IMMICH_PORT=tcp://…` for a Service named `immich`). Set `enableServiceLinks: false` when the app reads a variable of that name.
+- Mount a claim at exactly the path the image declares as `VOLUME` (`docker buildx imagetools inspect <image> --format '{{json .Image}}'`). Mounted at the parent, the runtime puts a per-container scratch volume over the declared path, and the data is lost with the container. A migrate script's `verify` should check that the state directory sits on its claim (`on_claim` in `scripts/migrate/immich.sh`).
+
 Parallel-run guard: an app's internet egress is off. At cutover, uncomment `egress-internet.yaml` in the app's `kustomization.yaml`. Anything else that must not run beside the original is held back the same way, as a file left commented out in `kustomization.yaml` (for example Nextcloud's `cron.yaml`, its background-job runner).
 
 Migration scripts live in `scripts/migrate/<app>.sh` (`dump`, `restore`, `verify`, and a dev-only `sample` where a library is sampled) with shared helpers in `lib.sh`.
@@ -38,10 +43,19 @@ Each cluster directory patches the shared `clusters/base` with a few `postBuild.
 | ClusterSecretStore `secrets` | `fake` provider | 1Password SDK, vault `kubernetes` |
 | `LOCAL_PATH_DIR` | `/var/lib/local-path-provisioner` | `/var/mnt/local-path-provisioner` |
 | `GATEWAY_CERT_PUBLIC` (can a pod verify the Gateway certificate with public CAs) | `false` | `true` |
+| `NODE_TLS_REJECT_UNAUTHORIZED` (for Node apps that call the Gateway by a public name) | `0` | `1` |
 | Static volumes (`infrastructure/configs/<cluster>/volumes.yaml`) | `hostPath` under `/var/lib/dev-volumes/` on the dev node, holding a small sample | NFS on TrueNAS, same mount options as docker-host |
 | Secret overrides | optional Secret `flux-system/dev-secret-overrides` | none |
 
-An app that needs a per-cluster value does not get its own copy per cluster. `infra-configs` renders the ConfigMap `flux-system/cluster-vars` (`GATEWAY_INTERNAL_IP`, `GATEWAY_CERT_PUBLIC`) from the variables above (the `quote` variable there keeps `true` and `false` strings, as the Flux docs describe for numbers and booleans), and the app's `ks.yaml` lists it under `postBuild.substituteFrom` ([Flux post-build substitution](https://fluxcd.io/flux/components/kustomize/kustomizations/#post-build-variable-substitution)). Substitution then applies to every `${…}` in that app's manifests, so write a literal one as `$${…}`. Nextcloud's Collabora uses both: a `hostAliases` entry sends Nextcloud's public name to the Gateway, and certificate verification follows `GATEWAY_CERT_PUBLIC`.
+An app that needs a per-cluster value does not get its own copy per cluster. `infra-configs` renders the ConfigMap `flux-system/cluster-vars` (`GATEWAY_INTERNAL_IP`, `GATEWAY_CERT_PUBLIC`, `NODE_TLS_REJECT_UNAUTHORIZED`, and `quote` for use in app manifests) from the variables above (the `quote` variable there keeps `true` and `false` strings, as the Flux docs describe for numbers and booleans), and the app's `ks.yaml` lists it under `postBuild.substituteFrom` ([Flux post-build substitution](https://fluxcd.io/flux/components/kustomize/kustomizations/#post-build-variable-substitution)). Substitution then applies to every `${…}` in that app's manifests, so write a literal one as `$${…}`. Nextcloud's Collabora uses both: a `hostAliases` entry sends Nextcloud's public name to the Gateway, and certificate verification follows `GATEWAY_CERT_PUBLIC`.
+
+A pod that must call another app by its public name (Collabora fetching settings from Nextcloud, Immich calling its OAuth issuer) needs three things, all measured on dev:
+
+- a `hostAliases` entry sending the name to `${GATEWAY_INTERNAL_IP}`, because cluster DNS still returns the original before cutover;
+- an egress rule to the Cilium entity `ingress` on port 443;
+- an egress rule to the backend pods of that route on their own port. The Gateway's Envoy checks the calling pod's egress policy against the route's backend; without the rule the Gateway answers 403 "Access denied".
+
+The backend's ingress policy needs no change (it admits only the Gateway), so the caller still cannot reach the backend's pod or Service directly, and every route whose backend its egress policy does not name stays 403.
 
 ## Static volumes
 
