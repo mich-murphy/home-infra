@@ -12,6 +12,7 @@ resources:
   # Cutover, after the original is stopped (see docs/kubernetes-migration.md):
   # 1. in app.yaml remove `readOnly: true` on the photos mount, IMMICH_WORKERS_INCLUDE (so the
   #    pod also runs the job worker: thumbnails, transcodes, nightly jobs, backups) and
-  #    IMMICH_IGNORE_MOUNT_CHECK_ERRORS;
+  #    IMMICH_IGNORE_MOUNT_CHECK_ERRORS, and remove the `ro` mount option on the prod volume
+  #    immich-photos;
   # 2. uncomment egress-internet.yaml (model downloads, version check, map tiles are client-side).
   # - egress-internet.yaml

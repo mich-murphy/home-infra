@@ -153,3 +153,21 @@ spec:
   hostPath:
     path: /var/lib/dev-volumes/plex-music
     type: DirectoryOrCreate
+---
+# Sample of the `youtube` folder of the media export for Pinchflat: a few downloaded files at
+# the paths its dumped database stores. See scripts/migrate/pinchflat.sh sample.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: pinchflat-downloads
+spec:
+  capacity:
+    storage: 4Ti
+  accessModes: [ReadWriteMany]
+  persistentVolumeReclaimPolicy: Retain
+  claimRef:
+    namespace: pinchflat
+    name: downloads
+  hostPath:
+    path: /var/lib/dev-volumes/pinchflat-downloads
+    type: DirectoryOrCreate

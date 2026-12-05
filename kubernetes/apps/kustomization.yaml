@@ -14,3 +14,4 @@ resources:
   - arrs/ks.yaml
   - recyclarr/ks.yaml
   - plex/ks.yaml
+  - pinchflat/ks.yaml

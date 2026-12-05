@@ -11,6 +11,6 @@ resources:
   - networkpolicy.yaml
   # Cutover, after the originals are stopped (see docs/kubernetes-migration.md):
   # 1. remove `readOnly: true` on the media and music mounts in radarr.yaml, sonarr.yaml and
-  #    lidarr.yaml, and on the two prod volumes;
+  #    lidarr.yaml, and the `ro` mount option on the two prod volumes;
   # 2. uncomment egress-internet.yaml (indexers, metadata, artwork).
   # - egress-internet.yaml

@@ -2,6 +2,14 @@
 # section 9). Mount options match the docker-host mounts. The capacity is nominal:
 # the dataset quota on TrueNAS is the real limit. The node address must be in the
 # export's allowed hosts.
+#
+# Read-only mounts. A volume that stays read-only for good (Jellyfin, Plex) sets
+# `readOnly: true` on its NFS source. A volume that is read-only only until cutover carries
+# the `ro` mount option instead: the volume source of a PersistentVolume cannot be changed
+# after creation ("spec.persistentvolumesource is immutable after creation", measured on dev
+# with Kubernetes v1.37.1), while mountOptions can be changed in place and apply at the next
+# mount. The NFS plugin passes them to the mount (pkg/volume/nfs/nfs.go). The `ro` option
+# itself is unproven until prod: the dev cluster has no NFS.
 apiVersion: v1
 kind: PersistentVolume
 metadata:
@@ -70,8 +78,8 @@ spec:
 # The `nextcloud-data` subdirectory of the export docker-host mounts at
 # /mnt/nextcloud (the export squashes every client to the dataset's own user).
 # PARALLEL-RUN GUARD: the original Nextcloud writes to this dataset with its own
-# database, so the mount is read-only until cutover. Remove `readOnly` at cutover,
-# after the original is stopped.
+# database, so the mount is read-only until cutover (the `ro` mount option). Remove
+# `ro` at cutover, after the original is stopped.
 # Measured on dev (2026-12-04): Nextcloud does not start on a read-only data
 # directory (the entrypoint stops at "Your data directory is not writable", and
 # there is no setting for that check). So the app cannot run on prod before
@@ -91,16 +99,16 @@ spec:
   mountOptions:
     - nfsvers=4.2
     - hard
+    - ro
   nfs:
     server: 10.77.20.101
     path: /mnt/slow/owncloud/nextcloud-data
-    readOnly: true
 ---
 # Immich's upload root: the export docker-host mounts at /mnt/photos (originals,
 # thumbnails, encoded video, profile images, the app's own database backups).
 # Read-only until cutover: the original Immich writes to this dataset, and a second
 # writer with its own database would rename or delete files the original still
-# points to. At cutover remove `readOnly` here after the original is stopped.
+# points to. At cutover remove the `ro` mount option here after the original is stopped.
 apiVersion: v1
 kind: PersistentVolume
 metadata:
@@ -116,14 +124,14 @@ spec:
   mountOptions:
     - nfsvers=4.2
     - hard
+    - ro
   nfs:
     server: 10.77.20.101
     path: /mnt/slow/photos
-    readOnly: true
 ---
 # The whole media export, as docker-host mounts it at /mnt/data. Radarr, Sonarr and Lidarr need
 # media, torrents and usenet on ONE mount, so that an import is a hardlink or a move and not a
-# copy (as in Compose). Read-only until cutover: remove readOnly then.
+# copy (as in Compose). Read-only until cutover: remove the `ro` mount option then.
 apiVersion: v1
 kind: PersistentVolume
 metadata:
@@ -139,13 +147,13 @@ spec:
   mountOptions:
     - nfsvers=4.2
     - hard
+    - ro
   nfs:
     server: 10.77.20.101
     path: /mnt/slow/media
-    readOnly: true
 ---
 # The music export, which Lidarr mounts at /music beside /data (docker-host: /mnt/music).
-# Read-only until cutover: remove readOnly then.
+# Read-only until cutover: remove the `ro` mount option then.
 apiVersion: v1
 kind: PersistentVolume
 metadata:
@@ -161,10 +169,10 @@ spec:
   mountOptions:
     - nfsvers=4.2
     - hard
+    - ro
   nfs:
     server: 10.77.20.101
     path: /mnt/slow/media/music
-    readOnly: true
 ---
 # Plex reads the same two paths as Jellyfin (Compose: /mnt/data/media and /mnt/music,
 # both read-only).
@@ -207,3 +215,26 @@ spec:
     server: 10.77.20.101
     path: /mnt/slow/media/music
     readOnly: true
+---
+# Pinchflat downloads into the `youtube` folder of the media export (Compose:
+# /mnt/data/media/youtube at /downloads, read-write). The original writes there, so the mount
+# is read-only until cutover: remove the `ro` mount option then, after the original is stopped.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: pinchflat-downloads
+spec:
+  capacity:
+    storage: 4Ti
+  accessModes: [ReadWriteMany]
+  persistentVolumeReclaimPolicy: Retain
+  claimRef:
+    namespace: pinchflat
+    name: downloads
+  mountOptions:
+    - nfsvers=4.2
+    - hard
+    - ro
+  nfs:
+    server: 10.77.20.101
+    path: /mnt/slow/media/media/youtube

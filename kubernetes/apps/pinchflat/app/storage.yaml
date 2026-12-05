@@ -1,0 +1,27 @@
+# /config holds the SQLite database (190 MB), the metadata the app keeps per item (130 MiB),
+# extras and the app's own rotated log (up to 60 MB): 369 MiB measured on the original.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: config
+  namespace: pinchflat
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 2Gi
+---
+# Static volume pinchflat-downloads (see kubernetes/README.md, Static volumes): the `youtube`
+# folder of the media export, which Compose binds at /downloads. No subPath.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: downloads
+  namespace: pinchflat
+spec:
+  accessModes: [ReadWriteMany]
+  storageClassName: ""
+  volumeName: pinchflat-downloads
+  resources:
+    requests:
+      storage: 4Ti

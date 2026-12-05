@@ -1,0 +1,66 @@
+# Cutover policy, off until then (see kustomization.yaml). Never apply it while the original is
+# running: the copy holds the same subscriptions and would index and download them a second
+# time (and YouTube may rate-limit the address).
+#
+# What Pinchflat v2025.6.6 calls:
+#   YouTube (yt-dlp)     every stored source is a youtube.com channel or playlist; pages and
+#                        the player API, video data (googlevideo.com), thumbnails and channel
+#                        art (ytimg.com, ggpht.com, googleusercontent.com)
+#   yt-dlp self-update   github.com and api.github.com (named in `yt-dlp --update -v`), and
+#                        the release download host github.com redirects to
+#   SponsorBlock         sponsor.ajay.app (the stored media profile removes segments)
+#   time zone data       data.iana.org (the tzdata library polls for a newer release)
+# Apprise notifications are not configured (no server stored).
+# toFQDNs only works when Cilium's DNS proxy sees the lookup, so the DNS rule below carries an
+# L7 dns section for the same names (same method as seerr and pocket-id). `*.` matches one
+# label.
+# https://docs.cilium.io/en/stable/security/policy/language/#dns-based
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: app-egress-internet
+  namespace: pinchflat
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: pinchflat
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: ANY
+          rules:
+            dns:
+              - matchName: youtube.com
+              - matchPattern: "*.youtube.com"
+              - matchName: youtubei.googleapis.com
+              - matchPattern: "*.googlevideo.com"
+              - matchPattern: "*.ytimg.com"
+              - matchPattern: "*.ggpht.com"
+              - matchPattern: "*.googleusercontent.com"
+              - matchName: github.com
+              - matchName: api.github.com
+              - matchPattern: "*.githubusercontent.com"
+              - matchName: sponsor.ajay.app
+              - matchName: data.iana.org
+    - toFQDNs:
+        - matchName: youtube.com
+        - matchPattern: "*.youtube.com"
+        - matchName: youtubei.googleapis.com
+        - matchPattern: "*.googlevideo.com"
+        - matchPattern: "*.ytimg.com"
+        - matchPattern: "*.ggpht.com"
+        - matchPattern: "*.googleusercontent.com"
+        - matchName: github.com
+        - matchName: api.github.com
+        - matchPattern: "*.githubusercontent.com"
+        - matchName: sponsor.ajay.app
+        - matchName: data.iana.org
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
