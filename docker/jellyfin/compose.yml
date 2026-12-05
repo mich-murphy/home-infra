@@ -20,10 +20,10 @@ services:
       - jellyfin-data:/config
       # Server encoding configuration uses /cache/transcodes: local disk, not RAM.
       - jellyfin-cache:/cache
+      # Writable so clients can delete items; NFS maps every client uid to media.
       - type: bind
         source: /mnt/data/media
         target: /data/media
-        read_only: true
         bind:
           propagation: rslave
       - type: bind
