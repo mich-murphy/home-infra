@@ -449,6 +449,28 @@ fetch_copy_db() {
   return 1
 }
 
+# history_trim <dump db tar> <copy db tar>: Prowlarr deletes history older than its retention
+# once a day by itself (CleanUpHistoryCommand every 24 h; HistoryCleanupDays, 30 when the Config
+# table has no such key; src/NzbDrone.Core/History and Jobs/TaskManager.cs at v3.1.0.5799). So
+# its History table is the dump's minus the rows past the retention. Prints the number of copy
+# rows that are not in the dump with the same content, and the number of dump rows younger than
+# the retention that the copy lacks. The throwaway copies are removed by the subshell's trap.
+history_trim() (
+  local d
+  d=$(mktemp -d)
+  trap 'rm -rf "$d"' EXIT
+  chmod 700 "$d"
+  mkdir "$d/d" "$d/c"
+  tar -C "$d/d" -xf "$1"
+  tar -C "$d/c" -xf "$2"
+  [ -f "$d/d/prowlarr.db-wal" ] || : >"$d/d/prowlarr.db-wal"
+  [ -f "$d/c/prowlarr.db-wal" ] || : >"$d/c/prowlarr.db-wal"
+  sqlite3 "$d/c/prowlarr.db" "attach '$d/d/prowlarr.db' as d;
+    select (select count(*) from main.History b where not exists (select 1 from d.History a where a.Id = b.Id and a.IndexerId is b.IndexerId and a.Date is b.Date and a.Data is b.Data and a.EventType is b.EventType and a.DownloadId is b.DownloadId and a.Successful is b.Successful))
+      || ' ' ||
+      (select count(*) from d.History a where a.Id not in (select Id from main.History) and substr(a.Date, 1, 19) > datetime('now', '-' || coalesce((select Value from main.Config where lower(Key) = 'historycleanupdays'), 30) || ' days'))" 2>/dev/null || true
+)
+
 gw_ping_wait() {
   local n
   for n in $(seq 1 60); do
@@ -459,7 +481,7 @@ gw_ping_wait() {
 }
 
 verify_app() {
-  local app=$1 d=$2/$1 port a u got want bad vol t n line id oip pkg other dsum csum db
+  local app=$1 d=$2/$1 port a u got want bad vol t n line id oip pkg other dsum csum db trimmed
   port=$(port_of "$app")
   a=/api/$(api_of "$app")
   GW_HOST=$app.local.elmurphy.com
@@ -502,6 +524,11 @@ verify_app() {
   if fetch_copy_db "$app" "$WORK/$app.copy.tar"; then got=yes; else got=no; fi
   check "$app.db.read-with-unchanged-files" yes "$got"
   analyze "$app" "$WORK/$app.copy.tar" "$csum"
+  trimmed=
+  if [ "$app" = prowlarr ]; then
+    trimmed=History
+    check "$app.db.history(copy rows not in the dump, dump rows inside the retention missing)" "0 0" "$(history_trim "$d/db.tar" "$WORK/$app.copy.tar")"
+  fi
   rm -f "$WORK/$app.copy.tar"
   check "$app.db.integrity_check" ok "$(sed -n 's/^integrity=//p' "$csum")"
   check "$app.db.table-list" "$(grep '^count\.' "$dsum" | cut -d= -f1 | h16)" "$(grep '^count\.' "$csum" | cut -d= -f1 | h16)"
@@ -509,7 +536,7 @@ verify_app() {
   vol=
   n=0
   while read -r t; do
-    case " $VOLATILE " in
+    case " $VOLATILE $trimmed " in
       *" $t "*) vol="$vol $t=$(sumcount "$dsum" "$t")->$(sumcount "$csum" "$t")" ;;
       *)
         n=$((n + 1))

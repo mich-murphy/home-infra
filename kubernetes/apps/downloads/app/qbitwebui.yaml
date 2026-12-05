@@ -1,0 +1,145 @@
+# In namespace arrs: qbitwebui stores its qBittorrent instance as http://qbittorrent:8080.
+apiVersion: v1
+kind: Service
+metadata:
+  name: qbitwebui
+  namespace: arrs
+spec:
+  selector:
+    app.kubernetes.io/name: qbitwebui
+  ports:
+    - name: http
+      port: 3000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: qbitwebui
+  namespace: arrs
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: qbitwebui
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: qbitwebui
+        app.kubernetes.io/part-of: downloads
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        # Compose runs it as root; the export maps every client to 1215, so its file manager acts
+        # on the downloads as 1215 either way. The image runs as any user (measured).
+        runAsUser: 1215
+        runAsGroup: 1215
+        fsGroup: 1215
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      # qbitwebui stores its Prowlarr integration by public name. The name must reach the
+      # Gateway and so Prowlarr in this cluster, not the original that DNS still returns before
+      # cutover; after cutover it is harmless.
+      hostAliases:
+        - ip: "${GATEWAY_INTERNAL_IP}"
+          hostnames:
+            - prowlarr.local.elmurphy.com
+      containers:
+        - name: qbitwebui
+          image: ghcr.io/mkbula/qbitwebui:2.45.0@sha256:16902a917228443595d5faf5953d38e8a635d57b6054dbd7dbd86d49d4d6c782
+          # This image's Bun 1.4.3 ignores SIGTERM as PID 1 (exit 137 after the default
+          # grace period on dev). Forward TERM to its original entrypoint as a child;
+          # the image does not ship an init such as tini. No longer grace period needed.
+          command: [/bin/sh, -c]
+          args:
+            - |
+              child=
+              terminate() {
+                if [ -n "$child" ]; then
+                  kill -TERM "$child" 2>/dev/null || true
+                  wait "$child"
+                  exit "$?"
+                fi
+                exit 143
+              }
+              trap terminate TERM
+              "$@" &
+              child=$!
+              wait "$child"
+            - qbitwebui-init
+            - /usr/local/bin/docker-entrypoint.sh
+            - bun
+            - run
+            - src/server/index.ts
+          env:
+            - name: TZ
+              value: Australia/Melbourne
+            - name: ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: qbitwebui
+                  key: ENCRYPTION_KEY
+            - name: DOWNLOADS_PATH
+              value: /data/torrents
+            - name: DISABLE_REGISTRATION
+              value: "true"
+            # Verification of the Gateway certificate on the call to Prowlarr: off only on dev.
+            - name: NODE_TLS_REJECT_UNAUTHORIZED
+              value: ${quote}${NODE_TLS_REJECT_UNAUTHORIZED}${quote}
+          ports:
+            - name: http
+              containerPort: 3000
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          readinessProbe:
+            httpGet:
+              path: /api/config
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /api/config
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          startupProbe:
+            httpGet:
+              path: /api/config
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 60
+          resources:
+            requests:
+              cpu: 20m
+              memory: 48Mi
+            limits:
+              memory: 512Mi
+          volumeMounts:
+            # Exactly the path the image declares as its VOLUME.
+            - name: data
+              mountPath: /data
+            - name: torrents
+              mountPath: /data/torrents
+              # Remove at cutover: before it the original owns the downloads.
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: qbitwebui-data
+        - name: torrents
+          persistentVolumeClaim:
+            claimName: torrents
+        - name: tmp
+          emptyDir: {}

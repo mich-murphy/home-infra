@@ -8,6 +8,9 @@ metadata:
   namespace: flux-system
 data:
   GATEWAY_INTERNAL_IP: ${GATEWAY_INTERNAL_IP}
+  # The LoadBalancer address of qBittorrent's peer port (kubernetes/apps/downloads/app/peers.yaml,
+  # cutover only); the router's port forward points at it.
+  QBITTORRENT_PEERS_IP: ${QBITTORRENT_PEERS_IP}
   # Flux substitutes after the build, where YAML quotes are gone, so a bare true or
   # false would arrive as a boolean. The quote variable keeps it a string (Flux docs,
   # "Post build substitution of numbers and booleans").

@@ -171,3 +171,39 @@ spec:
   hostPath:
     path: /var/lib/dev-volumes/pinchflat-downloads
     type: DirectoryOrCreate
+---
+# The download clients' folders. On prod they are the `torrents` and `usenet` folders of the
+# media export; here they are the same two folders of the arrs stand-in, so that the arrs (which
+# mount the whole export at /data) and the clients see the same files at the same paths.
+# See scripts/migrate/downloads.sh sample.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: downloads-torrents
+spec:
+  capacity:
+    storage: 4Ti
+  accessModes: [ReadWriteMany]
+  persistentVolumeReclaimPolicy: Retain
+  claimRef:
+    namespace: arrs
+    name: torrents
+  hostPath:
+    path: /var/lib/dev-volumes/arrs-media/torrents
+    type: DirectoryOrCreate
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: downloads-usenet
+spec:
+  capacity:
+    storage: 4Ti
+  accessModes: [ReadWriteMany]
+  persistentVolumeReclaimPolicy: Retain
+  claimRef:
+    namespace: arrs
+    name: usenet
+  hostPath:
+    path: /var/lib/dev-volumes/arrs-media/usenet
+    type: DirectoryOrCreate

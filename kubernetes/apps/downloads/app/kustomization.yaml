@@ -1,0 +1,22 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - externalsecret.yaml
+  - storage.yaml
+  - qbittorrent.yaml
+  - sabnzbd.yaml
+  - qbitwebui.yaml
+  - httproute.yaml
+  - networkpolicy.yaml
+  # Cutover, after the originals are stopped (see docs/kubernetes-migration.md, Downloads
+  # cutover notes). The copies hold the originals' torrents with their private-tracker
+  # passkeys and the Usenet server logins: a second client announcing the same torrents can
+  # get the account banned.
+  # 1. stop the originals without removing them; dump with SOURCE_STOPPED=1, restore
+  #    with HOLD_TORRENTS=0, then verify with SOURCE_STOPPED=1 and HOLD_TORRENTS=0;
+  # 2. remove `readOnly: true` on the torrents and usenet mounts and `--pause` in
+  #    sabnzbd.yaml, and the `ro` mount option on the prod volumes downloads-torrents and
+  #    downloads-usenet;
+  # 3. uncomment egress-internet.yaml and peers.yaml.
+  # - egress-internet.yaml
+  # - peers.yaml

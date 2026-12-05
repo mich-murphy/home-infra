@@ -1,0 +1,117 @@
+# In namespace arrs: Radarr, Sonarr and Lidarr store this client as `sabnzbd:8080`, and
+# SABnzbd's own host_whitelist names `sabnzbd` and sabnzbd.local.elmurphy.com.
+apiVersion: v1
+kind: Service
+metadata:
+  name: sabnzbd
+  namespace: arrs
+spec:
+  selector:
+    app.kubernetes.io/name: sabnzbd
+  ports:
+    - name: http
+      port: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sabnzbd
+  namespace: arrs
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: sabnzbd
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: sabnzbd
+        app.kubernetes.io/part-of: downloads
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        # The user the Compose container drops to (PUID/PGID 1215), and the owner of the downloads.
+        runAsUser: 1215
+        runAsGroup: 1215
+        fsGroup: 1215
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: sabnzbd
+          # The image the original runs (ls284; docker/downloads/compose.yml on this branch
+          # still names ls283: merge main before merging back).
+          image: ghcr.io/linuxserver/sabnzbd:5.1.3-ls284@sha256:a3f7aef32b8c534b85ebe4880423c2c9d783f0b23be8402c6c9593779bf44b52
+          # The image's s6 init needs root and capabilities. These are the steps of its service
+          # script (svc-sabnzbd/run: listen on :: when the pod has IPv6, else on 0.0.0.0),
+          # started directly as 1215.
+          # --pause: remove at cutover. Until then the downloader starts paused, so the copy
+          # never logs in to the Usenet servers beside the original.
+          command:
+            - /bin/sh
+            - -c
+            - |
+              family=::
+              [ -f /proc/net/if_inet6 ] || family=0.0.0.0
+              exec python3 /app/sabnzbd/SABnzbd.py --config-file /config --server "$family" --pause
+          env:
+            - name: TZ
+              value: Australia/Melbourne
+          ports:
+            - name: http
+              containerPort: 8080
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          readinessProbe:
+            httpGet:
+              path: /api?mode=version
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /api?mode=version
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          startupProbe:
+            httpGet:
+              path: /api?mode=version
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 60
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              # Compose: mem_limit 3g.
+              memory: 3Gi
+          volumeMounts:
+            # Exactly the path the image declares as its VOLUME.
+            - name: config
+              mountPath: /config
+            - name: usenet
+              mountPath: /data/usenet
+              # Remove at cutover: before it the original owns the downloads.
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: config
+          persistentVolumeClaim:
+            claimName: sabnzbd-config
+        - name: usenet
+          persistentVolumeClaim:
+            claimName: usenet
+        - name: tmp
+          emptyDir: {}

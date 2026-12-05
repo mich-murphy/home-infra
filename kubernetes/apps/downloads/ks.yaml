@@ -1,0 +1,25 @@
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: downloads
+  namespace: flux-system
+spec:
+  # The pods live in namespace arrs (created by the arrs Kustomization) and mount its export.
+  dependsOn:
+    - name: arrs
+  interval: 10m
+  retryInterval: 1m
+  timeout: 5m
+  path: ./kubernetes/apps/downloads/app
+  prune: true
+  wait: true
+  # GATEWAY_INTERNAL_IP, NODE_TLS_REJECT_UNAUTHORIZED and QBITTORRENT_PEERS_IP (see
+  # kubernetes/README.md, Dev versus prod). Every ${...} in these manifests is substituted:
+  # write a literal one as $${...}; a plain $var in a container command is left alone.
+  postBuild:
+    substituteFrom:
+      - kind: ConfigMap
+        name: cluster-vars
+  sourceRef:
+    kind: GitRepository
+    name: flux-system

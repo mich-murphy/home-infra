@@ -1,0 +1,46 @@
+# Cutover only, off until then (see kustomization.yaml): the port other peers connect to.
+# Compose publishes 25565/tcp and 25565/udp on docker-host. Here it is a LoadBalancer Service
+# with a fixed address from the Cilium pool (no Gateway: it is not HTTP). The router's port
+# forward for 25565 must point at this address at cutover.
+# L2 announcements can elect a node without a local backend, so use Cluster rather than
+# Local. Do not assume the pod sees the peer's address, particularly across nodes.
+# https://docs.cilium.io/en/v1.20/network/l2-announcements/#limitations
+# https://docs.cilium.io/en/v1.20/network/lb-ipam/#requesting-ips
+apiVersion: v1
+kind: Service
+metadata:
+  name: qbittorrent-peers
+  namespace: arrs
+  annotations:
+    lbipam.cilium.io/ips: ${QBITTORRENT_PEERS_IP}
+spec:
+  type: LoadBalancer
+  externalTrafficPolicy: Cluster
+  selector:
+    app.kubernetes.io/name: qbittorrent
+  ports:
+    - name: peers-tcp
+      port: 25565
+      protocol: TCP
+    - name: peers-udp
+      port: 25565
+      protocol: UDP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: qbittorrent-from-peers
+  namespace: arrs
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: qbittorrent
+  ingress:
+    - fromEntities:
+        - world
+      toPorts:
+        - ports:
+            - port: "25565"
+              protocol: TCP
+            - port: "25565"
+              protocol: UDP

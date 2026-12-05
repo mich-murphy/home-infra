@@ -1,0 +1,64 @@
+# Sizes measured on the originals: qBittorrent 38 MiB (two files per torrent), SABnzbd 313 MiB
+# (history database, NZB backups, its own rotated log), qbitwebui 9 MiB.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: qbittorrent-config
+  namespace: arrs
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: sabnzbd-config
+  namespace: arrs
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: qbitwebui-data
+  namespace: arrs
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+# Static volumes (see kubernetes/README.md, Static volumes): the `torrents` and `usenet`
+# folders of the media export, which Compose binds at /data/torrents and /data/usenet. They are
+# folders of the same export the arrs mount whole at /data, so the arrs still hardlink and
+# move from the download folders into the library on one filesystem. No subPath.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: torrents
+  namespace: arrs
+spec:
+  accessModes: [ReadWriteMany]
+  storageClassName: ""
+  volumeName: downloads-torrents
+  resources:
+    requests:
+      storage: 4Ti
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: usenet
+  namespace: arrs
+spec:
+  accessModes: [ReadWriteMany]
+  storageClassName: ""
+  volumeName: downloads-usenet
+  resources:
+    requests:
+      storage: 4Ti

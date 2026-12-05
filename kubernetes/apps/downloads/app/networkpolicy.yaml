@@ -1,0 +1,162 @@
+# The arrs namespace's default-deny and allow-dns policies (kubernetes/apps/arrs) cover these
+# pods too. Nothing here reaches the internet: see egress-internet.yaml and peers.yaml.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: qbittorrent-from-gateway
+  namespace: arrs
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: qbittorrent
+  ingress:
+    - fromEntities:
+        - ingress
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: sabnzbd-from-gateway
+  namespace: arrs
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: sabnzbd
+  ingress:
+    - fromEntities:
+        - ingress
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: qbitwebui-from-gateway
+  namespace: arrs
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: qbitwebui
+  ingress:
+    - fromEntities:
+        - ingress
+      toPorts:
+        - ports:
+            - port: "3000"
+              protocol: TCP
+---
+# Radarr, Sonarr and Lidarr hand downloads to both clients and poll their queues.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: apps-to-download-clients
+  namespace: arrs
+spec:
+  endpointSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: [radarr, sonarr, lidarr]
+  egress:
+    - toEndpoints:
+        - matchExpressions:
+            - key: app.kubernetes.io/name
+              operator: In
+              values: [qbittorrent, sabnzbd]
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: download-clients-from-apps
+  namespace: arrs
+spec:
+  endpointSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: [qbittorrent, sabnzbd]
+  ingress:
+    - fromEndpoints:
+        - matchExpressions:
+            - key: app.kubernetes.io/name
+              operator: In
+              values: [radarr, sonarr, lidarr]
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+---
+# qbitwebui drives qBittorrent through its web API (the stored instance).
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: qbitwebui-to-qbittorrent
+  namespace: arrs
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: qbitwebui
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: qbittorrent
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: qbittorrent-from-qbitwebui
+  namespace: arrs
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: qbittorrent
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: qbitwebui
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+---
+# qbitwebui's Prowlarr integration is stored as https://prowlarr.local.elmurphy.com (hostAliases
+# in qbitwebui.yaml send the name to the Gateway). The Gateway's Envoy checks the calling
+# pod's egress policy against the route's backend, so both rules are needed; Prowlarr's own
+# ingress policy admits only the Gateway and stays as it is.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: qbitwebui-to-prowlarr-by-its-public-name
+  namespace: arrs
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: qbitwebui
+  egress:
+    - toEntities:
+        - ingress
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: prowlarr
+      toPorts:
+        - ports:
+            - port: "9696"
+              protocol: TCP

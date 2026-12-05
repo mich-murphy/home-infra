@@ -238,3 +238,50 @@ spec:
   nfs:
     server: 10.77.20.101
     path: /mnt/slow/media/media/youtube
+---
+# The `torrents` folder of the media export for qBittorrent and qbitwebui (Compose:
+# /mnt/data/torrents at /data/torrents, read-write). The arrs reach the same folder through
+# arrs-media, at the same path, and hardlink from it into the library inside their own mount.
+# The original writes there, so the mount is read-only until cutover: remove the `ro` mount
+# option then, after the originals are stopped.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: downloads-torrents
+spec:
+  capacity:
+    storage: 4Ti
+  accessModes: [ReadWriteMany]
+  persistentVolumeReclaimPolicy: Retain
+  claimRef:
+    namespace: arrs
+    name: torrents
+  mountOptions:
+    - nfsvers=4.2
+    - hard
+    - ro
+  nfs:
+    server: 10.77.20.101
+    path: /mnt/slow/media/torrents
+---
+# The `usenet` folder of the media export for SABnzbd (Compose: /mnt/data/usenet at
+# /data/usenet, read-write). Read-only until cutover: remove the `ro` mount option then.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: downloads-usenet
+spec:
+  capacity:
+    storage: 4Ti
+  accessModes: [ReadWriteMany]
+  persistentVolumeReclaimPolicy: Retain
+  claimRef:
+    namespace: arrs
+    name: usenet
+  mountOptions:
+    - nfsvers=4.2
+    - hard
+    - ro
+  nfs:
+    server: 10.77.20.101
+    path: /mnt/slow/media/usenet

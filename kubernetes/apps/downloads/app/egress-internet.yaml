@@ -1,0 +1,54 @@
+# Cutover policies, off until then (see kustomization.yaml). Never apply them while the
+# originals run: the copies hold the same torrents, passkeys and Usenet logins.
+#
+# Like the arrs' file these are not lists of names. qBittorrent talks to trackers and to peers
+# at any public address on any port, over TCP and UDP. SABnzbd talks to its Usenet servers
+# (both stored servers use TLS on port 563) and fetches over HTTPS; the server names would
+# name the provider, which is personal, and this repository is public. Private, carrier-grade
+# NAT (tailnet) and link-local ranges are excluded, so the LAN, TrueNAS, the router and the
+# tailnet stay out of reach. A CIDR rule does not match pods, nodes or the API server.
+# qbitwebui gets no internet: its server code names no outside host.
+# https://docs.cilium.io/en/stable/security/policy/language/#cidr-based
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: qbittorrent-egress-internet
+  namespace: arrs
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: qbittorrent
+  egress:
+    - toCIDRSet:
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.0.0.0/8
+            - 172.16.0.0/12
+            - 192.168.0.0/16
+            - 100.64.0.0/10
+            - 169.254.0.0/16
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: sabnzbd-egress-internet
+  namespace: arrs
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: sabnzbd
+  egress:
+    - toCIDRSet:
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.0.0.0/8
+            - 172.16.0.0/12
+            - 192.168.0.0/16
+            - 100.64.0.0/10
+            - 169.254.0.0/16
+      toPorts:
+        - ports:
+            - port: "563"
+              protocol: TCP
+            - port: "443"
+              protocol: TCP
