@@ -1,0 +1,8 @@
+# One namespace for the four apps of the Compose project `arrs`: each stores the others by bare
+# host name (radarr, sonarr, lidarr, prowlarr), which resolves only inside one namespace.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: arrs
+  labels:
+    pod-security.kubernetes.io/enforce: restricted

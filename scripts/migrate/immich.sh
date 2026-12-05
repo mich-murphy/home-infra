@@ -517,19 +517,6 @@ where p."ownerId" = '$1' and (p.name <> '' or f.c >= coalesce((select (value -> 
 EOF
 }
 
-# on_claim <workload> <directory in its container> <claim>: yes when the mount that holds the
-# directory (the longest mount point that is a prefix of it) comes from the claim's volume. An
-# image that declares a VOLUME below the path a claim is mounted at gets a per-container
-# scratch volume there instead, and the data is lost with the container.
-# shellcheck disable=SC2016  # an awk program
-MOUNT_AWK='{ m = $5; if (m == d || index(d, m "/") == 1) { if (length(m) > best) { best = length(m); root = $4 } } } END { print root }'
-on_claim() {
-  local pv root
-  pv=$(kubectl get pvc "$3" -n "$NS" -o jsonpath='{.spec.volumeName}' 2>/dev/null || true)
-  root=$({ kubectl exec -n "$NS" "$1" -- cat /proc/self/mountinfo 2>/dev/null || true; } | awk -v d="$2" "$MOUNT_AWK")
-  if [ -n "$pv" ] && [[ "$root" == *"$pv"* ]]; then echo yes; else echo no; fi
-}
-
 cmd_verify() {
   local dir=${1:-} t0 f n want got out scratch copy uid adm label key ids id own orig thumb prev enc class size mid vs oauth issuer cid oip users
   for f in immich.dump db-facts.txt table-hashes.txt files.txt ml-cache.sha record.txt version-source.txt; do
@@ -584,8 +571,8 @@ cmd_verify() {
   facts_compare "$dir"
 
   echo "# persistence: the state must sit on its claim, not on a per-container volume of the image"
-  check persistence.database-directory-is-on-its-claim yes "$(on_claim "$PG_POD" "$(pg_ro immich <<<'show data_directory')" "data-$PG_POD")"
-  check persistence.model-cache-is-on-its-claim yes "$(on_claim "deploy/$ML" /cache ml-cache)"
+  check persistence.database-directory-is-on-its-claim yes "$(on_claim "$NS" "$PG_POD" "$(pg_ro immich <<<'show data_directory')" "data-$PG_POD")"
+  check persistence.model-cache-is-on-its-claim yes "$(on_claim "$NS" "deploy/$ML" /cache ml-cache)"
 
   echo "# the database against the export's file list taken at dump time (paths and sizes; counts only)"
   dq <<'EOF' | sed "s#^$UPLOAD/##" | LC_ALL=C sort -u >"$WORK/db-paths.txt"

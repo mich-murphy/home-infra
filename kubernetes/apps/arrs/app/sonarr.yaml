@@ -1,0 +1,117 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: sonarr
+  namespace: arrs
+spec:
+  selector:
+    app.kubernetes.io/name: sonarr
+  ports:
+    - name: http
+      port: 8989
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: sonarr-config
+  namespace: arrs
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sonarr
+  namespace: arrs
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: sonarr
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: sonarr
+        app.kubernetes.io/part-of: arrs
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        # The user the Compose container drops to (PUID/PGID 1215), and the owner of the library.
+        runAsUser: 1215
+        runAsGroup: 1215
+        fsGroup: 1215
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: sonarr
+          image: ghcr.io/linuxserver/sonarr:4.0.20.3014-ls7@sha256:5c943771636f8f13b833efc0eae81b9373737435a262503a29157842c052ed0b
+          # The image's s6 init needs root and capabilities. This is the command its service
+          # script ends in (the process seen on the original), started directly as 1215.
+          command: [/app/sonarr/bin/Sonarr, -nobrowser, -data=/config]
+          env:
+            - name: TZ
+              value: Australia/Melbourne
+            # The image sets TMPDIR to a directory under /run that its init creates.
+            - name: TMPDIR
+              value: /tmp
+          ports:
+            - name: http
+              containerPort: 8989
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          readinessProbe:
+            httpGet:
+              path: /ping
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /ping
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          startupProbe:
+            httpGet:
+              path: /ping
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 60
+          resources:
+            requests:
+              cpu: 50m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+          volumeMounts:
+            # Exactly the path the image declares as its VOLUME.
+            - name: config
+              mountPath: /config
+            - name: media
+              mountPath: /data
+              # Remove at cutover: before it the original owns the library.
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: config
+          persistentVolumeClaim:
+            claimName: sonarr-config
+        - name: media
+          persistentVolumeClaim:
+            claimName: media
+        - name: tmp
+          emptyDir: {}

@@ -24,9 +24,10 @@ Add the next app:
 Two traps to check for every new image, both met on dev with Immich:
 
 - A Service's name becomes environment variables in every pod of its namespace (`IMMICH_PORT=tcp://…` for a Service named `immich`). Set `enableServiceLinks: false` when the app reads a variable of that name.
-- Mount a claim at exactly the path the image declares as `VOLUME` (`docker buildx imagetools inspect <image> --format '{{json .Image}}'`). Mounted at the parent, the runtime puts a per-container scratch volume over the declared path, and the data is lost with the container. A migrate script's `verify` should check that the state directory sits on its claim (`on_claim` in `scripts/migrate/immich.sh`).
+- Mount a claim at exactly the path the image declares as `VOLUME` (`docker buildx imagetools inspect <image> --format '{{json .Image}}'`). Mounted at the parent, the runtime puts a per-container scratch volume over the declared path, and the data is lost with the container. A migrate script's `verify` should check that the state directory sits on its claim (`on_claim` in `scripts/migrate/lib.sh`).
+- A LinuxServer image (the arrs, Tautulli) starts through an s6 init that needs root and capabilities. Start the app's own binary as the Compose `PUID`/`PGID` instead (the command its service script ends in, visible in the original's process list), with `TMPDIR=/tmp` on an `emptyDir`. The pod then runs under `restricted` with a read-only root and no capabilities.
 
-Parallel-run guard: an app's internet egress is off. At cutover, uncomment `egress-internet.yaml` in the app's `kustomization.yaml`. Anything else that must not run beside the original is held back the same way, as a file left commented out in `kustomization.yaml` (for example Nextcloud's `cron.yaml`, its background-job runner).
+Parallel-run guard: an app's internet egress is off. At cutover, uncomment `egress-internet.yaml` in the app's `kustomization.yaml`. These files name the hosts an app may reach (`toFQDNs`), with one exception: `apps/arrs` allows HTTPS to public addresses only (private, tailnet and link-local ranges excluded), because the indexer hosts are personal and cannot be named in this public repository. Anything else that must not run beside the original is held back the same way, as a file left commented out in `kustomization.yaml` (for example Nextcloud's `cron.yaml`, its background-job runner).
 
 Migration scripts live in `scripts/migrate/<app>.sh` (`dump`, `restore`, `verify`, and a dev-only `sample` where a library is sampled) with shared helpers in `lib.sh`.
 

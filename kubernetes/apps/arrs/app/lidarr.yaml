@@ -1,0 +1,125 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: lidarr
+  namespace: arrs
+spec:
+  selector:
+    app.kubernetes.io/name: lidarr
+  ports:
+    - name: http
+      port: 8686
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: lidarr-config
+  namespace: arrs
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 8Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lidarr
+  namespace: arrs
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: lidarr
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: lidarr
+        app.kubernetes.io/part-of: arrs
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        # The user the Compose container drops to (PUID/PGID 1215), and the owner of the library.
+        runAsUser: 1215
+        runAsGroup: 1215
+        fsGroup: 1215
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: lidarr
+          # The running original and `main` are at ls51; this branch's Compose file still says ls50.
+          image: ghcr.io/linuxserver/lidarr:3.1.6.5079-ls51@sha256:3f8b3852b29be71c5cc3d070350d9993931323c96d0fadfbc64235794b3fc1af
+          # The image's s6 init needs root and capabilities. This is the command its service
+          # script ends in (the process seen on the original), started directly as 1215.
+          command: [/app/lidarr/bin/Lidarr, -nobrowser, -data=/config]
+          env:
+            - name: TZ
+              value: Australia/Melbourne
+            # The image sets TMPDIR to a directory under /run that its init creates.
+            - name: TMPDIR
+              value: /tmp
+          ports:
+            - name: http
+              containerPort: 8686
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          readinessProbe:
+            httpGet:
+              path: /ping
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /ping
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          startupProbe:
+            httpGet:
+              path: /ping
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 60
+          resources:
+            requests:
+              cpu: 50m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+          volumeMounts:
+            # Exactly the path the image declares as its VOLUME.
+            - name: config
+              mountPath: /config
+            - name: media
+              mountPath: /data
+              # Remove at cutover: before it the original owns the library.
+              readOnly: true
+            - name: music
+              mountPath: /music
+              # Remove at cutover: before it the original owns the library.
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: config
+          persistentVolumeClaim:
+            claimName: lidarr-config
+        - name: media
+          persistentVolumeClaim:
+            claimName: media
+        - name: music
+          persistentVolumeClaim:
+            claimName: music
+        - name: tmp
+          emptyDir: {}

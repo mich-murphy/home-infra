@@ -120,3 +120,48 @@ spec:
     server: 10.77.20.101
     path: /mnt/slow/photos
     readOnly: true
+---
+# The whole media export, as docker-host mounts it at /mnt/data. Radarr, Sonarr and Lidarr need
+# media, torrents and usenet on ONE mount, so that an import is a hardlink or a move and not a
+# copy (as in Compose). Read-only until cutover: remove readOnly then.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: arrs-media
+spec:
+  capacity:
+    storage: 4Ti
+  accessModes: [ReadWriteMany]
+  persistentVolumeReclaimPolicy: Retain
+  claimRef:
+    namespace: arrs
+    name: media
+  mountOptions:
+    - nfsvers=4.2
+    - hard
+  nfs:
+    server: 10.77.20.101
+    path: /mnt/slow/media
+    readOnly: true
+---
+# The music export, which Lidarr mounts at /music beside /data (docker-host: /mnt/music).
+# Read-only until cutover: remove readOnly then.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: arrs-music
+spec:
+  capacity:
+    storage: 300Gi
+  accessModes: [ReadWriteMany]
+  persistentVolumeReclaimPolicy: Retain
+  claimRef:
+    namespace: arrs
+    name: music
+  mountOptions:
+    - nfsvers=4.2
+    - hard
+  nfs:
+    server: 10.77.20.101
+    path: /mnt/slow/media/music
+    readOnly: true

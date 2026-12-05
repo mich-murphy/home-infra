@@ -85,3 +85,37 @@ spec:
   hostPath:
     path: /var/lib/dev-volumes/immich-photos
     type: DirectoryOrCreate
+---
+# Dev stand-in for the media export: only the directory skeleton (the apps' root folders, empty).
+# See scripts/migrate/arrs.sh sample.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: arrs-media
+spec:
+  capacity:
+    storage: 4Ti
+  accessModes: [ReadWriteMany]
+  persistentVolumeReclaimPolicy: Retain
+  claimRef:
+    namespace: arrs
+    name: media
+  hostPath:
+    path: /var/lib/dev-volumes/arrs-media
+    type: DirectoryOrCreate
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: arrs-music
+spec:
+  capacity:
+    storage: 300Gi
+  accessModes: [ReadWriteMany]
+  persistentVolumeReclaimPolicy: Retain
+  claimRef:
+    namespace: arrs
+    name: music
+  hostPath:
+    path: /var/lib/dev-volumes/arrs-music
+    type: DirectoryOrCreate

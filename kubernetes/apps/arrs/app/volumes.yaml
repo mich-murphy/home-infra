@@ -1,0 +1,26 @@
+# Static volumes arrs-media and arrs-music (see kubernetes/README.md, Static volumes). No subPath.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: media
+  namespace: arrs
+spec:
+  accessModes: [ReadWriteMany]
+  storageClassName: ""
+  volumeName: arrs-media
+  resources:
+    requests:
+      storage: 4Ti
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: music
+  namespace: arrs
+spec:
+  accessModes: [ReadWriteMany]
+  storageClassName: ""
+  volumeName: arrs-music
+  resources:
+    requests:
+      storage: 300Gi

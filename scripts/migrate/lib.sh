@@ -81,3 +81,16 @@ gw_curl() {
     curl "${args[@]}" "$@"
   fi
 }
+
+# on_claim <namespace> <workload> <directory in its container> <claim>: yes when the mount that
+# holds the directory (the longest mount point that is a prefix of it) comes from the claim's
+# volume. An image that declares a VOLUME below the path a claim is mounted at gets a
+# per-container scratch volume there instead, and the data is lost with the container.
+# shellcheck disable=SC2016  # an awk program
+MOUNT_AWK='{ m = $5; if (m == d || index(d, m "/") == 1) { if (length(m) > best) { best = length(m); root = $4 } } } END { print root }'
+on_claim() {
+  local pv root
+  pv=$(kubectl get pvc "$4" -n "$1" -o jsonpath='{.spec.volumeName}' 2>/dev/null || true)
+  root=$({ kubectl exec -n "$1" "$2" -- cat /proc/self/mountinfo 2>/dev/null || true; } | awk -v d="$3" "$MOUNT_AWK")
+  if [ -n "$pv" ] && [[ "$root" == *"$pv"* ]]; then echo yes; else echo no; fi
+}

@@ -6,9 +6,10 @@
 #   api.github.com          release check (the /api/v1/status endpoint waits on it)
 #   api.radarr.video, www.rottentomatoes.com   ratings
 # Notification services (Pushover, Telegram, Pushbullet) are left out: no agent is enabled.
-# In-cluster Plex, Radarr and Sonarr are not in this policy yet: those apps are
-# not on the cluster. Add one toEndpoints rule per app (ports 32400, 7878 and
-# 8989) when they land. settings.json stores the bare names plex, radarr and
+# In-cluster Plex, Radarr and Sonarr are not in this policy yet: Plex is not on
+# the cluster, and Radarr and Sonarr (namespace arrs) accept no calls from here
+# before cutover. Add one toEndpoints rule per app (ports 32400, 7878 and 8989)
+# and the matching ingress rules then. settings.json stores the bare names plex, radarr and
 # sonarr, which do not resolve from this namespace; that needs a Service of each
 # name here or an edit of the stored names (docs/kubernetes-migration.md).
 # toFQDNs only works when Cilium's DNS proxy sees the lookup, so the DNS rule
