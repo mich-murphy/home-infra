@@ -119,3 +119,37 @@ spec:
   hostPath:
     path: /var/lib/dev-volumes/arrs-music
     type: DirectoryOrCreate
+---
+# Sample of the `media` subdirectory of the media export for Plex: a few files the dumped
+# library names, at the paths it stores. See scripts/migrate/plex.sh sample.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: plex-media
+spec:
+  capacity:
+    storage: 4Ti
+  accessModes: [ReadOnlyMany]
+  persistentVolumeReclaimPolicy: Retain
+  claimRef:
+    namespace: plex
+    name: media
+  hostPath:
+    path: /var/lib/dev-volumes/plex-media
+    type: DirectoryOrCreate
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: plex-music
+spec:
+  capacity:
+    storage: 300Gi
+  accessModes: [ReadOnlyMany]
+  persistentVolumeReclaimPolicy: Retain
+  claimRef:
+    namespace: plex
+    name: music
+  hostPath:
+    path: /var/lib/dev-volumes/plex-music
+    type: DirectoryOrCreate

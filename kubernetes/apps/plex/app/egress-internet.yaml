@@ -1,0 +1,39 @@
+# Cutover policy, off until then (see kustomization.yaml). Never apply it while the original
+# is running: the copy holds the original's server identity and plex.tv token, and two servers
+# publishing the same identity would fight over the one registration.
+#
+# Plex calls plex.tv and its subdomains (sign-in, server registration, metadata, codec and
+# driver downloads, the notification channel) and the image hosts its metadata points at. They
+# are not a fixed short list, so this is not a list of names. It is HTTPS to public addresses
+# only, the rule proven for apps/arrs: private, carrier-grade NAT (tailnet) and link-local
+# ranges are excluded, so the LAN, TrueNAS, the router and the tailnet stay out of reach. A
+# CIDR rule does not match pods, nodes or the API server.
+# Tested on dev with the real pod stopped, from a probe pod carrying the label and no volume
+# (kubectl apply of this file, not through Flux): plex.tv and another public address open on
+# 443; ports 80, 53 and 853, the LAN, TrueNAS, the router, the tailnet range, link-local, the
+# node, the API service and other namespaces stay closed.
+# Unverified: the server itself running with this policy, and whether any agent it uses still
+# needs plain HTTP (port 80 stays closed).
+# https://docs.cilium.io/en/stable/security/policy/language/#cidr-based
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: app-egress-internet
+  namespace: plex
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: plex
+  egress:
+    - toCIDRSet:
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.0.0.0/8
+            - 172.16.0.0/12
+            - 192.168.0.0/16
+            - 100.64.0.0/10
+            - 169.254.0.0/16
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP

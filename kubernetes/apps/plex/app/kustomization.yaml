@@ -1,0 +1,12 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - storage.yaml
+  - app.yaml
+  - httproute.yaml
+  - networkpolicy.yaml
+  # Parallel-run guard: uncomment at cutover only, after the original is stopped. The copy
+  # holds the original's server identity and plex.tv token, so two running servers with
+  # internet access would both publish themselves as the same server (see the file).
+  # - egress-internet.yaml

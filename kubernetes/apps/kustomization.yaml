@@ -13,3 +13,4 @@ resources:
   - immich/ks.yaml
   - arrs/ks.yaml
   - recyclarr/ks.yaml
+  - plex/ks.yaml

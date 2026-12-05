@@ -1,0 +1,56 @@
+# /config holds the databases, artwork and settings: 7.3 GiB measured on the original
+# (Metadata 6.2 GiB, databases 0.5 GiB). 20Gi leaves room for more than double (artwork
+# grows with the library).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: config
+  namespace: plex
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 20Gi
+---
+# /transcode is the transcoder's temporary directory (TranscoderTempDirectory in the stored
+# settings), a named volume in Compose and empty on the original when read. A claim, not an
+# emptyDir, so that segments do not count against the node's ephemeral storage. 20Gi is an
+# assumption, not a measurement.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: transcode
+  namespace: plex
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 20Gi
+---
+# Static volumes provided by the cluster config (NFS to TrueNAS on prod, a hostPath sample
+# on dev). Read-only, as in Compose, before and after cutover.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: media
+  namespace: plex
+spec:
+  accessModes: [ReadOnlyMany]
+  storageClassName: ""
+  volumeName: plex-media
+  resources:
+    requests:
+      storage: 4Ti
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: music
+  namespace: plex
+spec:
+  accessModes: [ReadOnlyMany]
+  storageClassName: ""
+  volumeName: plex-music
+  resources:
+    requests:
+      storage: 300Gi

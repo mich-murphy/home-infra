@@ -165,3 +165,45 @@ spec:
     server: 10.77.20.101
     path: /mnt/slow/media/music
     readOnly: true
+---
+# Plex reads the same two paths as Jellyfin (Compose: /mnt/data/media and /mnt/music,
+# both read-only).
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: plex-media
+spec:
+  capacity:
+    storage: 4Ti
+  accessModes: [ReadOnlyMany]
+  persistentVolumeReclaimPolicy: Retain
+  claimRef:
+    namespace: plex
+    name: media
+  mountOptions:
+    - nfsvers=4.2
+    - hard
+  nfs:
+    server: 10.77.20.101
+    path: /mnt/slow/media/media
+    readOnly: true
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: plex-music
+spec:
+  capacity:
+    storage: 300Gi
+  accessModes: [ReadOnlyMany]
+  persistentVolumeReclaimPolicy: Retain
+  claimRef:
+    namespace: plex
+    name: music
+  mountOptions:
+    - nfsvers=4.2
+    - hard
+  nfs:
+    server: 10.77.20.101
+    path: /mnt/slow/media/music
+    readOnly: true
