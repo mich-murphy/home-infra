@@ -31,6 +31,7 @@
 # Hashes are never carried between runs: verify rebuilds the expected hashes
 # from the dumped files in the same run and ties those files to the dump-time
 # record by file SHA-256 and by counts.
+# SOURCE_STOPPED=1: stop seerr, do not remove it; use for dump and verify.
 set -euo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -56,11 +57,19 @@ h16() { shasum -a 256 | cut -c1-16; }
 # Size, mtime and SHA-256 of the four files on the source. Reads only.
 # shellcheck disable=SC2016  # expanded by the remote shell
 src_state() {
+  if [ "$SOURCE_STOPPED" = 1 ]; then
+    source_sqlite_files state "$SRC_DATA" settings.json db/db.sqlite3 db/db.sqlite3-wal db/db.sqlite3-shm
+    return
+  fi
   src_run sudo -n sh -c 'cd "$1" && for f in settings.json db/db.sqlite3 db/db.sqlite3-wal db/db.sqlite3-shm; do printf "%s %s %s %s\n" "$f" "$(stat -c %s "$f")" "$(stat -c %.9Y "$f")" "$(sha256sum < "$f" | cut -c1-64)"; done' _ "$SRC_DATA"
 }
 
 # The four files as one tar stream on stdout (read-only sudo tar).
 src_tar() {
+  if [ "$SOURCE_STOPPED" = 1 ]; then
+    source_sqlite_files tar "$SRC_DATA" settings.json db/db.sqlite3 db/db.sqlite3-wal db/db.sqlite3-shm
+    return
+  fi
   # shellcheck disable=SC2086  # FILES is a word list
   src_run sudo -n tar -C "$SRC_DATA" -cf - $FILES
 }
@@ -153,8 +162,13 @@ cmd_dump() {
   echo "attempts=$ATTEMPTS" >"$dir/dump-attempts.txt"
   date -u +%Y-%m-%dT%H:%M:%SZ >"$dir/dumped-at.txt"
   chmod 600 "$dir"/*.txt
-  log "dump consistent after $ATTEMPTS attempt(s): the four files were identical before and after the stream. Recorded:"
-  cat "$dir/source-files.txt"
+  if [ "$SOURCE_STOPPED" = 1 ]; then
+    grep -qx 'integrity=ok' "$dir/summary.txt" || die 'integrity_check on the archived database did not say ok'
+    log "cold files matched before and after the stream ($ATTEMPTS attempt(s))"
+  else
+    log "dump consistent after $ATTEMPTS attempt(s): the four files were identical before and after the stream. Recorded:"
+    cat "$dir/source-files.txt"
+  fi
   grep -E '^(integrity|count\.|settings\.)' "$dir/summary.txt"
   grep -qx 'integrity=ok' "$dir/summary.txt" || die "integrity_check on the copy did not say ok"
 }
@@ -346,7 +360,13 @@ cmd_verify() {
   done <"$dir/summary.txt"
 
   echo "# version: original (docker exec wget, unauthenticated GET) and the image"
-  src_ver=$(src_run docker exec "$SRC_CONTAINER" wget -qO- http://127.0.0.1:5055/api/v1/status 2>/dev/null | jq -r '.version' 2>/dev/null || echo unreadable)
+  if [ "$SOURCE_STOPPED" = 1 ]; then
+    source_check_exited "$SRC_CONTAINER"
+    src_ver=$(source_image_tag "$(source_image "$SRC_CONTAINER")")
+    src_ver=${src_ver#v}
+  else
+    src_ver=$(src_run docker exec "$SRC_CONTAINER" wget -qO- http://127.0.0.1:5055/api/v1/status 2>/dev/null | jq -r '.version' 2>/dev/null || echo unreadable)
+  fi
   check version.image "$(src_run docker inspect "$SRC_CONTAINER" --format '{{.Config.Image}}')" "$(kubectl get pod "$pod" -n "$NS" -o jsonpath='{.spec.containers[0].image}')"
 
   echo "# the copy's files, read from the running pod (state identical before and after)"
@@ -430,8 +450,8 @@ cmd_verify() {
 }
 
 case ${1:-} in
-  dump) shift; cmd_dump "$@" ;;
+  dump) source_dump cmd_dump "${2:-}" "exited:$SRC_CONTAINER" ;;
   restore) shift; cmd_restore "$@" ;;
-  verify) shift; cmd_verify "$@" ;;
+  verify) shift; source_verify cmd_verify "$@" ;;
   *) usage ;;
 esac

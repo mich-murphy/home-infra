@@ -5,6 +5,8 @@
 #   MIGRATE_SOURCE_HOST=user@host wallabag.sh dump <dir>
 #   wallabag.sh restore <dir>
 #   MIGRATE_SOURCE_HOST=user@host wallabag.sh verify <dir>
+# SOURCE_STOPPED=1: stop wallabag, do not remove it; keep wallabag-mariadb
+# running for dump and verify. Redis is not read.
 set -euo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -17,6 +19,7 @@ KS=wallabag
 DB_POD=wallabag-db-0
 HOSTNAME_FQDN=wallabag.local.elmurphy.com
 IMAGES_DIR=/var/www/wallabag/web/assets/images
+SRC_IMAGES=/var/lib/docker/volumes/wallabag-data/_data
 CLIENT_ID=migrate-verify
 
 usage() { die "usage: $0 dump <dir> | restore <dir> | verify <dir>"; }
@@ -61,11 +64,20 @@ cmd_dump() {
   tail -n 1 "$dir/wallabag.sql" | grep -q '^-- Dump completed' || die "dump looks truncated"
   counts src_sql | sort >"$dir/counts-before.txt"
   src_sql "select version()" >"$dir/server-version.txt"
-  n=$(src_run docker exec wallabag sh -c "ls -A $IMAGES_DIR | grep -v '^.gitkeep\$' | wc -l")
+  if [ "$SOURCE_STOPPED" = 1 ]; then
+    # shellcheck disable=SC2016 # expanded on the source host
+    n=$(src_run sudo -n sh -c 'cd "$1" && find . -mindepth 1 -maxdepth 1 ! -name .gitkeep -printf x | wc -c' _ "$SRC_IMAGES" 2>/dev/null)
+  else
+    n=$(src_run docker exec wallabag sh -c "ls -A $IMAGES_DIR | grep -v '^.gitkeep\$' | wc -l")
+  fi
   rm -f "$dir/images.tar"
   if [ "$n" -gt 0 ]; then
     log "images volume has $n entries; archiving"
-    src_run docker exec wallabag tar -C "$IMAGES_DIR" -cf - . >"$dir/images.tar.part"
+    if [ "$SOURCE_STOPPED" = 1 ]; then
+      src_run sudo -n tar -C "$SRC_IMAGES" -cf - . >"$dir/images.tar.part" 2>/dev/null
+    else
+      src_run docker exec wallabag tar -C "$IMAGES_DIR" -cf - . >"$dir/images.tar.part"
+    fi
     mv "$dir/images.tar.part" "$dir/images.tar"
     chmod 600 "$dir/images.tar"
   else
@@ -134,7 +146,12 @@ cmd_verify() {
 
   echo "# versions"
   check mariadb-version "$(src_sql 'select version()')" "$(dst_sql 'select version()')"
-  check wallabag-version "$(app_info src)" "$(app_info dst)"
+  if [ "$SOURCE_STOPPED" = 1 ]; then
+    source_check_exited wallabag
+    check wallabag-image "$(source_image wallabag)" "$(timeout 30 kubectl get deploy/wallabag -n "$NS" -o jsonpath='{.spec.template.spec.containers[0].image}')"
+  else
+    check wallabag-version "$(app_info src)" "$(app_info dst)"
+  fi
 
   echo "# row counts: copy against the counts file written at dump time"
   while IFS='=' read -r t exp; do
@@ -154,7 +171,11 @@ cmd_verify() {
   echo "# through the Gateway (verified TLS, mode=$MODE)"
   body=$(gw_curl "https://$HOSTNAME_FQDN/api/info")
   check api-info-appname "wallabag" "$(jq -r .appname <<<"$body")"
-  check api-info-version "$(app_info src)" "$(jq -r .version <<<"$body")"
+  if [ "$SOURCE_STOPPED" = 1 ]; then
+    check api-info-version "$(app_info dst)" "$(jq -r .version <<<"$body")"
+  else
+    check api-info-version "$(app_info src)" "$(jq -r .version <<<"$body")"
+  fi
   body=$(gw_curl -L "https://$HOSTNAME_FQDN/login")
   check login-page-marker "yes" "$(grep -q '_username' <<<"$body" && echo yes || echo no)"
 
@@ -180,8 +201,8 @@ cmd_verify() {
 }
 
 case ${1:-} in
-  dump) shift; cmd_dump "$@" ;;
+  dump) source_dump cmd_dump "${2:-}" exited:wallabag running:wallabag-mariadb ;;
   restore) shift; cmd_restore "$@" ;;
-  verify) shift; cmd_verify "$@" ;;
+  verify) shift; source_verify cmd_verify "$@" ;;
   *) usage ;;
 esac

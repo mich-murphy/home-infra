@@ -51,6 +51,7 @@
 # by itself nor runs the nightly maintenance tasks. On the dev cluster the copy sees a sample
 # of a few files; a scan would mark everything else as missing. UNDO at cutover: run restore
 # with HOLD_SCANS=0 (the dumped Preferences.xml is then restored unchanged).
+# SOURCE_STOPPED=1: stop plex, do not remove it; use for dump and verify.
 set -euo pipefail
 umask 077
 
@@ -256,8 +257,10 @@ cmd_dump() {
   mkdir -p "$dir"
   chmod 700 "$dir"
   t0=$(now)
-  ident=$(src_identity)
-  [ -n "$(xml_attr machineIdentifier <<<"$ident")" ] || die "the original does not answer /identity"
+  if [ "$SOURCE_STOPPED" = 0 ]; then
+    ident=$(src_identity)
+    [ -n "$(xml_attr machineIdentifier <<<"$ident")" ] || die "the original does not answer /identity"
+  fi
   image=$(src_get docker inspect "$APP" --format '{{.Config.Image}}')
   : >"$dir/source-files.txt"
   : >"$dir/attempts.txt"
@@ -315,8 +318,17 @@ cmd_dump() {
   {
     echo "dumped_at=$(date -u +%FT%TZ)"
     echo "image=$image"
-    echo "version=$(xml_attr version <<<"$ident")"
-    echo "machine-id.sha16=$(xml_attr machineIdentifier <<<"$ident" | tr -d '\n' | h16)"
+    if [ "$SOURCE_STOPPED" = 1 ]; then
+      local version machine_hash
+      version=$(source_image_tag "$image") || exit 1
+      # /identity calls this machineIdentifier; Preferences uses the processed ID.
+      machine_hash=$(tar -xOf "$dir/prefs.tar" Preferences.xml | python3 -I -c 'import hashlib, sys, xml.etree.ElementTree as ET; print(hashlib.sha256(ET.parse(sys.stdin).getroot().attrib["ProcessedMachineIdentifier"].encode()).hexdigest()[:16])' 2>/dev/null) || die 'could not derive Plex identity from archived preferences'
+      echo "version=$version"
+      echo "machine-id.sha16=$machine_hash"
+    else
+      echo "version=$(xml_attr version <<<"$ident")"
+      echo "machine-id.sha16=$(xml_attr machineIdentifier <<<"$ident" | tr -d '\n' | h16)"
+    fi
     for u in $UNITS; do echo "$u.tar.sha256=$(sha <"$dir/$u.tar")"; done
     for slug in "${tars[@]}"; do echo "$slug.tar.sha256=$(sha <"$dir/$slug.tar")"; done
     echo "files.sha.sha256=$(sha <"$dir/files.sha")"
@@ -753,8 +765,12 @@ cmd_verify() {
   check image.copy-equals-original-at-dump "$want" "$(kubectl get "deploy/$APP" -n "$NS" -o jsonpath='{.spec.template.spec.containers[0].image}')"
   check image.original-now-equals-dump "$want" "$(src_get docker inspect "$APP" --format '{{.Config.Image}}')"
   want="$(kv version "$dir/record.txt") 1 $(kv machine-id.sha16 "$dir/record.txt")"
-  ident=$(src_identity || true)
-  check "original.identity(version claimed machine-id-hash)" "$want" "$(ident_line "$ident")"
+  if [ "$SOURCE_STOPPED" = 1 ]; then
+    source_check_exited "$APP"
+  else
+    ident=$(src_identity || true)
+    check "original.identity(version claimed machine-id-hash)" "$want" "$(ident_line "$ident")"
+  fi
 
   echo "# through the Gateway (verified TLS, mode=$MODE)"
   rm -f "$WORK/hdr"
@@ -944,9 +960,9 @@ cmd_verify() {
 }
 
 case "${1:-}" in
-  dump) shift; cmd_dump "$@" ;;
+  dump) source_dump cmd_dump "${2:-}" "exited:$APP" ;;
   restore) shift; cmd_restore "$@" ;;
   sample) shift; cmd_sample "$@" ;;
-  verify) shift; cmd_verify "$@" ;;
+  verify) shift; source_verify cmd_verify "$@" ;;
   *) usage ;;
 esac

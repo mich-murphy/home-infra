@@ -21,6 +21,7 @@
 # The copy is compared by table: counts for all tables, content hashes for the
 # tables that only change when an administrator edits something (STABLE below).
 # Sessions, audit rows and the Francis actor tables drift on the original.
+# SOURCE_STOPPED=1: stop pocket-id, do not remove it; use for dump and verify.
 set -euo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -47,11 +48,21 @@ h8() { shasum -a 256 | cut -c1-8; }
 # shellcheck disable=SC2016  # expanded by the remote shell
 # Size, mtime and checksum of the three database files. Reads only.
 src_state() {
+  if [ "$SOURCE_STOPPED" = 1 ]; then
+    # shellcheck disable=SC2086 # fixed member list
+    source_sqlite_files state "$SRC_DATA" $DB_FILES
+    return
+  fi
   src_run sudo -n sh -c 'cd "$1" && for f in pocket-id.db pocket-id.db-wal pocket-id.db-shm; do printf "%s %s %s %s\n" "$f" "$(stat -c %s "$f")" "$(stat -c %Y "$f")" "$(sha256sum < "$f" | cut -c1-16)"; done' _ "$SRC_DATA"
 }
 
 # src_tar: the volume as one tar stream on stdout (read-only sudo tar).
 src_tar() {
+  if [ "$SOURCE_STOPPED" = 1 ]; then
+    # shellcheck disable=SC2086 # fixed member list
+    source_sqlite_files tar "$SRC_DATA" $TAR_ITEMS
+    return
+  fi
   # shellcheck disable=SC2086  # TAR_ITEMS is a word list
   src_run sudo -n tar -C "$SRC_DATA" -cf - $TAR_ITEMS
 }
@@ -294,7 +305,12 @@ cmd_verify() {
   done
 
   echo "# through the Gateway"
-  check gw.healthz "$(curl -sS -m 20 -o /dev/null -w '%{http_code}' "https://$FQDN/healthz")" "$(gw_curl -o /dev/null -w '%{http_code}' "https://$FQDN/healthz")"
+  if [ "$SOURCE_STOPPED" = 1 ]; then
+    source_check_exited "$SRC_CONTAINER"
+    check gw.healthz 204 "$(gw_curl -o /dev/null -w '%{http_code}' "https://$FQDN/healthz")"
+  else
+    check gw.healthz "$(curl -sS -m 20 -o /dev/null -w '%{http_code}' "https://$FQDN/healthz")" "$(gw_curl -o /dev/null -w '%{http_code}' "https://$FQDN/healthz")"
+  fi
   check gw.login-page "200" "$(gw_curl -o /dev/null -w '%{http_code}' "https://$FQDN/login")"
   check gw.unauthenticated-api "401" "$(gw_curl -o /dev/null -w '%{http_code}' "https://$FQDN/api/users")"
 
@@ -340,8 +356,8 @@ authenticated_read() {
 }
 
 case ${1:-} in
-  dump) shift; cmd_dump "$@" ;;
+  dump) source_dump cmd_dump "${2:-}" "exited:$SRC_CONTAINER" ;;
   restore) shift; cmd_restore "$@" ;;
-  verify) shift; cmd_verify "$@" ;;
+  verify) shift; source_verify cmd_verify "$@" ;;
   *) usage ;;
 esac

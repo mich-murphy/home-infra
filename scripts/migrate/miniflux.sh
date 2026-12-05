@@ -5,6 +5,8 @@
 #   MIGRATE_SOURCE_HOST=user@host miniflux.sh dump <dir>
 #   miniflux.sh restore <dir>
 #   MIGRATE_SOURCE_HOST=user@host miniflux.sh verify <dir>
+# SOURCE_STOPPED=1: stop miniflux, do not remove it; keep miniflux-db running
+# for dump and verify.
 set -euo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -22,7 +24,7 @@ KEY_DESC=migrate-verify
 usage() { die "usage: $0 dump <dir> | restore <dir> | verify <dir>"; }
 
 # SQL on the source (read-only SELECTs) and on the copy.
-src_sql() { src_run docker exec miniflux-db psql -U miniflux -d miniflux -At -c "$1"; }
+src_sql() { src_run docker exec -e 'PGOPTIONS=-c default_transaction_read_only=on' miniflux-db psql -U miniflux -d miniflux -At -c "$1"; }
 dst_sql() { kubectl exec -n "$NS" "$DB_POD" -- psql -U miniflux -d miniflux -At -c "$1"; }
 
 counts() { # <sql-fn>
@@ -41,7 +43,7 @@ cmd_dump() {
   mkdir -p "$dir"
   chmod 700 "$dir"
   log "dumping miniflux-db (read-only pg_dump) to $dir/miniflux.dump"
-  src_run docker exec miniflux-db pg_dump -U miniflux -Fc miniflux >"$dir/miniflux.dump.part"
+  src_run docker exec -e 'PGOPTIONS=-c default_transaction_read_only=on' miniflux-db pg_dump -U miniflux -Fc miniflux >"$dir/miniflux.dump.part"
   mv "$dir/miniflux.dump.part" "$dir/miniflux.dump"
   chmod 600 "$dir/miniflux.dump"
   counts src_sql | sort >"$dir/counts-before.txt"
@@ -90,8 +92,15 @@ cmd_verify() {
 
   echo "# versions"
   check postgres-major "$(( $(src_sql 'show server_version_num') / 10000 ))" "$(( $(dst_sql 'show server_version_num') / 10000 ))"
-  check miniflux-version "$(src_run docker exec miniflux /usr/bin/miniflux -version)" \
-    "$(kubectl exec -n "$NS" deploy/miniflux -c miniflux -- /usr/bin/miniflux -version)"
+  if [ "$SOURCE_STOPPED" = 1 ]; then
+    source_check_exited miniflux
+    exp=$(source_image_tag "$(source_image miniflux)")
+    act=$(kubectl exec -n "$NS" deploy/miniflux -c miniflux -- /usr/bin/miniflux -version)
+    check miniflux-version "${exp#v}" "${act#v}"
+  else
+    check miniflux-version "$(src_run docker exec miniflux /usr/bin/miniflux -version)" \
+      "$(kubectl exec -n "$NS" deploy/miniflux -c miniflux -- /usr/bin/miniflux -version)"
+  fi
 
   echo "# row counts: copy against the counts file written at dump time"
   while IFS='=' read -r t exp; do
@@ -110,9 +119,19 @@ cmd_verify() {
   while IFS= read -r u; do
     n=$((n + 1))
     [[ $u =~ ^[A-Za-z0-9._-]+$ ]] || die "user #$n has a name the script will not pass to a shell"
-    exp=$(src_run docker exec miniflux /usr/bin/miniflux -export-user-feeds "$u" | grep -v dateCreated | shasum -a 256 | cut -c1-16)
-    act=$(kubectl exec -n "$NS" deploy/miniflux -c miniflux -- /usr/bin/miniflux -export-user-feeds "$u" | grep -v dateCreated | shasum -a 256 | cut -c1-16)
-    check "opml-sha256.user$n" "$exp" "$act"
+    if [ "$SOURCE_STOPPED" = 1 ]; then
+      # The original cannot render OPML, but the running DB can supply the URLs.
+      need python3
+      exp=$(src_sql "select f.feed_url from feeds f join users u on u.id=f.user_id where u.username='$u'" | LC_ALL=C sort | shasum -a 256 | cut -c1-12)
+      act=$(kubectl exec -n "$NS" deploy/miniflux -c miniflux -- /usr/bin/miniflux -export-user-feeds "$u" |
+        python3 -I -c 'import sys, xml.etree.ElementTree as ET; root=ET.parse(sys.stdin).getroot(); assert root.tag == "opml" and root.find("body") is not None; [print(node.attrib["xmlUrl"]) for node in root.iter("outline") if "xmlUrl" in node.attrib]' 2>/dev/null |
+        LC_ALL=C sort | shasum -a 256 | cut -c1-12) || act=unreadable
+      check "opml-feed-urls.user$n" "$exp" "$act"
+    else
+      exp=$(src_run docker exec miniflux /usr/bin/miniflux -export-user-feeds "$u" | grep -v dateCreated | shasum -a 256 | cut -c1-16)
+      act=$(kubectl exec -n "$NS" deploy/miniflux -c miniflux -- /usr/bin/miniflux -export-user-feeds "$u" | grep -v dateCreated | shasum -a 256 | cut -c1-16)
+      check "opml-sha256.user$n" "$exp" "$act"
+    fi
   done <<<"$users"
 
   echo "# through the Gateway (verified TLS, mode=$MODE)"
@@ -144,8 +163,8 @@ cmd_verify() {
 }
 
 case ${1:-} in
-  dump) shift; cmd_dump "$@" ;;
+  dump) source_dump cmd_dump "${2:-}" exited:miniflux running:miniflux-db ;;
   restore) shift; cmd_restore "$@" ;;
-  verify) shift; cmd_verify "$@" ;;
+  verify) shift; source_verify cmd_verify "$@" ;;
   *) usage ;;
 esac

@@ -832,6 +832,18 @@ inject_key() {
 api() { gw_curl "https://$FQDN$1"; }
 api_code() { gw_curl -o /dev/null -w '%{http_code}' "https://$FQDN$1"; }
 
+# Check the effective container mount, not the claim's access mode: ReadOnlyMany
+# alone does not make the filesystem read-only. Missing or ambiguous mounts fail.
+held_media_mount() {
+  local mode
+  # shellcheck disable=SC2016  # an awk program
+  mode=$(kubectl exec -n "$NS" "deploy/$DEP" -- awk '
+    $5 == "/data/media" { split($6, o, ","); mode = o[1]; n++ }
+    END { if (n == 1 && (mode == "ro" || mode == "rw")) print mode; else print "unknown" }
+  ' /proc/self/mountinfo 2>/dev/null) || mode=unknown
+  check jellyfin.hold.media-mount ro "$mode"
+}
+
 cmd_verify() {
   local dir=${1:-} k exp act t e f n d line vol rel tag id mt sz sha ssha got lib live
   need kubectl ssh jq shasum awk python3 sqlite3 tar od
@@ -847,6 +859,7 @@ cmd_verify() {
   echo "# identity: version, and SHA-256 prefixes of the server Id and name, original vs copy (nothing else is printed)"
   src_info >"$d/src-info.txt"
   kubectl rollout status "deploy/$DEP" -n "$NS" --timeout=600s >/dev/null
+  held_media_mount
   copy_info >"$d/copy-info.txt"
   for k in version id.sha name.sha wizard; do
     check "identity.$k.copy-vs-original" "$(kv "$k" "$d/src-info.txt")" "$(kv "$k" "$d/copy-info.txt")"

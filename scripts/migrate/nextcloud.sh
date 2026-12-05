@@ -35,6 +35,9 @@
 #   data directory copy lacks or the reverse if the user changed something in between, and
 #   verify reports that as a failure (run dump again) rather than hiding it. At cutover the
 #   original is stopped first, so all three are taken from a quiet source.
+# SOURCE_STOPPED=1: stop nextcloud, nextcloud-cron and nextcloud-office after
+# draining editors; do not remove them. Keep nextcloud-postgres running for
+# dump and verify. Redis is not read.
 set -euo pipefail
 umask 077
 
@@ -220,8 +223,19 @@ cmd_dump() {
   : >"$rec"
   chmod 600 "$rec"
 
-  log "status.php of the original (curl inside its container)"
-  src_run docker exec nextcloud curl -fsS http://localhost/status.php | status_fields >"$dir/status-source.txt"
+  if [ "$SOURCE_STOPPED" = 1 ]; then
+    local version version_string
+    # Read the literal version definitions from the installed tree, not PHP code.
+    # shellcheck disable=SC2016 # sed matches a literal PHP variable name
+    version=$(src_run sudo -n cat "$SRC_HTML/version.php" 2>/dev/null | sed -nE 's/^\$OC_Version[[:space:]]*=[[:space:]]*\[([0-9]+),[[:space:]]*([0-9]+),[[:space:]]*([0-9]+),[[:space:]]*([0-9]+)\];$/\1.\2.\3.\4/p')
+    [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || die 'no version in the installed Nextcloud tree'
+    version_string=$(source_image_tag "$(source_image nextcloud)")
+    printf '%s\n' "${version_string%-apache}" >"$dir/version-string-source.txt"
+    printf 'installed=true maintenance=false needsDbUpgrade=false version=%s\n' "$version" >"$dir/status-source.txt"
+  else
+    log "status.php of the original (curl inside its container)"
+    src_run docker exec nextcloud curl -fsS http://localhost/status.php | status_fields >"$dir/status-source.txt"
+  fi
   cat "$dir/status-source.txt"
 
   # ---- database: one exported snapshot, held open while pg_dump and the per-table hashes use it
@@ -866,13 +880,21 @@ office_static() {
     echo "INFO Collabora is not ready after 120 s: the other Collabora checks need it and are skipped"
     return 0
   fi
-  a=$(src_get docker exec nextcloud curl -fsS -m 10 http://nextcloud-office:9980/hosting/capabilities | jq -c '[.productName, .productVersion, .productVersionHash]' || true)
-  b=$(app_curl http://nextcloud-office:9980/hosting/capabilities | jq -c '[.productName, .productVersion, .productVersionHash]' || true)
-  check office.capabilities-product-version-hash-equal-original "$a" "$b"
-  echo "INFO capabilities differ between original and copy only in serverId and productKitVersionHash (the arm64 image's kit build id; measured), not compared"
-  a=$(src_get docker exec nextcloud curl -fsS -m 10 http://nextcloud-office:9980/hosting/discovery | grep -o 'urlsrc="https\?://[^/"]*' | sort | uniq -c | tr -s ' ' || true)
-  b=$(app_curl http://nextcloud-office:9980/hosting/discovery | grep -o 'urlsrc="https\?://[^/"]*' | sort | uniq -c | tr -s ' ' || true)
-  check office.discovery-urlsrc-hosts-equal-original "$a" "$b"
+  if [ "$SOURCE_STOPPED" = 1 ]; then
+    check office.image-equal-original "$(source_image nextcloud-office)" "$(timeout 30 kubectl get "deploy/$OFFICE" -n "$NS" -o jsonpath='{.spec.template.spec.containers[0].image}')"
+    b=$(app_curl http://nextcloud-office:9980/hosting/capabilities | jq -r 'if ([.productName, .productVersion, .productVersionHash] | all(type == "string" and length > 0)) then "yes" else "no" end' || true)
+    check office.capabilities-present yes "$b"
+    b=$(app_curl http://nextcloud-office:9980/hosting/discovery | grep -o 'urlsrc="https\?://[^/"]*' | sort -u || true)
+    check office.discovery-advertises-copy-host "urlsrc=\"https://$OFFICE_FQDN" "$b"
+  else
+    a=$(src_get docker exec nextcloud curl -fsS -m 10 http://nextcloud-office:9980/hosting/capabilities | jq -c '[.productName, .productVersion, .productVersionHash]' || true)
+    b=$(app_curl http://nextcloud-office:9980/hosting/capabilities | jq -c '[.productName, .productVersion, .productVersionHash]' || true)
+    check office.capabilities-product-version-hash-equal-original "$a" "$b"
+    echo "INFO capabilities differ between original and copy only in serverId and productKitVersionHash (the arm64 image's kit build id; measured), not compared"
+    a=$(src_get docker exec nextcloud curl -fsS -m 10 http://nextcloud-office:9980/hosting/discovery | grep -o 'urlsrc="https\?://[^/"]*' | sort | uniq -c | tr -s ' ' || true)
+    b=$(app_curl http://nextcloud-office:9980/hosting/discovery | grep -o 'urlsrc="https\?://[^/"]*' | sort | uniq -c | tr -s ' ' || true)
+    check office.discovery-urlsrc-hosts-equal-original "$a" "$b"
+  fi
   wurl=$(pg_admin nextcloud <<<"select configvalue from oc_appconfig where appid='richdocuments' and configkey='wopi_url'")
   check office.app-reaches-stored-wopi_url-capabilities 200 "$(app_curl -o /dev/null -w '%{http_code}' "$wurl/hosting/capabilities" || true)"
   GW_HOST=$OFFICE_FQDN
@@ -1038,9 +1060,14 @@ cmd_verify() {
   echo "flux Kustomization $KS spec.suspend=$(kubectl get ks "$KS" -n flux-system -o jsonpath='{.spec.suspend}')"
 
   echo "# status.php: original (inside its container) against the copy (through the Gateway)"
-  sf=$(src_run docker exec nextcloud curl -fsS http://localhost/status.php | status_fields)
-  check status.original-now-vs-dump "$(cat "$dir/status-source.txt")" "$sf"
-  check status.copy-vs-original "$sf" "$(gw_curl "https://$FQDN/status.php" | status_fields)"
+  if [ "$SOURCE_STOPPED" = 1 ]; then
+    source_check_exited nextcloud nextcloud-cron nextcloud-office
+    check status.copy-vs-dump "$(cat "$dir/status-source.txt")" "$(gw_curl "https://$FQDN/status.php" | status_fields)"
+  else
+    sf=$(src_run docker exec nextcloud curl -fsS http://localhost/status.php | status_fields)
+    check status.original-now-vs-dump "$(cat "$dir/status-source.txt")" "$sf"
+    check status.copy-vs-original "$sf" "$(gw_curl "https://$FQDN/status.php" | status_fields)"
+  fi
 
   echo "# database: the dump is restored into a scratch database in the copy's own server and rendered by the same binary as the copy"
   printf 'drop database if exists %s with (force);\ncreate database %s owner nextcloud;\n' "$SCRATCH_DB" "$SCRATCH_DB" | pg_admin postgres >/dev/null
@@ -1173,7 +1200,17 @@ EOF
 
   got=$(gw_curl -H 'OCS-APIRequest: true' "https://$FQDN/ocs/v2.php/cloud/user?format=json" | jq -r .ocs.data.id | tr -d '\n' | openssl md5 | awk '{print $NF}')
   check ocs.user-id-md5 "$(pg_admin nextcloud <<<"select md5(uid) from oc_users")" "$got"
-  check ocs.version "$(src_run docker exec nextcloud curl -fsS http://localhost/status.php | jq -r .versionstring)" "$(gw_curl -H 'OCS-APIRequest: true' "https://$FQDN/ocs/v2.php/cloud/capabilities?format=json" | jq -r .ocs.data.version.string)"
+  if [ "$SOURCE_STOPPED" = 1 ]; then
+    if [ -f "$dir/version-string-source.txt" ]; then
+      sf=$(cat "$dir/version-string-source.txt")
+    else
+      sf=$(source_image_tag "$(source_image nextcloud)")
+      sf=${sf%-apache}
+    fi
+  else
+    sf=$(src_run docker exec nextcloud curl -fsS http://localhost/status.php | jq -r .versionstring)
+  fi
+  check ocs.version "$sf" "$(gw_curl -H 'OCS-APIRequest: true' "https://$FQDN/ocs/v2.php/cloud/capabilities?format=json" | jq -r .ocs.data.version.string)"
   echo "INFO working set during verify (MiB, kubelet summary API): $(mem_summary)"
   office_load "$uid" "$dir"
   if [ "${VERIFY_WRITE:-0}" = 1 ]; then write_test "$uid" "$dir"; fi
@@ -1200,9 +1237,9 @@ EOF
 }
 
 case "${1:-}" in
-  dump) shift; cmd_dump "$@" ;;
+  dump) source_dump cmd_dump "${2:-}" exited:nextcloud exited:nextcloud-cron exited:nextcloud-office "running:$SRC_PG" ;;
   restore) shift; cmd_restore "$@" ;;
   sample) shift; cmd_sample "$@" ;;
-  verify) shift; cmd_verify "$@" ;;
+  verify) shift; source_verify cmd_verify "$@" ;;
   *) usage ;;
 esac

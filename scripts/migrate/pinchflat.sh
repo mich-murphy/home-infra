@@ -43,6 +43,7 @@
 # sampled files through the Gateway, and what the pod can reach. It makes read requests only
 # and checks afterwards that the tables still equal the dump. It never sends the stored route
 # token: the app logs request parameters.
+# SOURCE_STOPPED=1: stop pinchflat, do not remove it; use for dump and verify.
 set -euo pipefail
 umask 077
 
@@ -199,7 +200,9 @@ cmd_dump() {
   t0=$(now)
   mkdir -p "$dir"
   chmod 700 "$dir"
-  [ "$(src_health)" = '{"status":"ok"}' ] || die "the original does not answer its healthcheck"
+  if [ "$SOURCE_STOPPED" = 0 ]; then
+    [ "$(src_health)" = '{"status":"ok"}' ] || die "the original does not answer its healthcheck"
+  fi
   log "database and -wal (read-only sudo tar, state compared before and after)"
   fetch_db "$dir/db.tar" || die "no consistent database copy after $ATTEMPTS attempts; run dump again"
   analyze_dump "$dir/db.tar" "$dir/summary.txt" "$dir/facts.part"
@@ -224,7 +227,11 @@ cmd_dump() {
     # shellcheck disable=SC2016
     src_get sudo -n sh -c 'cd "$1" && printf "logs files=%s mib=%s\n" "$(find logs -type f 2>/dev/null | wc -l)" "$(du -sm logs 2>/dev/null | cut -f1)"' _ "$SRC_VOL"
     # shellcheck disable=SC2016
-    src_get docker exec "$APP" sh -c 'printf "container-layer /tmp/pinchflat files=%s mib=%s\n" "$(find /tmp/pinchflat -type f 2>/dev/null | wc -l)" "$(du -sm /tmp/pinchflat 2>/dev/null | cut -f1)"'
+    if [ "$SOURCE_STOPPED" = 1 ]; then
+      echo 'container-layer /tmp/pinchflat: not read from an exited container'
+    else
+      src_get docker exec "$APP" sh -c 'printf "container-layer /tmp/pinchflat files=%s mib=%s\n" "$(find /tmp/pinchflat -type f 2>/dev/null | wc -l)" "$(du -sm /tmp/pinchflat 2>/dev/null | cut -f1)"'
+    fi
   } >"$dir/not-carried.txt"
   {
     echo "dumped_at=$(date -u +%FT%TZ)"
@@ -575,7 +582,8 @@ cmd_verify() {
   want=$(kv image "$dir/record.txt")
   check image.copy-equals-original-at-dump "$want" "$(timeout 60 kubectl get "deploy/$APP" -n "$NS" -o jsonpath='{.spec.template.spec.containers[0].image}')"
   check image.original-now-equals-dump "$want" "$(src_get docker inspect "$APP" --format '{{.Config.Image}}')"
-  check original-healthcheck '{"status":"ok"}' "$(src_health)"
+  if [ "$SOURCE_STOPPED" = 1 ]; then source_check_exited "$APP"
+  else check original-healthcheck '{"status":"ok"}' "$(src_health)"; fi
 
   echo "# through the Gateway (verified TLS, mode=$MODE)"
   if gw_wait; then got=yes; else got=no; fi
@@ -716,9 +724,9 @@ cmd_verify() {
 }
 
 case "${1:-}" in
-  dump) shift; cmd_dump "$@" ;;
+  dump) source_dump cmd_dump "${2:-}" "exited:$APP" ;;
   restore) shift; cmd_restore "$@" ;;
   sample) shift; cmd_sample "$@" ;;
-  verify) shift; cmd_verify "$@" ;;
+  verify) shift; source_verify cmd_verify "$@" ;;
   *) usage ;;
 esac

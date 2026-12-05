@@ -21,6 +21,7 @@
 # PRAGMA integrity_check on the laptop copy.
 #
 # Env: SAMPLE_MAX_MIB (default 300) size budget of `sample`.
+# SOURCE_STOPPED=1: stop audiobookshelf, do not remove it; use for dump and verify.
 set -euo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -102,8 +103,13 @@ cmd_dump() {
   need ssh sqlite3 jq shasum
   mkdir -p "$dir"
   chmod 700 "$dir"
-  status=$(src_run docker exec audiobookshelf wget -qO- http://127.0.0.1/status)
-  echo "server.version=$(jq -r .serverVersion <<<"$status")" >"$dir/summary.txt"
+  if [ "$SOURCE_STOPPED" = 1 ]; then
+    status=$(source_image_tag "$(source_image audiobookshelf)")
+    echo "server.version=${status#v}" >"$dir/summary.txt"
+  else
+    status=$(src_run docker exec audiobookshelf wget -qO- http://127.0.0.1/status)
+    echo "server.version=$(jq -r .serverVersion <<<"$status")" >"$dir/summary.txt"
+  fi
   fetch_live_db "$dir/$DB"
   summarize "$dir/$DB" >>"$dir/summary.txt"
 
@@ -396,10 +402,16 @@ cmd_verify() {
   trap verify_cleanup EXIT
 
   echo "# version"
-  status_src=$(src_run docker exec audiobookshelf wget -qO- http://127.0.0.1/status | jq -r .serverVersion)
+  if [ "$SOURCE_STOPPED" = 1 ]; then
+    source_check_exited audiobookshelf
+    status_src=$(source_image_tag "$(source_image audiobookshelf)")
+    check version.original-image-vs-dump "$(awk -F= '$1 == "server.version" { print $2 }' "$dir/summary.txt")" "${status_src#v}"
+  else
+    status_src=$(src_run docker exec audiobookshelf wget -qO- http://127.0.0.1/status | jq -r .serverVersion)
+  fi
   kubectl rollout status "deploy/$DEP" -n "$NS" --timeout=300s >/dev/null
   status_dst=$(copy_version)
-  check version.copy-vs-original "$status_src" "$status_dst"
+  if [ "$SOURCE_STOPPED" = 0 ]; then check version.copy-vs-original "$status_src" "$status_dst"; fi
   check version.copy-vs-dump "$(awk -F= '$1 == "server.version" { print $2 }' "$dir/summary.txt")" "$status_dst"
 
   echo "# the copy's database, read from the running pod, against the record made at dump time ($(cat "$dir/dumped-at.txt"))"
@@ -510,9 +522,9 @@ cmd_verify() {
 }
 
 case ${1:-} in
-  dump) shift; cmd_dump "$@" ;;
+  dump) source_dump cmd_dump "${2:-}" exited:audiobookshelf ;;
   restore) shift; cmd_restore "$@" ;;
   sample) shift; cmd_sample "$@" ;;
-  verify) shift; cmd_verify "$@" ;;
+  verify) shift; source_verify cmd_verify "$@" ;;
   *) usage ;;
 esac

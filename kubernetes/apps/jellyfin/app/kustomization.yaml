@@ -6,6 +6,11 @@ resources:
   - app.yaml
   - httproute.yaml
   - networkpolicy.yaml
-  # Parallel-run guard: uncomment at cutover only (metadata providers, plugin
-  # repositories, subtitle service; see the file).
+  # Verify the held copy before stopping the original. At cutover, with the
+  # original stopped, remove both media readOnly flags in app.yaml and `ro`
+  # from the prod jellyfin-media PV. Roll the pod so the options take effect
+  # on remount; leave music read-only. Restore with HOLD_TASKS=0 to clear the
+  # task hold once the full library is available.
+  # Uncomment below only at cutover (metadata providers, plugin repositories,
+  # subtitle service; see the file).
   # - egress-internet.yaml

@@ -18,6 +18,8 @@ spec:
     type: DirectoryOrCreate
 ---
 # Sample of the `media` subdirectory of the media export (movies, tv, youtube).
+# ReadOnlyMany matches the prebound claim, but does not enforce read-only I/O.
+# The Jellyfin pod's media readOnly flags hold this hostPath until cutover.
 apiVersion: v1
 kind: PersistentVolume
 metadata:

@@ -18,6 +18,8 @@
 #
 # Env: LONG_SECONDS (default 95, 0 skips) how long verify holds a _changes request
 #      open through the Gateway; SAMPLE (default 25) documents compared per database.
+# SOURCE_STOPPED=1: stop couchdb, do not remove it. Cold dump and verify
+# run a network-disabled local reader on a throwaway copy of the archive.
 set -euo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -87,12 +89,54 @@ summary() {
   done <"$out/dbs.txt"
 }
 
+# The stopped database cannot serve its logical snapshot. Open only the
+# archived copy in the same image, on an anonymous volume, with no network.
+COLD_READER=
+cold_reader_stop() {
+  [ -z "$COLD_READER" ] || docker rm -fv "$COLD_READER" >/dev/null 2>&1 || true
+}
+# shellcheck disable=SC2016 # credentials are the local reader's, expanded there
+cold_api() { docker exec "$COLD_READER" sh -c 'exec curl -fsS -u "$COUCHDB_USER:$COUCHDB_PASSWORD" "http://127.0.0.1:5984$1"' _ "$1"; }
+cold_reader_start() {
+  local archive=$1 image uuid n
+  need docker openssl
+  image=$(source_image couchdb)
+  [ -n "$image" ] || die 'no source image for cold CouchDB reader'
+  # The existing deployment carries the original's public server UUID. Keep
+  # the same root identity comparison when the archive is opened offline.
+  uuid=$(awk '$1 == "uuid" && $2 == "=" && $3 ~ /^[a-f0-9]+$/ {print $3}' "$HERE/../../kubernetes/apps/couchdb/app/app.yaml")
+  [[ "$uuid" =~ ^[a-f0-9]{32}$ ]] || die 'missing declared CouchDB identity'
+  COLD_READER=$(COUCHDB_PASSWORD=$(openssl rand -hex 20) docker run -d --network none \
+    -e COUCHDB_USER=localreader -e COUCHDB_PASSWORD --entrypoint sh "$image" -c 'exec sleep 3600')
+  docker exec -i "$COLD_READER" tar -C /opt/couchdb/data -xf - <"$archive" 2>/dev/null
+  # shellcheck disable=SC2016 # the UUID is a parameter in the container shell
+  docker exec "$COLD_READER" sh -c 'printf "[couchdb]\nuuid = %s\n" "$1" > /opt/couchdb/etc/local.d/10-migrate.ini' _ "$uuid"
+  docker exec -d "$COLD_READER" docker-entrypoint.sh /opt/couchdb/bin/couchdb
+  for n in $(seq 1 60); do
+    if cold_api /_up 2>/dev/null | jq -e '.status == "ok"' >/dev/null 2>&1; then return 0; fi
+    sleep 1
+  done
+  die 'offline CouchDB reader did not become ready'
+}
+
 cmd_dump() {
   local dir=${1:-} attempt rc
   [ -n "$dir" ] || usage
   need ssh jq shasum awk
   mkdir -p "$dir"
   chmod 700 "$dir"
+  if [ "$SOURCE_STOPPED" = 1 ]; then
+    trap cold_reader_stop EXIT
+    src_run sudo -n tar -C "$SRC_DATA" -cf - .shards shards _dbs.couch _nodes.couch >"$dir/data.tar" 2>/dev/null
+    cold_reader_start "$dir/data.tar"
+    snapshot cold_api "$dir/snapshot"
+    summary "$dir/snapshot" >"$dir/summary.txt"
+    date -u +%Y-%m-%dT%H:%M:%SZ >"$dir/dumped-at.txt"
+    shasum -a 256 "$dir/data.tar" | cut -c1-16 >"$dir/data.tar.sha256"
+    echo 'attempts=1' >"$dir/record.txt"
+    log 'cold CouchDB archive read in one attempt; snapshot recorded from offline reader'
+    return 0
+  fi
   for attempt in 1 2 3; do
     log "attempt $attempt: reading the source's document list (GET only)"
     snapshot src_api "$dir/snapshot"
@@ -218,6 +262,7 @@ cors_effect() {
 
 verify_cleanup() {
   dst_req DELETE "/$TMPDB" >/dev/null 2>&1 || true
+  cold_reader_stop
   rm -rf "$WORK"
 }
 
@@ -238,15 +283,22 @@ cmd_verify() {
     act=$(awk -F= -v k="$k" '$1 == k { print substr($0, length(k) + 2) }' "$WORK/copy-summary.txt")
     check "$k" "$exp" "$act"
   done <"$dir/summary.txt"
-  check "version.live-source" "$(src_api / | jq -r .version)" "$(jq -r .version <"$WORK/copy/root.json")"
-
-  echo "# the original's live values, for context only (the user's devices keep editing it)"
-  src_api /obsidian | jq -r '"live source obsidian: doc_count=\(.doc_count) doc_del_count=\(.doc_del_count) update_seq=\(.update_seq | split("-")[0])"'
-  snapshot src_api "$WORK/live"
-  if [ "$(awk -F= '$1 ~ /docs-sha256$/' "$dir/summary.txt")" = "$(summary "$WORK/live" | awk -F= '$1 ~ /docs-sha256$/')" ]; then
-    echo "live source document list is identical to the dump-time record"
+  local sample_api=src_api
+  if [ "$SOURCE_STOPPED" = 1 ]; then
+    source_check_exited couchdb
+    [ "$(shasum -a 256 <"$dir/data.tar" | cut -c1-16)" = "$(cat "$dir/data.tar.sha256")" ] || die 'CouchDB archive does not match its record'
+    cold_reader_start "$dir/data.tar"
+    sample_api=cold_api
   else
-    echo "live source document list has changed since the dump (expected if the user edited notes)"
+    check "version.live-source" "$(src_api / | jq -r .version)" "$(jq -r .version <"$WORK/copy/root.json")"
+    echo "# the original's live values, for context only (the user's devices keep editing it)"
+    src_api /obsidian | jq -r '"live source obsidian: doc_count=\(.doc_count) doc_del_count=\(.doc_del_count) update_seq=\(.update_seq | split("-")[0])"'
+    snapshot src_api "$WORK/live"
+    if [ "$(awk -F= '$1 ~ /docs-sha256$/' "$dir/summary.txt")" = "$(summary "$WORK/live" | awk -F= '$1 ~ /docs-sha256$/')" ]; then
+      echo "live source document list is identical to the dump-time record"
+    else
+      echo "live source document list has changed since the dump (expected if the user edited notes)"
+    fi
   fi
 
   echo "# sample of documents, full bodies at the recorded revision, hashed on both sides"
@@ -255,7 +307,7 @@ cmd_verify() {
     while IFS=$'\t' read -r id rev; do
       n=$((n + 1))
       enc=$(jq -rn --arg i "$id" '$i | @uri')
-      src_h=$(src_api "/$db/$enc?rev=$rev" 2>/dev/null | jq -S -c . | h16 || true)
+      src_h=$("$sample_api" "/$db/$enc?rev=$rev" 2>/dev/null | jq -S -c . | h16 || true)
       dst_h=$(dst_api "/$db/$enc?rev=$rev" 2>/dev/null | jq -S -c . | h16 || true)
       if [ "$src_h" = "$dst_h" ]; then ok=$((ok + 1)); else bad="$bad $(printf %s "$id" | h16)"; fi
     done < <(sample_lines "$dir/snapshot/docs-$db.tsv" "$SAMPLE")
@@ -316,13 +368,25 @@ cmd_verify() {
       else
         set -- -i -H "Origin: $o" "https://$FQDN/"
       fi
-      src_h=$(curl -sS -m 20 "$@" | cors_view)
-      dst_h=$(gw_curl "$@" | cors_view)
-      check "cors.${t}[$o]" "$(cors_effect "$t" "$o" <<<"$src_h")" "$(cors_effect "$t" "$o" <<<"$dst_h")"
-      if [ "$src_h" != "$dst_h" ]; then
-        echo "  raw headers differ (informational):"
-        echo "  original:"; printf '    %s\n' "${src_h//$'\n'/$'\n'    }"
-        echo "  copy:"; printf '    %s\n' "${dst_h//$'\n'/$'\n'    }"
+      if [ "$SOURCE_STOPPED" = 1 ]; then
+        dst_h=$(gw_curl "$@" | cors_view)
+        if [ "$o" = https://disallowed.example ]; then
+          src_h='origin=none credentials=n/a'
+          [ "$t" != preflight ] || src_h+=' put-allowed=no headers-allowed=no'
+        else
+          src_h="origin=$o credentials=true"
+          [ "$t" != preflight ] || src_h+=' put-allowed=yes headers-allowed=yes'
+        fi
+        check "cors.${t}[$o]" "$src_h" "$(cors_effect "$t" "$o" <<<"$dst_h")"
+      else
+        src_h=$(curl -sS -m 20 "$@" | cors_view)
+        dst_h=$(gw_curl "$@" | cors_view)
+        check "cors.${t}[$o]" "$(cors_effect "$t" "$o" <<<"$src_h")" "$(cors_effect "$t" "$o" <<<"$dst_h")"
+        if [ "$src_h" != "$dst_h" ]; then
+          echo "  raw headers differ (informational):"
+          echo "  original:"; printf '    %s\n' "${src_h//$'\n'/$'\n'    }"
+          echo "  copy:"; printf '    %s\n' "${dst_h//$'\n'/$'\n'    }"
+        fi
       fi
     done
   done
@@ -332,8 +396,8 @@ cmd_verify() {
 }
 
 case ${1:-} in
-  dump) shift; cmd_dump "$@" ;;
+  dump) source_dump cmd_dump "${2:-}" exited:couchdb ;;
   restore) shift; cmd_restore "$@" ;;
-  verify) shift; cmd_verify "$@" ;;
+  verify) shift; source_verify cmd_verify "$@" ;;
   *) usage ;;
 esac

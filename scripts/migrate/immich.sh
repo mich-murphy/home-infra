@@ -28,6 +28,8 @@
 # Until cutover the copy runs the API worker only (IMMICH_WORKERS_INCLUDE=api) on a read-only
 # photos mount: the job worker would write thumbnails, transcodes and backups into the dataset
 # the original still owns.
+# SOURCE_STOPPED=1: stop immich and immich-ml, do not remove them; keep
+# immich-postgres running for dump and verify. Valkey is not read.
 set -euo pipefail
 umask 077
 
@@ -119,8 +121,14 @@ cmd_dump() {
   : >"$rec"
   chmod 600 "$rec"
 
-  log "version of the original (curl inside its container)"
-  src_get docker exec "$SRC_APP" curl -fsS http://localhost:2283/api/server/version | version_field >"$dir/version-source.txt"
+  if [ "$SOURCE_STOPPED" = 1 ]; then
+    local version
+    version=$(source_image_tag "$(source_image "$SRC_APP")")
+    printf '%s\n' "${version#v}" >"$dir/version-source.txt"
+  else
+    log "version of the original (curl inside its container)"
+    src_get docker exec "$SRC_APP" curl -fsS http://localhost:2283/api/server/version | version_field >"$dir/version-source.txt"
+  fi
   cat "$dir/version-source.txt"
   # shellcheck disable=SC2016  # expanded in the container
   [ "$(src_get docker exec "$SRC_PG" sh -c 'echo "$POSTGRES_USER/$POSTGRES_DB"')" = postgres/immich ] ||
@@ -553,9 +561,16 @@ cmd_verify() {
   echo "INFO before cutover: IMMICH_WORKERS_INCLUDE=$(kubectl get "deploy/$DEP" -n "$NS" -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="IMMICH_WORKERS_INCLUDE")].value}') (no job worker), photos mount readOnly=$(kubectl get "deploy/$DEP" -n "$NS" -o jsonpath='{.spec.template.spec.containers[0].volumeMounts[?(@.name=="photos")].readOnly}')"
 
   echo "# version: original (curl inside its container) against the dump and the copy (through the Gateway)"
-  vs=$(src_get docker exec "$SRC_APP" curl -fsS http://localhost:2283/api/server/version | version_field)
-  check version.original-now-vs-dump "$(cat "$dir/version-source.txt")" "$vs"
-  check version.copy-vs-original "$vs" "$(gw_curl "https://$FQDN/api/server/version" | version_field)"
+  if [ "$SOURCE_STOPPED" = 1 ]; then
+    source_check_exited "$SRC_APP" immich-ml
+    vs=$(source_image_tag "$(source_image "$SRC_APP")")
+    check version.original-image-vs-dump "$(cat "$dir/version-source.txt")" "${vs#v}"
+    check version.copy-vs-dump "$(cat "$dir/version-source.txt")" "$(gw_curl "https://$FQDN/api/server/version" | version_field)"
+  else
+    vs=$(src_get docker exec "$SRC_APP" curl -fsS http://localhost:2283/api/server/version | version_field)
+    check version.original-now-vs-dump "$(cat "$dir/version-source.txt")" "$vs"
+    check version.copy-vs-original "$vs" "$(gw_curl "https://$FQDN/api/server/version" | version_field)"
+  fi
 
   echo "# database: the dump is restored (tables and rows, no indexes) into a scratch database in the copy's own server and rendered by the same binary as the copy"
   printf 'set client_min_messages = warning;\ndrop database if exists %s with (force);\ncreate database %s template template0;\n' "$SCRATCH_DB" "$SCRATCH_DB" | pg_admin postgres >/dev/null
@@ -762,9 +777,9 @@ EOF
 }
 
 case "${1:-}" in
-  dump) shift; cmd_dump "$@" ;;
+  dump) source_dump cmd_dump "${2:-}" "exited:$SRC_APP" exited:immich-ml "running:$SRC_PG" ;;
   restore) shift; cmd_restore "$@" ;;
   sample) shift; cmd_sample "$@" ;;
-  verify) shift; cmd_verify "$@" ;;
+  verify) shift; source_verify cmd_verify "$@" ;;
   *) usage ;;
 esac

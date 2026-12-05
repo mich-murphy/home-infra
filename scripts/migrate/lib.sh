@@ -94,3 +94,94 @@ on_claim() {
   root=$({ kubectl exec -n "$1" "$2" -- cat /proc/self/mountinfo 2>/dev/null || true; } | awk -v d="$3" "$MOUNT_AWK")
   if [ -n "$pv" ] && [[ "$root" == *"$pv"* ]]; then echo yes; else echo no; fi
 }
+
+# Cold cutover: inspect stopped containers without exec. Compare the container
+# identity and timestamps as well as its state to detect a restart between reads.
+SOURCE_STOPPED=${SOURCE_STOPPED:-0}
+source_validate_mode() {
+  case $SOURCE_STOPPED in 0|1) ;; *) die 'SOURCE_STOPPED must be 0 or 1' ;; esac
+}
+source_state() {
+  local format='{{.State.Status}} {{.Id}} {{.State.StartedAt}} {{.State.FinishedAt}} {{.RestartCount}}'
+  src_run docker inspect --format "$format" "$1" 2>/dev/null ||
+    src_run docker inspect --format "$format" "$1" 2>/dev/null
+}
+source_guard() {
+  local spec state name want
+  for spec; do
+    name=${spec#*:}
+    want=${spec%%:*}
+    state=$(source_state "$name") || die "$name: cannot inspect original; refusing cold dump"
+    [[ "$state" == "$want "* ]] || die "$name: original must be $want; refusing cold dump"
+    printf '%s\n' "$state"
+  done
+}
+source_check_exited() {
+  local name state actual
+  for name; do
+    state=$(source_state "$name") || state=unavailable
+    actual=${state%% *}
+    check "$name.original-is-exited" exited "$actual"
+  done
+}
+source_image() { src_run docker inspect --format '{{.Config.Image}}' "$1" 2>/dev/null; }
+source_image_tag() {
+  local image=${1%%@*}
+  [[ ${image##*/} == *:* ]] || die 'cold dump requires a versioned source image'
+  printf '%s\n' "${image##*:}"
+}
+
+# Refuse before touching the destination. Stage locally so a failed transfer or
+# an original that changed state cannot publish a partial cold dump.
+source_dump() (
+  local fn=$1 dir=$2 before after stage
+  shift 2
+  source_validate_mode
+  if [ "$SOURCE_STOPPED" = 0 ]; then "$fn" "$dir"; return; fi
+  [ -n "$dir" ] || usage
+  before=$(source_guard "$@") || exit 1
+  umask 077
+  mkdir -p "$dir"
+  [ -z "$(find "$dir" -mindepth 1 -maxdepth 1 -print -quit)" ] || die 'cold dump destination must be empty'
+  stage=$(mktemp -d "$dir/.cold.XXXXXX")
+  trap 'rm -rf -- "$stage"' EXIT
+  ("$fn" "$stage")
+  after=$(source_guard "$@") || exit 1
+  [ "$before" = "$after" ] || die 'original container state changed during cold dump'
+  printf 'source_stopped=1\n' >>"$stage/record.txt"
+  mv -- "$stage"/* "$dir/"
+)
+
+source_verify() {
+  source_validate_mode
+  if [ "$SOURCE_STOPPED" = 0 ]; then "$@"; return; fi
+  ("$@") | {
+    local line result=0
+    while IFS= read -r line || [ -n "$line" ]; do
+      printf '%s\n' "$line"
+      case $line in RESULT:*) result=1 ;; esac
+    done
+    if [ "$result" = 0 ]; then echo 'RESULT: verify aborted'; return 1; fi
+  }
+}
+
+# On clean SQLite shutdown the WAL/index can disappear. Missing mandatory
+# members still fail; carry a WAL if it is present (including after a crash).
+source_sqlite_files() {
+  # shellcheck disable=SC2016 # the script expands on the source host
+  src_run sudo -n sh -c 'mode=$1; cd "$2" || exit; shift 2
+    n=$#
+    while [ "$n" -gt 0 ]; do
+      f=$1; shift; n=$((n-1))
+      if [ ! -e "$f" ]; then
+        case "$f" in *-wal|*-shm) continue;; *) exit 1;; esac
+      fi
+      if [ "$mode" = state ]; then
+        size=$(stat -c %s "$f") && mtime=$(stat -c %.9Y "$f") && sum=$(sha256sum <"$f") || exit 1
+        printf "%s %s %s %s\n" "$f" "$size" "$mtime" "${sum%% *}"
+      else
+        set -- "$@" "$f"
+      fi
+    done
+    if [ "$mode" = tar ]; then exec tar -cf - -- "$@"; fi' _ "$@" 2>/dev/null
+}
