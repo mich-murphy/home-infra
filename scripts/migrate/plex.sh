@@ -104,14 +104,14 @@ DBC=
 dumpdb_start() { # <image> <tar>...
   export DOCKER_HOST=${DOCKER_HOST:-unix://$HOME/.orbstack/run/docker.sock}
   DBC=plex-migrate-db-$$
-  docker rm -f "$DBC" >/dev/null 2>&1 || true
+  docker rm -fv "$DBC" >/dev/null 2>&1 || true
   docker run -d --name "$DBC" --network none --read-only \
     --tmpfs "/w:uid=$RUN_UID,gid=$RUN_UID,mode=0700,size=4g" --user "$RUN_UID:$RUN_UID" \
     --cap-drop ALL --security-opt no-new-privileges --entrypoint /bin/sleep "$1" 3600 >/dev/null
   cat "${@:2}" | docker exec -i "$DBC" tar -C /w -i -xf -
 }
 dumpdb_stop() {
-  [ -z "$DBC" ] || docker rm -f "$DBC" >/dev/null 2>&1 || true
+  [ -z "$DBC" ] || docker rm -fv "$DBC" >/dev/null 2>&1 || true
   DBC=
 }
 # dumpdb_sql <sql>: run SQL on the dumped library database. The output can hold personal data.
