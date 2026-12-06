@@ -8,3 +8,5 @@ resources:
   # Parallel-run guard: uncomment at cutover only (plex.tv, TMDB and the other
   # names listed in the file).
   # - egress-internet.yaml
+  # Enable only at this caller's cutover, after its isolated verify and once the backends are ready.
+  # - routes.yaml

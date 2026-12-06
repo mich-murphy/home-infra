@@ -1,0 +1,119 @@
+# Cutover only: keep the stored Compose names; permit only the matching workloads and ports.
+apiVersion: v1
+kind: Service
+metadata:
+  name: plex
+  namespace: seerr
+spec:
+  type: ExternalName
+  externalName: plex.plex.svc.cluster.local
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: radarr
+  namespace: seerr
+spec:
+  type: ExternalName
+  externalName: radarr.arrs.svc.cluster.local
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sonarr
+  namespace: seerr
+spec:
+  type: ExternalName
+  externalName: sonarr.arrs.svc.cluster.local
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: seerr-to-stored-backends
+  namespace: seerr
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: seerr
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: plex
+            k8s:io.kubernetes.pod.namespace: plex
+      toPorts:
+        - ports:
+            - port: "32400"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: radarr
+            k8s:io.kubernetes.pod.namespace: arrs
+      toPorts:
+        - ports:
+            - port: "7878"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: sonarr
+            k8s:io.kubernetes.pod.namespace: arrs
+      toPorts:
+        - ports:
+            - port: "8989"
+              protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: plex-from-seerr
+  namespace: plex
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: plex
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: seerr
+            k8s:io.kubernetes.pod.namespace: seerr
+      toPorts:
+        - ports:
+            - port: "32400"
+              protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: radarr-from-seerr
+  namespace: arrs
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: radarr
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: seerr
+            k8s:io.kubernetes.pod.namespace: seerr
+      toPorts:
+        - ports:
+            - port: "7878"
+              protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: sonarr-from-seerr
+  namespace: arrs
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: sonarr
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: seerr
+            k8s:io.kubernetes.pod.namespace: seerr
+      toPorts:
+        - ports:
+            - port: "8989"
+              protocol: TCP

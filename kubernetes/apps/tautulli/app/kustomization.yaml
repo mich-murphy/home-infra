@@ -7,3 +7,5 @@ resources:
   - networkpolicy.yaml
   # Parallel-run guard: uncomment at cutover only (plex.tv, GitHub, Plex, notifiers).
   # - egress-internet.yaml
+  # Enable only at this caller's cutover, after its isolated verify and once the backends are ready.
+  # - routes.yaml

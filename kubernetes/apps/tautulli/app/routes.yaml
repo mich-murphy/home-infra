@@ -1,0 +1,47 @@
+# Cutover only: keep the stored Compose names; permit only the matching workloads and ports.
+apiVersion: v1
+kind: Service
+metadata:
+  name: plex
+  namespace: tautulli
+spec:
+  type: ExternalName
+  externalName: plex.plex.svc.cluster.local
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: tautulli-to-stored-backends
+  namespace: tautulli
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: tautulli
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: plex
+            k8s:io.kubernetes.pod.namespace: plex
+      toPorts:
+        - ports:
+            - port: "32400"
+              protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: plex-from-tautulli
+  namespace: plex
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: plex
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: tautulli
+            k8s:io.kubernetes.pod.namespace: tautulli
+      toPorts:
+        - ports:
+            - port: "32400"
+              protocol: TCP

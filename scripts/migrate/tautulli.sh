@@ -5,6 +5,7 @@
 #   MIGRATE_SOURCE_HOST=user@host tautulli.sh dump <dir>
 #   tautulli.sh restore <dir>
 #   MIGRATE_SOURCE_HOST=user@host tautulli.sh verify <dir>
+#   VERIFY_ROUTES=1 (verify) checks the saved Plex route.
 #
 # What is carried (and why): tautulli.db with its -wal and -shm, and config.ini.
 # Not carried, recorded as counts in not-carried.txt: backups/ (the app's own
@@ -272,6 +273,36 @@ wait_status() {
 # api <cmd[&param=value]>: authenticated read; the key travels in $WORK/hdr only.
 api() { gw_curl "https://$FQDN/api/v2?cmd=$1" 2>/dev/null || true; }
 
+verify_routes() {
+  local status
+  # Use PmsConnect.get_libraries_list's GET with the saved token, without
+  # importing Tautulli or invoking a refresh that updates the local database.
+  status=$(kubectl exec -n "$NS" "$1" -- python3 -I -c '
+from configparser import ConfigParser
+from http.client import HTTPConnection
+
+try:
+    config = ConfigParser(interpolation=None)
+    config.read("/config/config.ini")
+    pms = config["PMS"]
+    url = pms.get("pms_url", "").rstrip("/")
+    if (pms["pms_ip"] != "plex" or pms.getint("pms_port") != 32400 or pms.getboolean("pms_ssl")
+            or url not in ("", "http://plex:32400")):
+        print("unexpected-target")
+    elif not pms["pms_token"]:
+        print("missing-key")
+    else:
+        conn = HTTPConnection(pms["pms_ip"], pms.getint("pms_port"), timeout=5)
+        conn.request("GET", "/library/sections", headers={"X-Plex-Token": pms["pms_token"]})
+        print(conn.getresponse().status)
+        conn.close()
+except OSError:
+    print("000")
+except Exception:
+    print("probe-error")' 2>/dev/null) || status=probe-error
+  check tautulli.routes.plex 200 "$status"
+}
+
 # flat <config.ini>: one sorted "section.key=value" line per setting.
 flat() {
   awk '/^\[/ { s = $0; next } /^[A-Za-z0-9_]+ = / { k = $1; sub(/^[^=]*= ?/, ""); print s "." k "=" $0 }' "$1" | LC_ALL=C sort
@@ -420,6 +451,7 @@ cmd_verify() {
   elif [ "$SOURCE_STOPPED" = 0 ]; then
     echo "INFO live source: no consistent copy after $ATTEMPTS attempts (the original was writing); skipped"
   fi
+  if [ "${VERIFY_ROUTES:-0}" = 1 ]; then verify_routes "$pod"; fi
   n=$FAILS
 
   if [ "$n" -gt 0 ]; then echo "RESULT: $n check(s) FAILED"; exit 1; fi

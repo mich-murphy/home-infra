@@ -14,3 +14,5 @@ resources:
   #    lidarr.yaml, and the `ro` mount option on the two prod volumes;
   # 2. uncomment egress-internet.yaml (indexers, metadata, artwork).
   # - egress-internet.yaml
+  # Enable only at this caller's cutover, after its isolated verify and once the backends are ready.
+  # - routes.yaml

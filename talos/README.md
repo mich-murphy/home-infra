@@ -143,7 +143,7 @@ Direct from the SRV VLAN, or by tunnel through a host on it:
 ssh -N -L 50000:10.77.20.20:50000 -L 6443:10.77.20.20:6443 <srv-host>
 ```
 
-Tunnelled: `talosctl config endpoint 127.0.0.1` and `config node 127.0.0.1`; kubectl uses `https://127.0.0.1:6443`. The certificates carry `127.0.0.1`, so both work. Direct: endpoint and node `10.77.20.20`.
+Tunnelled: `talosctl config endpoint 127.0.0.1` and `talosctl config node 10.77.20.20` (the endpoint is the tunnel, the node stays the target, as in step 7); kubectl uses `https://127.0.0.1:6443`. The certificates carry `127.0.0.1`, so both work. Direct: endpoint and node `10.77.20.20`.
 
 ### 7. Bootstrap
 
@@ -159,7 +159,9 @@ Run `bootstrap` once only. The kubeconfig server is `https://10.77.20.20:6443`; 
 
 ### 8. Cilium: within about 10 minutes
 
-After bootstrap Talos waits at "node not ready" because there is no CNI. The Talos docs give about 10 minutes before the node retries (`https://docs.siderolabs.com/kubernetes-guides/cni/deploying-cilium.md`). Install Cilium now from `kubernetes/` (the Flux worker owns this) with the Gateway API CRDs first, `k8sServiceHost: localhost`, `k8sServicePort: 7445`. If the window passes, the retry is harmless: install anyway.
+After bootstrap Talos waits at "node not ready" because there is no CNI. The Talos docs give about 10 minutes before the node retries (`https://docs.siderolabs.com/kubernetes-guides/cni/deploying-cilium.md`). Install Cilium now, as `install_cilium` in `scripts/dev-cluster.sh` does on dev (the Gateway API CRDs first, then the Helm release that Flux later adopts), with `k8sServiceHost: localhost`, `k8sServicePort: 7445`. If the window passes, the retry is harmless: install anyway.
+
+Flux comes after that and nothing here installs it: create the bootstrap Secret (`kubernetes/README.md`, "Prod bootstrap secret"), install the Flux Operator as `install_flux` in `scripts/dev-cluster.sh` does, then `kubectl apply -k kubernetes/bootstrap/prod`. **Not run on prod, and do not run it yet:** that last step reconciles every app under `kubernetes/apps` at once (about 5 GiB of memory requests, and apps starting before their data is restored). A per-app gate is an open item in `docs/kubernetes-migration.md` ("Prod blockers").
 
 ### 9. Health checks
 

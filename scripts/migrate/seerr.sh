@@ -5,6 +5,7 @@
 #   MIGRATE_SOURCE_HOST=user@host seerr.sh dump <dir>
 #   seerr.sh restore <dir>
 #   MIGRATE_SOURCE_HOST=user@host seerr.sh verify <dir>
+#   VERIFY_ROUTES=1 (verify) checks the saved Plex, Radarr and Sonarr routes.
 #
 # What is copied: settings.json and db/db.sqlite3 with its -wal and -shm, in one
 # `sudo tar` stream. Left out, on purpose:
@@ -354,6 +355,52 @@ fetch_status() {
 
 gw_code() { gw_curl -o /dev/null -w '%{http_code}' "$@" 2>/dev/null || echo 000; }
 
+verify_routes() {
+  local pod=$1 backend statuses
+  for backend in plex radarr sonarr; do
+    # The Plex settings test changes settings. Use the scanner's admin token
+    # for a direct library listing instead. The arr tests start with system/status.
+    # No redirect or non-Compose destination can receive a stored credential.
+    # shellcheck disable=SC2016  # expanded by Node inside the caller pod
+    statuses=$(kubectl exec -n "$NS" "$pod" -- node --no-warnings -e '
+const settings = require("/app/config/settings.json");
+const backend = process.argv[1];
+const ports = { plex: 32400, radarr: 7878, sonarr: 8989 };
+async function probe() {
+  const plex = backend === "plex";
+  const rows = plex ? [settings.plex] : settings[backend];
+  if (!rows.length) return "missing";
+  const codes = [];
+  for (const row of rows) {
+    if ((plex ? row.ip : row.hostname) !== backend || row.port !== ports[backend] || row.useSsl || row.baseUrl) {
+      codes.push("unexpected-target");
+      continue;
+    }
+    let key = row.apiKey;
+    if (plex) {
+      const { DatabaseSync } = require("node:sqlite");
+      const db = new DatabaseSync("/app/config/db/db.sqlite3", { readOnly: true });
+      key = db.prepare("SELECT plexToken FROM user WHERE id = 1").get()?.plexToken;
+      db.close();
+    }
+    if (!key) { codes.push("missing-key"); continue; }
+    try {
+      const path = plex ? "/library/sections" : "/api/v3/system/status";
+      const response = await fetch(`http://${backend}:${row.port}${path}`, {
+        headers: { [plex ? "X-Plex-Token" : "X-Api-Key"]: key },
+        redirect: "manual", signal: AbortSignal.timeout(5000),
+      });
+      codes.push(String(response.status));
+      if (response.body) await response.body.cancel();
+    } catch { codes.push("000"); }
+  }
+  return codes.every(code => code === "200") ? "200" : [...new Set(codes)].join(",");
+}
+probe().then(console.log).catch(() => console.log("probe-error"));' "$backend" 2>/dev/null) || statuses=probe-error
+    check "seerr.routes.$backend" 200 "$statuses"
+  done
+}
+
 verify_exit() {
   local rc=$1
   verify_cleanup
@@ -506,6 +553,7 @@ sys.exit(not (len(jobs) == 1 and jobs[0]["cronSchedule"] == date and jobs[0]["ru
     check gw.auth.availability-sync-held yes "$act"
   fi
   rm -f "$WORK/hdr"
+  if [ "${VERIFY_ROUTES:-0}" = 1 ]; then verify_routes "$pod"; fi
 
   reported=1
   if [ "$FAILS" -gt 0 ]; then echo "RESULT: $FAILS check(s) FAILED"; exit 1; fi

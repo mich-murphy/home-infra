@@ -7,6 +7,8 @@
 #   arrs.sh restore <dir>
 #   arrs.sh sample <dir>                                   # DEV ONLY
 #   MIGRATE_SOURCE_HOST=user@host arrs.sh verify <dir>
+#   VERIFY_ROUTES=1 (verify) checks Radarr and Sonarr's Plex and Jellyfin routes.
+#     Run before enabling arrs internet egress: the native Plex test tries plex.tv too.
 #   APPS="radarr sonarr" limits any command to some of the four.
 #
 # What is carried per app (and why): <app>.db with its -wal and -shm and config.xml (the
@@ -458,6 +460,60 @@ gw_json() { # <jq filter> <curl args...>
 }
 # pod_curl <app> <curl args...>: the HTTP status from the app's own curl (000 = no connection).
 pod_curl() { kubectl exec -n "$NS" "deploy/$1" -- curl -s -o /dev/null -m 5 -w '%{http_code}' "${@:2}" 2>/dev/null || true; }
+
+verify_routes() {
+  local app=$1 port=$2 backend status egress expected=204 plex_isolated=no
+  # Radarr returns NoContent; the same Sonarr test returns an empty JSON object.
+  if [ "$app" = sonarr ]; then expected=200; fi
+  # SchemaBuilder masks saved credentials. Posting one saved provider to the
+  # native test resolves its mask internally without saving any settings.
+  # PlexServer.Test attempts plex.tv before its local library GET. Never let
+  # that keepalive reach the internet; refuse if the cutover policy is on or
+  # the API did not establish its absence. MediaBrowser's test only does a GET.
+  if ! egress=$(kubectl get cnp apps-egress-internet -n "$NS" --ignore-not-found -o name 2>/dev/null) || [ -n "$egress" ]; then
+    check "$app.routes.plex" "$expected" internet-isolation-not-established
+  else
+    plex_isolated=yes
+  fi
+  for backend in plex jellyfin; do
+    if [ "$backend" = plex ] && [ "$plex_isolated" != yes ]; then continue; fi
+    # shellcheck disable=SC2016  # expanded in the caller pod
+    status=$(kubectl exec -n "$NS" "deploy/$app" -- bash -c '
+      set -eu
+      case $2 in
+        plex) impl=PlexServer; port=32400; field=authToken; path=/library/sections ;;
+        jellyfin) impl=MediaBrowser; port=8096; field=apiKey; path=/System/Configuration ;;
+        *) exit 1 ;;
+      esac
+      local_key=$(sed -n "s|.*<ApiKey>\([^<]*\)</ApiKey>.*|\1|p" /config/config.xml)
+      [ -n "$local_key" ]
+      api="http://127.0.0.1:$1/api/v3/notification"
+      if ! record=$(printf "X-Api-Key: %s\n" "$local_key" | curl -fsS -m 5 -H @- "$api" |
+        jq -ec --arg impl "$impl" --arg host "$2" --argjson port "$port" --arg field "$field" '\''
+          [.[] | select(.implementation == $impl and .id > 0) | . as $record
+          | (.fields | map({key: .name, value}) | from_entries) as $f
+          | select($f.host == $host and $f.port == $port and $f.useSsl == false and ($f.urlBase // "") == "")
+          | select($f[$field] == "********") | $record]
+          | select(length == 1) | .[0]
+        '\''); then
+        echo unexpected-target-or-key
+        exit 0
+      fi
+      # Do not invoke the native test if the protected endpoint is unreachable
+      # or does not challenge an unauthenticated caller.
+      code=$(curl -s -o /dev/null -m 5 -w "%{http_code}" "http://$2:$port$path") || true
+      case $code in
+        401) ;;
+        000|"") echo 000; exit 0 ;;
+        *) printf "unexpected-challenge-%s\n" "$code"; exit 0 ;;
+      esac
+      curl -s -o /dev/null -m 120 -w "%{http_code}" -H @/dev/fd/3 \
+        -H "Content-Type: application/json" --data-binary @- "$api/test" \
+        3< <(printf "X-Api-Key: %s\n" "$local_key") <<< "$record" || true
+    ' _ "$port" "$backend" 2>/dev/null) || status=probe-error
+    check "$app.routes.$backend" "$expected" "${status:-probe-error}"
+  done
+}
 sumcount() { sed -n "s/^count\\.$2=//p" "$1"; }
 sumsha() { sed -n "s/^sha\\.$2=//p" "$1"; }
 
@@ -651,6 +707,9 @@ verify_app() {
     check "$app.net.to-the-original-by-its-dns-address-is-blocked" 000 "$(pod_curl "$app" -k --resolve "$GW_HOST:443:$oip" "https://$GW_HOST/ping")"
   else
     echo "INFO $GW_HOST resolves to the Gateway or not at all from the pod: no original to stay away from"
+  fi
+  if [ "${VERIFY_ROUTES:-0}" = 1 ] && [[ $app == radarr || $app == sonarr ]]; then
+    verify_routes "$app" "$port"
   fi
   # shellcheck disable=SC2016  # expanded in the pod
   echo "INFO $app before cutover: mounts $(kubectl get "deploy/$app" -n "$NS" -o jsonpath='{range .spec.template.spec.containers[0].volumeMounts[*]}{.name}:readOnly={.readOnly} {end}'); names $(kubectl exec -n "$NS" "deploy/$app" -- sh -c 'for h in qbittorrent sabnzbd plex jellyfin; do if getent hosts $h >/dev/null 2>&1; then printf "%s=resolves " $h; else printf "%s=unresolved " $h; fi; done' 2>/dev/null || true)"

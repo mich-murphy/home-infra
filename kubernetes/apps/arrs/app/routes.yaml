@@ -1,0 +1,95 @@
+# Cutover only: keep the stored Compose names; permit only the matching workloads and ports.
+apiVersion: v1
+kind: Service
+metadata:
+  name: jellyfin
+  namespace: arrs
+spec:
+  type: ExternalName
+  externalName: jellyfin.jellyfin.svc.cluster.local
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: plex
+  namespace: arrs
+spec:
+  type: ExternalName
+  externalName: plex.plex.svc.cluster.local
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: arrs-to-stored-backends
+  namespace: arrs
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/part-of: arrs
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: [radarr, sonarr]
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: jellyfin
+            k8s:io.kubernetes.pod.namespace: jellyfin
+      toPorts:
+        - ports:
+            - port: "8096"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: plex
+            k8s:io.kubernetes.pod.namespace: plex
+      toPorts:
+        - ports:
+            - port: "32400"
+              protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: jellyfin-from-arrs
+  namespace: jellyfin
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: jellyfin
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/part-of: arrs
+            k8s:io.kubernetes.pod.namespace: arrs
+          matchExpressions:
+            - key: app.kubernetes.io/name
+              operator: In
+              values: [radarr, sonarr]
+      toPorts:
+        - ports:
+            - port: "8096"
+              protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: plex-from-arrs
+  namespace: plex
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: plex
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/part-of: arrs
+            k8s:io.kubernetes.pod.namespace: arrs
+          matchExpressions:
+            - key: app.kubernetes.io/name
+              operator: In
+              values: [radarr, sonarr]
+      toPorts:
+        - ports:
+            - port: "32400"
+              protocol: TCP
