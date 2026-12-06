@@ -48,8 +48,9 @@ write_kubeconfig() {
 create_cluster() {
   mkdir -p "$STATE"
   log "creating Talos cluster $NAME"
+  # 10GiB: with every app deployed the node stalled at a 6GiB limit (about 7.5 GiB in use).
   talosctl cluster create docker --name "$NAME" --workers 0 \
-    --cpus-controlplanes 4 --memory-controlplanes 6GiB \
+    --cpus-controlplanes 4 --memory-controlplanes 10GiB \
     --state "$STATE/talos" --talosconfig-destination "$TALOSCONFIG" \
     --config-patch @"$ROOT/scripts/dev-cluster/patches/cni-none-no-kubeproxy.yaml" \
     >"$STATE/create.log" 2>&1 &

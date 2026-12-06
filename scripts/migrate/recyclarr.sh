@@ -206,6 +206,7 @@ cmd_restore() {
     [ -f "$dir/$f" ] || die "no complete dump in $dir ($f is missing; run dump first)"
   done
   need kubectl sqlite3 tar shasum
+  refuse_cutover_egress "$NS" restore
   FAILS=0
   t0=$(now)
   check dump.state.tar-sha256 "$(kv state.tar.sha256 "$dir/record.txt")" "$(sha <"$dir/state.tar")"

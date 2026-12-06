@@ -67,6 +67,7 @@ cmd_restore() {
   local dir=${1:-}
   [ -f "$dir/miniflux.dump" ] || die "no $dir/miniflux.dump"
   need kubectl
+  refuse_cutover_egress "$NS" restore
   RESTORE_REPLICAS=$(kubectl get deploy miniflux -n "$NS" -o jsonpath='{.spec.replicas}')
   RESTORE_REPLICAS=${RESTORE_REPLICAS:-1}
   trap restore_state EXIT

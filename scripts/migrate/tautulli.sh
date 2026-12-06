@@ -154,11 +154,8 @@ cmd_restore() {
   local dir=${1:-} image prep want_db want_ini got
   [ -f "$dir/data.tar" ] || die "no $dir/data.tar"
   need kubectl sqlite3 tar shasum
-  # Parallel-run guard: the copy holds the original's Plex token. Never start it
-  # while the cutover egress policy is applied.
-  if kubectl get ciliumnetworkpolicy app-egress-internet -n "$NS" >/dev/null 2>&1; then
-    die "CiliumNetworkPolicy app-egress-internet exists in $NS: the copy would reach Plex and the internet. Remove it first."
-  fi
+  # Parallel-run guard: the copy holds the original's Plex token.
+  refuse_cutover_egress "$NS" restore
   prep=$(mktemp -d)
   PREP=$prep
   trap 'rm -rf "$PREP"' EXIT

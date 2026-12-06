@@ -87,7 +87,7 @@ spec:
               mountPath: /metadata
             - name: audiobooks
               mountPath: /data/audiobooks
-              # CUTOVER SWITCH: change to false when the original is stopped.
+              # Held read-only. Uploads and deletes from the UI would need it writable.
               readOnly: true
             - name: tmp
               mountPath: /tmp

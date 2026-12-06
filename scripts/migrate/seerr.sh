@@ -217,6 +217,7 @@ cmd_restore() {
   [ -f "$dir/data.tar" ] || die "no $dir/data.tar (run dump first)"
   validate_hold
   need kubectl sqlite3 tar shasum jq
+  refuse_cutover_egress "$NS" restore
   PREP=$(mktemp -d)
   trap 'rm -rf "$PREP"' EXIT
   chmod 700 "$PREP"

@@ -327,9 +327,7 @@ cmd_restore() {
   done
   need kubectl sqlite3 tar shasum
   # Parallel-run guard: the copies hold the originals' indexer and download-client settings.
-  if kubectl get ciliumnetworkpolicy -n "$NS" -o name 2>/dev/null | grep -q egress-internet; then
-    die "a cutover egress policy is applied in $NS: the copies would reach indexers and the internet. Remove it first."
-  fi
+  refuse_cutover_egress "$NS" restore
   FAILS=0
   for app in $APPS; do
     check "dump.$app.db.tar-sha256" "$(kv db.tar.sha256 "$dir/$app/record.txt")" "$(sha <"$dir/$app/db.tar")"

@@ -101,6 +101,7 @@ cmd_restore() {
   local dir=${1:-}
   [ -f "$dir/wallabag.sql" ] || die "no $dir/wallabag.sql"
   need kubectl
+  refuse_cutover_egress "$NS" restore
   RESTORE_REPLICAS=$(kubectl get deploy wallabag -n "$NS" -o jsonpath='{.spec.replicas}')
   RESTORE_REPLICAS=${RESTORE_REPLICAS:-1}
   [ "$RESTORE_REPLICAS" -gt 0 ] || RESTORE_REPLICAS=1

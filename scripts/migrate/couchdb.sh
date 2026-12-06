@@ -176,6 +176,7 @@ cmd_restore() {
   local dir=${1:-} image
   [ -f "$dir/data.tar" ] || die "no $dir/data.tar"
   need kubectl
+  refuse_cutover_egress "$NS" restore
   RESTORE_REPLICAS=$(kubectl get "sts/$STS" -n "$NS" -o jsonpath='{.spec.replicas}')
   RESTORE_REPLICAS=${RESTORE_REPLICAS:-1}
   image=$(kubectl get "sts/$STS" -n "$NS" -o jsonpath='{.spec.template.spec.containers[0].image}')

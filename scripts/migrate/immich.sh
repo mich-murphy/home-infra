@@ -252,6 +252,7 @@ cmd_restore() {
     [ -f "$dir/$f" ] || die "no complete dump in $dir ($f is missing; run dump first)"
   done
   need kubectl shasum awk
+  refuse_cutover_egress "$NS" restore
   FAILS=0
   RESTORE_WORK=$(mktemp -d)
   WORK=$RESTORE_WORK

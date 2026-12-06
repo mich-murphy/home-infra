@@ -35,6 +35,16 @@ flux_set_suspend() {
 flux_suspend() { flux_set_suspend "$1" true; }
 flux_resume() { flux_set_suspend "$1" false; }
 
+# Check both namespace policy kinds before restoring a copy of the original's identity.
+# Never treat a failed or timed-out list as an empty one.
+refuse_cutover_egress() {
+  local ns=$1 what=$2 policies
+  policies=$(timeout 30 kubectl get ciliumnetworkpolicy,networkpolicy -n "$ns" -o name 2>/dev/null) ||
+    die "cannot list policies in $ns; refusing to $what"
+  [[ "$policies" != *egress-internet* ]] ||
+    die "refusing to $what while an egress-internet policy is applied in $ns; remove it first"
+}
+
 FAILS=0
 # check <name> <expected> <actual>: print one line and count mismatches.
 check() {

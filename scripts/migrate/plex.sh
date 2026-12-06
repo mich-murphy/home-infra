@@ -452,9 +452,7 @@ cmd_restore() {
   done
   need kubectl tar shasum python3
   # Parallel-run guard: the copy holds the original's server identity and plex.tv token.
-  if timeout 60 kubectl get ciliumnetworkpolicy -n "$NS" -o name 2>/dev/null | grep -q egress-internet; then
-    die "a cutover egress policy is applied in $NS: the copy would publish itself as the original. Remove it first."
-  fi
+  refuse_cutover_egress "$NS" restore
   t0=$(now)
   FAILS=0
   for u in $UNITS $(cut -f1 "$dir/chunks.txt" | awk '!seen[$0]++'); do

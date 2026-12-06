@@ -517,6 +517,7 @@ cmd_restore() {
   [ -f "$dir/db.tar" ] && [ -f "$dir/state.tar" ] && [ -f "$dir/meta.tar" ] && [ -f "$dir/cache.tar" ] || die "no complete dump in $dir (run dump first)"
   [ -f "$dir/dbsummary.txt" ] || die "no $dir/dbsummary.txt (run dump first)"
   need kubectl tar shasum
+  refuse_cutover_egress "$NS" restore
   t0=$(now)
   trap restore_state EXIT
   log "suspending Flux Kustomization $KS and stopping $DEP"

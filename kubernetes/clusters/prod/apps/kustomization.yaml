@@ -11,7 +11,7 @@ resources: []
   # - ../../../apps/audiobookshelf/ks.yaml
   # - ../../../apps/pocket-id/ks.yaml
   # - ../../../apps/jellyfin/ks.yaml
-  # - ../../../apps/nextcloud/ks.yaml # Enable only at cutover; includes Collabora. Move both DNS names together.
+  # - ../../../apps/nextcloud/ks.yaml # Enable only at cutover; includes Collabora. Move all three DNS names together.
   # - ../../../apps/immich/ks.yaml # Pocket-ID must cut over before or together for browser login.
   # - ../../../apps/plex/ks.yaml # Cut over with Tautulli; Plex first for the route.
   # - ../../../apps/tautulli/ks.yaml # Keep isolated until Plex has cut over.

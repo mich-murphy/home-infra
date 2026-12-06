@@ -39,8 +39,10 @@
 #
 # verify compares the copy with the dump and with the original: the dump files against their
 # record, the image, every table by count and row hash (the copy's database read from the
-# running pod), the hold, the carried files, pages and feeds against the dumped database, the
-# sampled files through the Gateway, and what the pod can reach. It makes read requests only
+# running pod), the hold, the carried files (SHA-256 except the bounded tzdata poll date),
+# pages and feeds against the dumped database, the sampled files through the Gateway, and
+# what the pod can reach. Restore checks all carried files by hash before the app starts.
+# Verify makes read requests only
 # and checks afterwards that the tables still equal the dump. It never sends the stored route
 # token: the app logs request parameters.
 # SOURCE_STOPPED=1: stop pinchflat, do not remove it; use for dump and verify.
@@ -281,9 +283,7 @@ cmd_restore() {
   need kubectl sqlite3 tar shasum
   t0=$(now)
   # Parallel-run guard: the copy holds the original's subscriptions.
-  if timeout 60 kubectl get ciliumnetworkpolicy -n "$NS" -o name 2>/dev/null | grep -q egress-internet; then
-    die "a cutover egress policy is applied in $NS: the copy would index and download. Remove it first."
-  fi
+  refuse_cutover_egress "$NS" restore
   FAILS=0
   check dump.db.tar-sha256 "$(kv db.tar.sha256 "$dir/record.txt")" "$(sha <"$dir/db.tar")"
   check dump.files.tar-sha256 "$(kv files.tar.sha256 "$dir/record.txt")" "$(sha <"$dir/files.tar")"
@@ -487,10 +487,17 @@ EOF
 VOLATILE="oban_jobs tasks settings"
 SETTINGS_STAMPED="'yt_dlp_version', 'apprise_version'"
 
+VERIFY_REPORTED=0
 verify_cleanup() {
+  local rc=$?
   trap - EXIT
   set +e
   [ -z "$WORK" ] || rm -rf "$WORK"
+  if [ "$VERIFY_REPORTED" = 0 ]; then
+    echo 'RESULT: verify aborted'
+    [ "$rc" -ne 0 ] || rc=1
+  fi
+  exit "$rc"
 }
 px() { timeout 600 kubectl exec -n "$NS" "deploy/$APP" -c "$APP" -- "$@" </dev/null; }
 gw_code() { gw_curl -o /dev/null -w '%{http_code}' "$@" 2>/dev/null || true; }
@@ -500,6 +507,7 @@ pod_curl() { px curl -s -o /dev/null -m 5 -w '%{http_code}' "$@" 2>/dev/null || 
 # wfile <name>: the path of a file in $WORK as gw_curl's curl sees it.
 wfile() { if [ "$MODE" = dev ]; then echo "/work/$1"; else echo "$WORK/$1"; fi; }
 finish() {
+  VERIFY_REPORTED=1
   echo "verify took $(($(now) - T0)) s"
   if [ "$FAILS" -gt 0 ]; then
     echo "RESULT: $FAILS check(s) FAILED"
@@ -546,15 +554,62 @@ gw_wait() {
   return 1
 }
 
+# tzdata v1.1.3 lib/tzdata/data_loader.ex writes its UTC date before the HTTP request,
+# even on a blocked poll. Only this exact path uses a date comparison instead of SHA-256.
+TZDATA_POLL=extras/elixir_tz_data/latest_remote_poll.txt
+without_poll_stamp() { awk -v path="$TZDATA_POLL" 'substr($0, 67) != path' "$1"; }
+verify_poll_date() {
+  local dates clock dump copy status
+  clock=$(px date -u +%s)
+  # Preserve the line ending and reject non-regular files. Read at most one byte more
+  # than the longest allowed value (10 date bytes and an optional newline).
+  # shellcheck disable=SC2016  # expanded in the pod
+  px sh -c 'if [ -f "$1" ] && [ ! -L "$1" ]; then printf "file\n"; head -c 12 "$1"; fi' _ "/config/$TZDATA_POLL" >"$WORK/poll-date"
+  dates=$(python3 -I -c '
+import datetime as dt
+import re
+import sys
+import tarfile
+
+
+def parse(raw):
+    match = re.fullmatch(rb"([1-9][0-9]{0,3})-([1-9][0-9]?)-([1-9][0-9]?)\n?", raw)
+    if match is None:
+        return "invalid", None
+    try:
+        date = dt.date(*map(int, match.groups()))
+    except ValueError:
+        return "invalid", None
+    return raw.rstrip(b"\n").decode("ascii"), date
+
+
+archive, path, copy_path, clock = sys.argv[1:]
+with tarfile.open(archive) as tar:
+    try:
+        member = tar.getmember(path)
+    except KeyError:
+        dump = "missing", None
+    else:
+        dump = parse(tar.extractfile(member).read(12)) if member.isfile() else ("invalid", None)
+with open(copy_path, "rb") as f:
+    copy = parse(f.read(12)) if f.readline() == b"file\n" else ("missing", None)
+latest = dt.datetime.fromtimestamp(int(clock), dt.timezone.utc).date() + dt.timedelta(days=1)
+valid = dump[1] is not None and copy[1] is not None and dump[1] <= copy[1] <= latest
+print(dump[0], copy[0], "yes" if valid else "no")
+' "$1/files.tar" "$TZDATA_POLL" "$WORK/poll-date" "$clock")
+  read -r dump copy status <<<"$dates"
+  echo "INFO tzdata poll date: dump=$dump copy=$copy"
+  check files.tzdata-poll-date-in-range yes "$status"
+}
+
 cmd_verify() {
   local dir=${1:-} got want u E C n t vol nstable ids id sid mid kind path uuid suuid oip line counts i
   [ -n "$dir" ] || usage
   have_dump "$dir"
-  need kubectl ssh jq shasum sqlite3 tar awk
+  need kubectl ssh jq shasum sqlite3 tar awk python3
   FAILS=0
   T0=$(now)
   gw_setup "$FQDN"
-  trap verify_cleanup EXIT
   u=https://$FQDN
   E=$WORK/e/db/$DB
   C=$WORK/c/db/$DB
@@ -636,8 +691,11 @@ cmd_verify() {
   echo "# carried files on the volume against the dump's hash list"
   # shellcheck disable=SC2086  # CARRY_DIRS is a word list
   px sh -c "cd /config && for d in $CARRY_DIRS; do [ -d \$d ] && find \$d -type f -exec sha256sum {} +; done; true" | LC_ALL=C sort >"$WORK/vol.sha"
-  check "files.dumped-missing-or-different($(wc -l <"$dir/files.sha" | tr -d ' ') files)" 0 "$(LC_ALL=C comm -23 "$dir/files.sha" "$WORK/vol.sha" | wc -l | tr -d ' ')"
-  echo "INFO carried-directory files the copy added: $(LC_ALL=C comm -13 "$dir/files.sha" "$WORK/vol.sha" | wc -l | tr -d ' ')"
+  without_poll_stamp "$dir/files.sha" >"$WORK/dump-strict.sha"
+  without_poll_stamp "$WORK/vol.sha" >"$WORK/vol-strict.sha"
+  check "files.dumped-missing-or-different($(wc -l <"$WORK/dump-strict.sha" | tr -d ' ') files)" 0 "$(LC_ALL=C comm -23 "$WORK/dump-strict.sha" "$WORK/vol-strict.sha" | wc -l | tr -d ' ')"
+  echo "INFO carried-directory files the copy added (excluding the poll stamp): $(LC_ALL=C comm -13 "$WORK/dump-strict.sha" "$WORK/vol-strict.sha" | wc -l | tr -d ' ')"
+  verify_poll_date "$dir"
   sqlite3 "$E" "select metadata_filepath from media_metadata where metadata_filepath like '/config/%' union select thumbnail_filepath from media_metadata where thumbnail_filepath like '/config/%' union select metadata_filepath from source_metadata where metadata_filepath like '/config/%' union select fanart_filepath from source_metadata where fanart_filepath like '/config/%' union select poster_filepath from source_metadata where poster_filepath like '/config/%' union select banner_filepath from source_metadata where banner_filepath like '/config/%'" >"$WORK/dbpaths.txt"
   want=$(LC_ALL=C comm -23 <(sed 's#^/config/##' "$WORK/dbpaths.txt" | LC_ALL=C sort) <(cut -c67- "$dir/files.sha" | LC_ALL=C sort) | wc -l | tr -d ' ')
   # shellcheck disable=SC2016  # expanded in the pod
@@ -727,6 +785,6 @@ case "${1:-}" in
   dump) source_dump cmd_dump "${2:-}" "exited:$APP" ;;
   restore) shift; cmd_restore "$@" ;;
   sample) shift; cmd_sample "$@" ;;
-  verify) shift; source_verify cmd_verify "$@" ;;
+  verify) shift; trap verify_cleanup EXIT; source_validate_mode; cmd_verify "$@" ;;
   *) usage ;;
 esac

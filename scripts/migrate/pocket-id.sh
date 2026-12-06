@@ -129,6 +129,7 @@ cmd_restore() {
   local dir=${1:-} image prep want got
   [ -f "$dir/data.tar" ] || die "no $dir/data.tar"
   need kubectl sqlite3 tar
+  refuse_cutover_egress "$NS" restore
   prep=$(mktemp -d)
   chmod 700 "$prep"
   # The copy holds the original's Francis actor-host row. Pocket-ID treats a live

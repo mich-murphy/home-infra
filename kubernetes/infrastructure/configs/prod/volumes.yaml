@@ -4,13 +4,16 @@
 # export's allowed hosts.
 #
 # Read-only mounts. Permanently read-only volumes (jellyfin-music and Plex's library
-# volumes) set `readOnly: true` on the NFS source. Volumes held only until cutover
+# volumes) set `readOnly: true` on the NFS source, which the kubelet does not enforce:
+# their pods' own readOnly flags hold them. Volumes held only until cutover
 # (including jellyfin-media) carry `ro` as a mount option instead: the volume source
 # of a PersistentVolume cannot be changed
 # after creation ("spec.persistentvolumesource is immutable after creation", measured on dev
 # with Kubernetes v1.37.1), while mountOptions can be changed in place and apply at the next
-# mount. The NFS plugin passes them to the mount (pkg/volume/nfs/nfs.go). The `ro` option
-# itself is unproven until prod: the dev cluster has no NFS.
+# mount. The NFS plugin passes them to the mount (pkg/volume/nfs/nfs.go). Measured on dev
+# against a throwaway kernel NFS server: `ro` refuses writes, and once it is removed a new
+# pod mounts read-write while an old pod keeps its read-only mount. Not yet checked on the
+# prod node against TrueNAS.
 apiVersion: v1
 kind: PersistentVolume
 metadata:
@@ -33,7 +36,8 @@ spec:
 # The `media` subdirectory of the export docker-host mounts at /mnt/data, which is
 # all Jellyfin reads. The volume points at the subdirectory itself because a
 # subPath in the pod does not work on the dev cluster's hostPath volumes. Mounting
-# a subdirectory of the export from Talos is unproven until prod. A
+# a subdirectory of an export worked on dev against a throwaway NFS server; the paths
+# TrueNAS shows an NFSv4 client still need a check from the prod node. A
 # PersistentVolume binds to one claim, so each app that uses this export gets its
 # own volume, named <app>-<share>. Remove `ro` at cutover, after the original stops.
 # ReadOnlyMany matches the prebound claim; the NFS mount option and pod flags enforce

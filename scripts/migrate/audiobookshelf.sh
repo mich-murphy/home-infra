@@ -179,6 +179,7 @@ cmd_restore() {
   local dir=${1:-} image want got
   [ -f "$dir/$DB" ] || die "no $dir/$DB (run dump first)"
   need kubectl tar shasum find
+  refuse_cutover_egress "$NS" restore
   RESTORE_REPLICAS=$(kubectl get "deploy/$DEP" -n "$NS" -o jsonpath='{.spec.replicas}')
   RESTORE_REPLICAS=${RESTORE_REPLICAS:-1}
   [ "$RESTORE_REPLICAS" -ge 1 ] || RESTORE_REPLICAS=1
