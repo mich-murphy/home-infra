@@ -7,6 +7,9 @@
 #   MIGRATE_SOURCE_HOST=user@host miniflux.sh verify <dir>
 # SOURCE_STOPPED=1: stop miniflux, do not remove it; keep miniflux-db running
 # for dump and verify.
+# Miniflux 2.3.6 exports feeds in parsing_error_count order, which can differ
+# on the offline copy and has no tie-breaker. Compare all OPML content except
+# the creation timestamp and the order of feeds within each category.
 set -euo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -49,7 +52,7 @@ cmd_dump() {
   counts src_sql | sort >"$dir/counts-before.txt"
   src_sql "show server_version" >"$dir/server-version.txt"
   log "counts written:"
-  cat "$dir/counts-before.txt"
+  grep -v '^max_entry_id=' "$dir/counts-before.txt"
 }
 
 # Always put the normal state back, including on failure.
@@ -83,12 +86,51 @@ verify_cleanup() {
   rm -rf "$WORK"
 }
 
-cmd_verify() {
-  local dir=${1:-} t exp act maxid u users uid tok hash body n sumf=0 sume=0
+check_digest() {
+  local name=$1 exp=$2 act=$3
+  if [ "$exp" != "$act" ] && [ "${exp:0:12}" = "${act:0:12}" ]; then
+    check "$name" "${exp:0:12}" different
+  else
+    check "$name" "${exp:0:12}" "${act:0:12}"
+  fi
+}
+
+# Miniflux v2.3.6: internal/reader/opml/{handler,serializer,opml}.go.
+# Keep category order, multiplicity, parentage, and every exported attribute.
+# With no timestamp or ordering differences, any content change still fails.
+canonical_opml() {
+  python3 -I -c '
+import json, sys, xml.etree.ElementTree as ET
+root = ET.parse(sys.stdin).getroot()
+head, body = root.find("head"), root.find("body")
+if root.tag != "opml" or head is None or body is None:
+    raise ValueError("invalid OPML structure")
+dates = head.findall("dateCreated")
+if len(dates) != 1:
+    raise ValueError("invalid OPML date")
+dates[0].text = ""
+def node(e):
+    children = [node(c) for c in e]
+    if e in body and e.tag == "outline":
+        children.sort(key=json.dumps)
+    return [e.tag, sorted(e.attrib.items()), e.text if len(e) == 0 else (e.text or "").strip(), (e.tail or "").strip(), children]
+print(json.dumps(node(root)))' 2>/dev/null
+}
+
+verify_exit() {
+  local rc=$1
+  [ -z "$WORK" ] || verify_cleanup
+  [ "$reported" = 1 ] || echo 'RESULT: verify aborted'
+  exit "$rc"
+}
+
+cmd_verify() (
+  reported=0
+  trap 'verify_exit "$?"' EXIT
+  local dir=${1:-} t exp act maxid u users uid tok hash body n sumf=0 sume=0 api_user=0
   [ -f "$dir/counts-before.txt" ] || die "no $dir/counts-before.txt"
-  need kubectl ssh jq shasum openssl
+  need kubectl ssh jq shasum openssl python3
   gw_setup "$HOSTNAME_FQDN"
-  trap verify_cleanup EXIT
 
   echo "# versions"
   check postgres-major "$(( $(src_sql 'show server_version_num') / 10000 ))" "$(( $(dst_sql 'show server_version_num') / 10000 ))"
@@ -105,15 +147,23 @@ cmd_verify() {
   echo "# row counts: copy against the counts file written at dump time"
   while IFS='=' read -r t exp; do
     case $t in max_entry_id) act=$(dst_sql "select coalesce(max(id),0) from entries") ;; *) act=$(dst_sql "select count(*) from $t") ;; esac
-    check "count.$t" "$exp" "$act"
+    if [ "$t" = max_entry_id ]; then
+      check "count.$t" equal "$(if [ "$exp" = "$act" ]; then echo equal; else echo different; fi)"
+    else
+      check "count.$t" "$exp" "$act"
+    fi
   done <"$dir/counts-before.txt"
   echo "# original's live counts, for context only (it keeps fetching)"
-  counts src_sql | tr '\n' ' '; echo
+  counts src_sql | awk '!/^max_entry_id=/' | tr '\n' ' '; echo
 
   echo "# content hashes"
   maxid=$(awk -F= '$1=="max_entry_id"{print $2}' "$dir/counts-before.txt")
-  check feeds-hash "$(src_sql "$feeds_hash_sql")" "$(dst_sql "$feeds_hash_sql")"
-  check "entries-hash(id<=$maxid)" "$(src_sql "$(entries_hash_sql "$maxid")")" "$(dst_sql "$(entries_hash_sql "$maxid")")"
+  exp=$(src_sql "$feeds_hash_sql")
+  act=$(dst_sql "$feeds_hash_sql")
+  check_digest feeds-hash "$exp" "$act"
+  exp=$(src_sql "$(entries_hash_sql "$maxid")")
+  act=$(dst_sql "$(entries_hash_sql "$maxid")")
+  check_digest entries-hash.at-dump-cutoff "$exp" "$act"
   users=$(src_sql "select username from users order by id")
   n=0
   while IFS= read -r u; do
@@ -121,16 +171,15 @@ cmd_verify() {
     [[ $u =~ ^[A-Za-z0-9._-]+$ ]] || die "user #$n has a name the script will not pass to a shell"
     if [ "$SOURCE_STOPPED" = 1 ]; then
       # The original cannot render OPML, but the running DB can supply the URLs.
-      need python3
       exp=$(src_sql "select f.feed_url from feeds f join users u on u.id=f.user_id where u.username='$u'" | LC_ALL=C sort | shasum -a 256 | cut -c1-12)
       act=$(kubectl exec -n "$NS" deploy/miniflux -c miniflux -- /usr/bin/miniflux -export-user-feeds "$u" |
         python3 -I -c 'import sys, xml.etree.ElementTree as ET; root=ET.parse(sys.stdin).getroot(); assert root.tag == "opml" and root.find("body") is not None; [print(node.attrib["xmlUrl"]) for node in root.iter("outline") if "xmlUrl" in node.attrib]' 2>/dev/null |
         LC_ALL=C sort | shasum -a 256 | cut -c1-12) || act=unreadable
       check "opml-feed-urls.user$n" "$exp" "$act"
     else
-      exp=$(src_run docker exec miniflux /usr/bin/miniflux -export-user-feeds "$u" | grep -v dateCreated | shasum -a 256 | cut -c1-16)
-      act=$(kubectl exec -n "$NS" deploy/miniflux -c miniflux -- /usr/bin/miniflux -export-user-feeds "$u" | grep -v dateCreated | shasum -a 256 | cut -c1-16)
-      check "opml-sha256.user$n" "$exp" "$act"
+      exp=$(src_run docker exec miniflux /usr/bin/miniflux -export-user-feeds "$u" 2>/dev/null | canonical_opml | shasum -a 256) || exp=source-unreadable
+      act=$(kubectl exec -n "$NS" deploy/miniflux -c miniflux -- /usr/bin/miniflux -export-user-feeds "$u" 2>/dev/null | canonical_opml | shasum -a 256) || act=copy-unreadable
+      check_digest "opml-sha256.user$n" "$exp" "$act"
     fi
   done <<<"$users"
 
@@ -146,8 +195,10 @@ cmd_verify() {
     hash=$(printf %s "$tok" | shasum -a 256 | cut -d' ' -f1)
     dst_sql "insert into api_keys (user_id, token_hash, description) values ($uid, decode('$hash','hex'), '$KEY_DESC')" >/dev/null
     (umask 077; printf 'X-Auth-Token: %s\n' "$tok" >"$WORK/hdr")
-    check "api.me.user$uid" "$(dst_sql "select md5(username) from users where id=$uid")" \
-      "$(gw_curl "https://$HOSTNAME_FQDN/v1/me" | jq -r .username | tr -d '\n' | openssl md5 | awk '{print $NF}')"
+    api_user=$((api_user + 1))
+    exp=$(dst_sql "select md5(username) from users where id=$uid")
+    act=$(gw_curl "https://$HOSTNAME_FQDN/v1/me" | jq -r .username | tr -d '\n' | openssl md5 | awk '{print $NF}')
+    check "api.me.user$api_user" equal "$(if [ "$exp" = "$act" ] && [ -n "$exp" ]; then echo equal; else echo different; fi)"
     n=$(gw_curl "https://$HOSTNAME_FQDN/v1/feeds" | jq length)
     sumf=$((sumf + n))
     n=$(gw_curl "https://$HOSTNAME_FQDN/v1/entries?limit=1" | jq .total)
@@ -158,9 +209,10 @@ cmd_verify() {
   check "api.feeds-total" "$(awk -F= '$1=="feeds"{print $2}' "$dir/counts-before.txt")" "$sumf"
   check "api.entries-total(non-removed)" "$(dst_sql "select count(*) from entries where status <> 'removed'")" "$sume"
 
+  reported=1
   if [ "$FAILS" -gt 0 ]; then echo "RESULT: $FAILS check(s) FAILED"; exit 1; fi
   echo "RESULT: all checks passed"
-}
+)
 
 case ${1:-} in
   dump) source_dump cmd_dump "${2:-}" exited:miniflux running:miniflux-db ;;

@@ -30,6 +30,7 @@
 #
 # The copy calls only the Radarr and Sonarr copies (bare names in the same namespace) and has
 # no internet until cutover.
+# SOURCE_STOPPED=1: stop recyclarr, without removing it, for dump and verify.
 set -euo pipefail
 umask 077
 
@@ -118,7 +119,9 @@ cmd_dump() {
   t0=$(now)
   mkdir -p "$dir"
   chmod 700 "$dir"
-  [ "$(src_get docker exec "$APP" wget -q -O - http://127.0.0.1:7983/livez | tr -d ' \n')" = Healthy ] || die "the original does not answer /livez"
+  if [ "$SOURCE_STOPPED" = 0 ]; then
+    [ "$(src_get docker exec "$APP" wget -q -O - http://127.0.0.1:7983/livez | tr -d ' \n')" = Healthy ] || die "the original does not answer /livez"
+  fi
   log "state/ (read-only sudo tar, state compared before and after)"
   ok=0
   for n in 1 2 3 4 5 6 7 8; do
@@ -380,6 +383,7 @@ cmd_verify() {
   done
   need kubectl ssh jq shasum sqlite3 tar awk
   FAILS=0
+  if [ "$SOURCE_STOPPED" = 1 ]; then source_check_exited "$APP"; fi
   t0=$(now)
   WORK=$(mktemp -d)
   chmod 700 "$WORK"
@@ -413,7 +417,9 @@ cmd_verify() {
   want=$(kv image "$dir/record.txt")
   check image.copy-equals-original-at-dump "$want" "$(kubectl get "deploy/$APP" -n "$NS" -o jsonpath='{.spec.template.spec.containers[0].image}')"
   check image.original-now-equals-dump "$want" "$(src_get docker inspect "$APP" --format '{{.Config.Image}}')"
-  check original-livez Healthy "$(src_get docker exec "$APP" wget -q -O - http://127.0.0.1:7983/livez | tr -d ' \n')"
+  if [ "$SOURCE_STOPPED" = 0 ]; then
+    check original-livez Healthy "$(src_get docker exec "$APP" wget -q -O - http://127.0.0.1:7983/livez | tr -d ' \n')"
+  fi
   # shellcheck disable=SC2016,SC2086  # expanded by the remote shell; CONFIG_FILES is a word list
   check config.original-now-equals-dump "$(sha <"$dir/config.sha")" "$(src_get sudo -n sh -c 'cd "$1" && shift && sha256sum "$@"' _ "$SRC_CONFIG_DIR" $CONFIG_FILES | LC_ALL=C sort -k2 | sha)"
   # shellcheck disable=SC2016,SC2086
@@ -527,9 +533,9 @@ cmd_verify() {
 }
 
 case "${1:-}" in
-  dump) shift; cmd_dump "$@" ;;
+  dump) source_dump cmd_dump "${2:-}" "exited:$APP" ;;
   restore) shift; cmd_restore "$@" ;;
   dev-keys) shift; cmd_dev_keys "$@" ;;
-  verify) shift; cmd_verify "$@" ;;
+  verify) shift; source_verify cmd_verify "$@" ;;
   *) usage ;;
 esac

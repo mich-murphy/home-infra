@@ -12,7 +12,8 @@
 #   HOLD_TORRENTS=0 (restore and verify) is for cutover only, see below.
 #   SOURCE_STOPPED=1 (dump and verify) checks that the original containers have exited
 #   rather than asking them to answer their healthchecks. Use it for the final cold dump
-#   and offline cutover verification. Stop the containers, do not remove them.
+#   into an empty directory and for offline cutover verification. Stop the containers,
+#   do not remove them.
 #   VERIFY_TEST=1 (verify) also asks Radarr, Sonarr and Lidarr to test their stored download
 #   clients (POST downloadclient/testall on each copy).
 #
@@ -63,7 +64,6 @@ NS=arrs
 KS=downloads
 APPS=${APPS:-"qbittorrent sabnzbd qbitwebui"}
 HOLD_TORRENTS=${HOLD_TORRENTS:-1}
-SOURCE_STOPPED=${SOURCE_STOPPED:-0}
 VERIFY_TEST=${VERIFY_TEST:-0}
 # The user the Compose containers drop to and the owner of the downloads.
 RUN_UID=1215
@@ -462,11 +462,9 @@ src_healthy() {
   esac
 }
 
-src_stopped() { [ "$(src_get docker inspect "$1" --format '{{.State.Status}}' 2>/dev/null)" = exited ]; }
-
 safety_flags() {
   case $HOLD_TORRENTS in 0|1) ;; *) die 'HOLD_TORRENTS must be 0 or 1' ;; esac
-  case $SOURCE_STOPPED in 0|1) ;; *) die 'SOURCE_STOPPED must be 0 or 1' ;; esac
+  source_validate_mode
 }
 
 dump_app() {
@@ -474,9 +472,7 @@ dump_app() {
   t0=$(now)
   mkdir -p "$d"
   chmod 700 "$d"
-  if [ "$SOURCE_STOPPED" = 1 ]; then
-    src_stopped "$app" || die "$app: the original is not confirmed exited; refusing a cold dump"
-  else
+  if [ "$SOURCE_STOPPED" = 0 ]; then
     src_healthy "$app" || die "$app: the original does not answer its healthcheck request"
   fi
   log "$app: carried files (read-only sudo tar; hash and size-and-mtime lists compared before and after)"
@@ -505,9 +501,6 @@ dump_app() {
     echo "files.bytes=$(wc -c <"$d/files.tar" | tr -d ' ')"
   } >"$d/record.txt"
   chmod 600 "$d"/*
-  if [ "$SOURCE_STOPPED" = 1 ]; then
-    src_stopped "$app" || die "$app: the original was not confirmed exited after reading"
-  fi
   log "$app: dumped in $(($(now) - t0)) s ($ATTEMPTS attempt(s)); $(grep -E '^(image|files.count|files.bytes)=' "$d/record.txt" | sed -E 's/@sha256:([0-9a-f]{12})[0-9a-f]*/@\1/' | tr '\n' ' ')"
 }
 
@@ -519,6 +512,18 @@ cmd_dump() {
   mkdir -p "$dir"
   chmod 700 "$dir"
   for app in $APPS; do dump_app "$app" "$dir"; done
+}
+
+# Stage the per-app directories together, with one before/after guard over
+# exactly the selected originals. The shared cold marker is at the dump root.
+run_dump() {
+  local dir=${1:-} app
+  set --
+  if [ "$SOURCE_STOPPED" = 1 ]; then
+    for app in $APPS; do set -- "$@" "exited:$app"; done
+    [ "$#" -gt 0 ] || die 'cold dump requires at least one app'
+  fi
+  source_dump cmd_dump "$dir" "$@"
 }
 
 have_dump() {
@@ -799,7 +804,8 @@ verify_cleanup() {
   trap - EXIT
   set +e
   [ -z "$WORK" ] || rm -rf "$WORK"
-  if [ "$VERIFY_RESULT" = 0 ]; then
+  # source_verify reports an abort in cold mode; its live path does not.
+  if [ "$SOURCE_STOPPED" != 1 ] && [ "$VERIFY_RESULT" = 0 ]; then
     printf 'RESULT: verify aborted (exit=%s; %s check(s) FAILED before abort)\n' "$status" "$FAILS"
   fi
 }
@@ -1016,8 +1022,7 @@ common() {
   check "$app.image.copy-equals-original-at-dump" "$want" "$(timeout 30 kubectl get "deploy/$app" -n "$NS" -o jsonpath='{.spec.template.spec.containers[0].image}')"
   check "$app.image.original-now-equals-dump" "$want" "$(src_get docker inspect "$app" --format '{{.Config.Image}}')"
   if [ "$SOURCE_STOPPED" = 1 ]; then
-    if src_stopped "$app"; then got=yes; else got=no; fi
-    check "$app.original-is-exited" yes "$got"
+    source_check_exited "$app"
   else
     if src_healthy "$app"; then got=yes; else got=no; fi
     check "$app.original-answers-its-healthcheck" yes "$got"
@@ -1285,10 +1290,14 @@ cmd_verify() {
 }
 
 case "${1:-}" in
-  dump) shift; cmd_dump "$@" ;;
+  dump) shift; run_dump "$@" ;;
   restore) shift; cmd_restore "$@" ;;
   sample) shift; cmd_sample "$@" ;;
   dev-keys) shift; cmd_dev_keys "$@" ;;
-  verify) shift; cmd_verify "$@" ;;
+  verify)
+    shift
+    if [ "$SOURCE_STOPPED" = 1 ]; then source_verify cmd_verify "$@"
+    else cmd_verify "$@"; fi
+    ;;
   *) usage ;;
 esac

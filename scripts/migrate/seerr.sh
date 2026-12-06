@@ -32,6 +32,12 @@
 # from the dumped files in the same run and ties those files to the dump-time
 # record by file SHA-256 and by counts.
 # SOURCE_STOPPED=1: stop seerr, do not remove it; use for dump and verify.
+# HOLD_AVAILABILITY=1 (default): on the copy only, defer Media Availability Sync
+# to a far-future one-shot date. Offline Sonarr/Plex can leave the season maps
+# empty, causing Seerr v3.5.2 to mark seasons deleted and update their requests.
+# Do not run the job manually or edit its schedule during the parallel run.
+# At cutover, cold-dump the original, restore and verify with HOLD_AVAILABILITY=0
+# while the copy is still isolated, then open the needed routes and egress.
 set -euo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -49,10 +55,30 @@ SRC_DATA=/var/lib/docker/volumes/seerr-data/_data
 SRC_CONTAINER=seerr
 FILES="settings.json db/db.sqlite3 db/db.sqlite3-wal db/db.sqlite3-shm"
 DRIFT="session"
+HOLD_AVAILABILITY=${HOLD_AVAILABILITY:-1}
+# Seerr v3.5.2 server/job/schedule.ts passes this setting to node-schedule 2.1.1.
+# A future ISO date gives a real Job (cancel/nextInvocation still work), unlike
+# an invalid or impossible cron expression, which returns a null Job.
+AVAILABILITY_HOLD_DATE=2099-01-01T00:00:00.000Z
 SVC_FIELDS='{hostname,port,useSsl,is4k,isDefault,syncEnabled,preventSearch}'
 
 usage() { die "usage: $0 dump <dir> | restore <dir> | verify <dir>"; }
 h16() { shasum -a 256 | cut -c1-16; }
+
+validate_hold() {
+  case $HOLD_AVAILABILITY in
+    0) ;;
+    1) [[ $(date -u +%Y) < ${AVAILABILITY_HOLD_DATE:0:4} ]] || die 'availability hold date has arrived' ;;
+    *) die 'HOLD_AVAILABILITY must be 0 or 1' ;;
+  esac
+}
+
+held_settings() {
+  jq -e --arg date "$AVAILABILITY_HOLD_DATE" '
+    if (.jobs["availability-sync"].schedule | type) != "string" then
+      error("missing availability schedule")
+    else .jobs["availability-sync"].schedule = $date end' "$1" 2>/dev/null
+}
 
 # Size, mtime and SHA-256 of the four files on the source. Reads only.
 # shellcheck disable=SC2016  # expanded by the remote shell
@@ -188,7 +214,8 @@ restore_state() {
 cmd_restore() {
   local dir=${1:-} image want_s want_d got_s got_d n ok=0
   [ -f "$dir/data.tar" ] || die "no $dir/data.tar (run dump first)"
-  need kubectl sqlite3 tar shasum
+  validate_hold
+  need kubectl sqlite3 tar shasum jq
   PREP=$(mktemp -d)
   trap 'rm -rf "$PREP"' EXIT
   chmod 700 "$PREP"
@@ -203,6 +230,11 @@ cmd_restore() {
   # from. Same rows, so the content hashes in verify are unaffected.
   mkdir -p "$PREP/in"
   tar -C "$PREP/in" -xf "$dir/data.tar"
+  if [ "$HOLD_AVAILABILITY" = 1 ]; then
+    held_settings "$PREP/in/settings.json" >"$PREP/held.json" || die 'cannot hold the availability schedule'
+    mv "$PREP/held.json" "$PREP/in/settings.json"
+    log 'deferred Media Availability Sync on the copy (HOLD_AVAILABILITY=1)'
+  fi
   rm -f "$PREP/in/db/db.sqlite3-shm"
   sqlite3 "$PREP/in/db/db.sqlite3" 'PRAGMA wal_checkpoint(TRUNCATE);' >/dev/null
   [ "$(sqlite3 "$PREP/in/db/db.sqlite3" 'PRAGMA integrity_check;')" = ok ] || die "integrity_check failed on the copy before restore"
@@ -322,14 +354,24 @@ fetch_status() {
 
 gw_code() { gw_curl -o /dev/null -w '%{http_code}' "$@" 2>/dev/null || echo 000; }
 
-cmd_verify() {
-  local dir=${1:-} pod k exp act t f src_ver dst_ver rc sec
+verify_exit() {
+  local rc=$1
+  verify_cleanup
+  [ "$reported" = 1 ] || echo 'RESULT: verify aborted'
+  exit "$rc"
+}
+
+cmd_verify() (
+  reported=0
+  trap 'verify_exit "$?"' EXIT
+  local dir=${1:-} pod k exp act t f src_ver dst_ver rc sec expected_settings
+  validate_hold
   [ -f "$dir/summary.txt" ] || die "no $dir/summary.txt (run dump first)"
   [ -f "$dir/data.tar" ] || die "no $dir/data.tar (run dump first)"
   need kubectl ssh jq shasum curl base64 sqlite3 awk tar
+  [ "$HOLD_AVAILABILITY" = 0 ] || need python3
   gw_setup "$FQDN"
   SPID=
-  trap verify_cleanup EXIT
 
   log "waiting for the rollout, then for the Gateway to answer"
   kubectl rollout status "deploy/$DEPLOY" -n "$NS" --timeout=300s >&2
@@ -387,14 +429,20 @@ cmd_verify() {
     esac
   done < <(awk -F= '$1 ~ /^(count|sha)\./ { print $1 }' "$WORK/expected.txt")
 
-  echo "# settings.json: canonical JSON (jq -S) of the dump against the copy"
-  exp=$(jq -S -c . "$WORK/dump/settings.json" | h16)
+  echo "# settings.json: canonical JSON (jq -S) of the dump, as restored, against the copy"
+  expected_settings=$WORK/dump/settings.json
+  if [ "$HOLD_AVAILABILITY" = 1 ]; then
+    expected_settings=$WORK/held.json
+    held_settings "$WORK/dump/settings.json" >"$expected_settings" || die 'cannot compute held settings'
+  fi
+  exp=$(jq -S -c . "$expected_settings" | h16)
   act=$(jq -S -c . "$WORK/pod/settings.json" | h16)
   check settings.json.canonical-sha256 "$exp" "$act"
   if [ "$exp" != "$act" ]; then
     # Names of the differing paths only; values are never printed.
     for f in dump pod; do
-      jq -r 'paths(scalars) as $p | ($p | map(tostring) | join(".")) + "\t" + (getpath($p) | tojson)' "$WORK/$f/settings.json" 2>/dev/null | LC_ALL=C sort >"$WORK/$f.paths" || true
+      if [ "$f" = dump ]; then t=$expected_settings; else t=$WORK/pod/settings.json; fi
+      jq -r 'paths(scalars) as $p | ($p | map(tostring) | join(".")) + "\t" + (getpath($p) | tojson)' "$t" 2>/dev/null | LC_ALL=C sort >"$WORK/$f.paths" || true
     done
     echo "INFO settings.json paths removed: $(awk -F'\t' 'NR == FNR { a[$1] = $2; next } !($1 in a) { print $1 }' "$WORK/pod.paths" "$WORK/dump.paths" | tr '\n' ' ')"
     echo "INFO settings.json paths added:   $(awk -F'\t' 'NR == FNR { a[$1] = $2; next } !($1 in a) { print $1 }' "$WORK/dump.paths" "$WORK/pod.paths" | tr '\n' ' ')"
@@ -443,11 +491,26 @@ cmd_verify() {
   else
     check gw.auth.api-key-read "an API key in settings.json" "none"
   fi
+  if [ "$HOLD_AVAILABILITY" = 1 ]; then
+    act=no
+    if [ -s "$WORK/hdr" ] && gw_curl -f "https://$FQDN/api/v1/settings/jobs" 2>/dev/null |
+      python3 -I -c '
+import datetime, json, sys
+parse = lambda stamp: datetime.datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+date = sys.argv[1]
+jobs = [job for job in json.load(sys.stdin) if job["id"] == "availability-sync"]
+sys.exit(not (len(jobs) == 1 and jobs[0]["cronSchedule"] == date and jobs[0]["running"] is False
+              and parse(jobs[0]["nextExecutionTime"]) == parse(date)))' "$AVAILABILITY_HOLD_DATE" 2>/dev/null; then
+      act=yes
+    fi
+    check gw.auth.availability-sync-held yes "$act"
+  fi
   rm -f "$WORK/hdr"
 
+  reported=1
   if [ "$FAILS" -gt 0 ]; then echo "RESULT: $FAILS check(s) FAILED"; exit 1; fi
   echo "RESULT: all checks passed"
-}
+)
 
 case ${1:-} in
   dump) source_dump cmd_dump "${2:-}" "exited:$SRC_CONTAINER" ;;

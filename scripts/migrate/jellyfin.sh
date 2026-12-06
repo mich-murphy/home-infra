@@ -48,6 +48,7 @@
 #
 # Env: HOLD_TASKS (default 1) see above; SAMPLE_MAX_MIB (default 1300) size budget of `sample`; VERIFY_LONG=1 adds the
 # six-minute direct stream to `verify`.
+# SOURCE_STOPPED=1: stop jellyfin, without removing it, for dump and verify.
 set -euo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -176,6 +177,40 @@ info_fields() {
 }
 src_info() { src_run docker exec "$SRC_CONTAINER" curl -fsS http://127.0.0.1:8096/System/Info/Public | info_fields; }
 
+# Rebuild the public-info fields from the cold snapshot (DeviceId.cs and ApplicationHost.cs).
+cold_info() {
+  local version fields name_hash
+  version=$(source_image_tag "$(source_image "$SRC_CONTAINER")")
+  if [[ $version =~ ^[0-9]+\.[0-9]+$ ]]; then version=$version.0; fi
+  [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die 'cold dump requires a numeric Jellyfin version tag'
+  fields=$(python3 -I -c '
+import hashlib, sys, uuid, xml.etree.ElementTree as ET
+from pathlib import Path
+
+root = Path(sys.argv[1])
+device = (root / "data/device.txt").read_bytes().decode("utf-8-sig")
+uuid.UUID(device.strip())
+config = ET.parse(root / "config/system.xml")
+wizard = config.findtext("IsStartupWizardCompleted")
+if wizard not in ("true", "false"):
+    raise ValueError("invalid startup wizard flag")
+
+def digest(value):
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()[:16]
+
+print("id.sha=" + digest(device))
+print("wizard=" + wizard)
+name = config.findtext("ServerName")
+if name:
+    print("name.sha=" + digest(name))
+' "$1" 2>/dev/null) || die 'cannot read persisted Jellyfin identity in the cold dump'
+  if ! grep -q '^name.sha=' <<<"$fields"; then
+    name_hash=$(src_run docker inspect "$SRC_CONTAINER" --format '{{.Config.Hostname}}' | tr -d '\n' | h16)
+    printf 'name.sha=%s\n' "$name_hash"
+  fi
+  printf 'version=%s\n%s\n' "$version" "$fields"
+}
+
 # tar_list <tar> <list-out>: read a tar as a stream (nothing is extracted: the laptop's
 # filesystem is case-insensitive and the source has directories that differ only in case,
 # so an extraction merges them). Writes "sha256  path" for every regular file, sorted
@@ -240,9 +275,10 @@ dump_cleanup() {
 
 
 cmd_dump() {
-  local dir=${1:-} d t0 f sha n a_me a_st a_ca a_db names before_db after_meta after_cache s_me s_ca
+  local dir=${1:-} d t0 f sha n a_me a_st a_ca a_db names before_db after_meta after_cache s_me s_ca e
   [ -n "$dir" ] || usage
   need ssh sqlite3 shasum tar jq awk find xargs
+  if [ "$SOURCE_STOPPED" = 1 ]; then need python3; fi
   # Dump files hold personal data: mode 600 from creation, not chmod-ed at the end.
   umask 077
   mkdir -p "$dir"
@@ -254,7 +290,9 @@ cmd_dump() {
   : >"$dir/summary.txt"
 
   log "the source container and the names on its data volume"
-  echo "container=$(src_run docker inspect "$SRC_CONTAINER" --format '{{.Name}} {{.State.StartedAt}} {{.State.Health.Status}}')"
+  if [ "$SOURCE_STOPPED" = 0 ]; then
+    echo "container=$(src_run docker inspect "$SRC_CONTAINER" --format '{{.Name}} {{.State.StartedAt}} {{.State.Health.Status}}')"
+  fi
   # shellcheck disable=SC2016  # expanded by the remote shell
   names=$(src_run sudo -n sh -c 'cd "$1" && ls -A . | tr "\n" " "; echo; ls -A data | tr "\n" " "' _ "$SRC_DATA")
   for n in $(head -1 <<<"$names"); do
@@ -263,10 +301,14 @@ cmd_dump() {
   for n in $(tail -1 <<<"$names"); do
     case " $KNOWN_DATA " in *" $n "*) ;; *) die "new entry in data/: $n; decide whether it is state" ;; esac
   done
-  log "database files the server has open right now (names only, from /proc/<pid>/fd; jellyfin.db is opened per operation, so absence here proves nothing)"
-  # shellcheck disable=SC2016
-  src_run sh -c 'P=$(docker inspect jellyfin --format "{{.State.Pid}}"); sudo -n ls -l /proc/$P/fd | awk "{print \$NF}" | grep -E "^/config/.*\.db" | sort | uniq -c' | tee "$dir/open-files.txt"
-  src_info >>"$dir/summary.txt"
+  if [ "$SOURCE_STOPPED" = 1 ]; then
+    echo 'No live process: open database files not inspected.' >"$dir/open-files.txt"
+  else
+    log "database files the server has open right now (names only, from /proc/<pid>/fd; jellyfin.db is opened per operation, so absence here proves nothing)"
+    # shellcheck disable=SC2016
+    src_run sh -c 'P=$(docker inspect jellyfin --format "{{.State.Pid}}"); sudo -n ls -l /proc/$P/fd | awk "{print \$NF}" | grep -E "^/config/.*\.db" | sort | uniq -c' | tee "$dir/open-files.txt"
+    src_info >>"$dir/summary.txt"
+  fi
 
   # Order, and why it is acceptable: the big, slow-moving tree first, the cache next, the
   # small state tree after it, and the databases LAST, so the rows are never older than the
@@ -306,6 +348,11 @@ cmd_dump() {
   chmod 700 "$d"
   mkdir "$d/db" "$d/state"
   tar -C "$d/db" -xf "$dir/db.tar"
+  if [ "$SOURCE_STOPPED" = 1 ]; then
+    for e in $DBS; do
+      [ -f "$d/db/${e#*:}" ] || die "cold dump is missing the ${e%%:*} database"
+    done
+  fi
   analyze_dbs "$d/db" "$dir/dbsummary.txt"
   while read -r f _ _ sha; do
     case $f in journal | *missing*) continue ;; esac
@@ -317,6 +364,7 @@ cmd_dump() {
 
   log "reading the three tars as streams to record content hashes and to check them against the source's (path, size, mtime) lists"
   tar -C "$d/state" -xf "$dir/state.tar"
+  if [ "$SOURCE_STOPPED" = 1 ]; then cold_info "$d/state" >>"$dir/summary.txt"; fi
   for n in state:tree.state.source meta:tree.metadata.source cache:tree.cache.source; do
     case ${n%%:*} in meta) f=$dir/list-metadata.txt ;; *) f=$dir/list-${n%%:*}.txt ;; esac
     sha=$(tar_list "$dir/${n%%:*}.tar" "$f")
@@ -856,14 +904,25 @@ cmd_verify() {
   d=$WORK
   mkdir -p "$d/dump" "$d/stateroot"
 
-  echo "# identity: version, and SHA-256 prefixes of the server Id and name, original vs copy (nothing else is printed)"
-  src_info >"$d/src-info.txt"
+  if [ "$SOURCE_STOPPED" = 1 ]; then
+    echo "# identity from the dump; the original must be exited"
+    source_check_exited "$SRC_CONTAINER"
+  else
+    echo "# identity: version, and SHA-256 prefixes of the server Id and name, original vs copy (nothing else is printed)"
+    src_info >"$d/src-info.txt"
+  fi
   kubectl rollout status "deploy/$DEP" -n "$NS" --timeout=600s >/dev/null
   held_media_mount
   copy_info >"$d/copy-info.txt"
-  for k in version id.sha name.sha wizard; do
-    check "identity.$k.copy-vs-original" "$(kv "$k" "$d/src-info.txt")" "$(kv "$k" "$d/copy-info.txt")"
-  done
+  if [ "$SOURCE_STOPPED" = 1 ]; then
+    for k in name.sha wizard; do
+      check "identity.$k.copy-vs-dump" "$(kv "$k" "$dir/summary.txt")" "$(kv "$k" "$d/copy-info.txt")"
+    done
+  else
+    for k in version id.sha name.sha wizard; do
+      check "identity.$k.copy-vs-original" "$(kv "$k" "$d/src-info.txt")" "$(kv "$k" "$d/copy-info.txt")"
+    done
+  fi
   check identity.version.copy-vs-dump "$(kv version "$dir/summary.txt")" "$(kv version "$d/copy-info.txt")"
   check identity.id.copy-vs-dump "$(kv id.sha "$dir/summary.txt")" "$(kv id.sha "$d/copy-info.txt")"
   echo "  version: $(kv version "$d/copy-info.txt")"
@@ -1062,9 +1121,11 @@ cmd_verify() {
     if [ "$t" -ge 360 ]; then check long.at-least-6-minutes yes yes; else check long.at-least-6-minutes yes "no($t s)"; fi
   fi
 
-  echo "# the original's live database now (a fresh consistent copy), against what was dumped; informational because people keep watching"
-  mkdir -p "$d/live"
-  if stream_consistent "$d/live.tar" 6 src_dbstate src_dbtar "$SRC_DATA" data/jellyfin.db data/jellyfin.db-wal; then
+  if [ "$SOURCE_STOPPED" = 0 ]; then
+    echo "# the original's live database now (a fresh consistent copy), against what was dumped; informational because people keep watching"
+    mkdir -p "$d/live"
+  fi
+  if [ "$SOURCE_STOPPED" = 0 ] && stream_consistent "$d/live.tar" 6 src_dbstate src_dbtar "$SRC_DATA" data/jellyfin.db data/jellyfin.db-wal; then
     tar -C "$d/live" -xf "$d/live.tar"
     find "$d/live" -name '*-shm' -delete
     # An empty -wal lets Apple's sqlite3 open the copy with -readonly (see inject_key).
@@ -1077,7 +1138,7 @@ cmd_verify() {
       echo "  INFO $t: rows in the dump $(sqlite3 -readonly "$d/dump/data/jellyfin.db" "select count(*) from \"$t\""), rows in the original now $(sqlite3 -readonly "$d/live/data/jellyfin.db" "select count(*) from \"$t\""), dumped rows no longer identical in the original $(comm -23 "$d/r1.txt" "$d/r2.txt" | wc -l | tr -d ' ') (lines: $live)"
     done
     rm -f "$d/r1.txt" "$d/r2.txt"
-  else
+  elif [ "$SOURCE_STOPPED" = 0 ]; then
     echo "  INFO could not get a consistent copy of the original: $STREAM_FAIL"
   fi
   echo "# verify took $(($(now) - VERIFY_T0)) s"
@@ -1091,10 +1152,10 @@ cmd_verify() {
 # Run only when executed, so that the file can be sourced for its helpers.
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   case ${1:-} in
-    dump) shift; cmd_dump "$@" ;;
+    dump) source_dump cmd_dump "${2:-}" "exited:$SRC_CONTAINER" ;;
     restore) shift; cmd_restore "$@" ;;
     sample) shift; cmd_sample "$@" ;;
-    verify) shift; cmd_verify "$@" ;;
+    verify) shift; source_verify cmd_verify "$@" ;;
     *) usage ;;
   esac
 fi

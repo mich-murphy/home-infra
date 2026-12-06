@@ -21,6 +21,7 @@
 # mtime and SHA-256 of all four files before and after the stream and retries
 # until they are identical, then runs PRAGMA integrity_check on a laptop copy.
 # Nothing is written on docker-host and nothing is stopped.
+# SOURCE_STOPPED=1: stop tautulli, without removing it, for dump and verify; Plex is not required.
 set -euo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -45,12 +46,22 @@ h16() { shasum -a 256 | cut -c1-16; }
 # shellcheck disable=SC2016  # expanded by the remote shell
 # Size, mtime and SHA-256 of the four files. Reads only.
 src_state() {
+  if [ "$SOURCE_STOPPED" = 1 ]; then
+    # shellcheck disable=SC2086  # SRC_FILES is a word list
+    source_sqlite_files state "$SRC_DATA" $SRC_FILES
+    return
+  fi
   # shellcheck disable=SC2086  # SRC_FILES is a word list
   src_run sudo -n sh -c 'cd "$1" && shift && for f in "$@"; do printf "%s %s %s %s\n" "$f" "$(stat -c %s "$f")" "$(stat -c %Y "$f")" "$(sha256sum < "$f" | cut -c1-64)"; done' _ "$SRC_DATA" $SRC_FILES
 }
 
 # src_tar: the four files as one tar stream on stdout (read-only sudo tar).
 src_tar() {
+  if [ "$SOURCE_STOPPED" = 1 ]; then
+    # shellcheck disable=SC2086  # SRC_FILES is a word list
+    source_sqlite_files tar "$SRC_DATA" $SRC_FILES
+    return
+  fi
   # shellcheck disable=SC2086
   src_run sudo -n tar -C "$SRC_DATA" -cf - $SRC_FILES
 }
@@ -118,8 +129,12 @@ cmd_dump() {
   # shellcheck disable=SC2016  # expanded by the remote shell
   src_run sudo -n sh -c 'cd "$1" && for d in backups cache logs exports newsletters; do printf "%s files=%s kib=%s\n" "$d" "$(find "$d" -type f | wc -l)" "$(du -sk "$d" | cut -f1)"; done; printf "config.ini.bak files=%s\n" "$(ls | grep -c "^config.ini.bak")"; printf "scheduled db backups=%s\n" "$(ls backups | grep -c "sched.db.zip$")"' _ "$SRC_DATA" >"$dir/not-carried.txt"
   chmod 600 "$dir"/*
-  log "dump consistent after $ATTEMPTS attempt(s): the four files were identical before and after the stream. Recorded:"
-  cat "$dir/source-files.txt" "$dir/not-carried.txt" "$dir/summary.txt"
+  if [ "$SOURCE_STOPPED" = 1 ]; then
+    log "cold files matched before and after the stream ($ATTEMPTS attempt(s))"
+  else
+    log "dump consistent after $ATTEMPTS attempt(s): the four files were identical before and after the stream. Recorded:"
+    cat "$dir/source-files.txt" "$dir/not-carried.txt" "$dir/summary.txt"
+  fi
   grep -qx 'integrity=ok' "$dir/summary.txt" || die "integrity_check on the copy did not say ok"
 }
 
@@ -272,6 +287,7 @@ cmd_verify() {
   local dir=${1:-} pod k exp act src_img dst_img src_ver tries changed unexpected rewritten gws gwd n hits
   [ -f "$dir/summary.txt" ] || die "no $dir/summary.txt (run dump first)"
   need kubectl ssh jq shasum curl sqlite3 awk tar
+  if [ "$SOURCE_STOPPED" = 1 ]; then source_check_exited "$SRC_CONTAINER"; fi
   gw_setup "$FQDN"
   trap verify_cleanup EXIT
   log "waiting for the rollout"
@@ -299,9 +315,15 @@ cmd_verify() {
   check version.image "$src_img" "$dst_img"
   src_ver=$(src_run sudo -n cat "$SRC_DATA/version.lock")
   check version.source-version.lock "$(printf %s "$src_img" | sed 's/.*:\(v[0-9.]*\)-ls.*/\1/')" "$src_ver"
+  if [ "$SOURCE_STOPPED" = 1 ]; then
+    src_ver=$(source_image_tag "$src_img")
+    src_ver=${src_ver%%-ls*}
+  fi
   check version.copy-api "$src_ver" "$(api get_tautulli_info | jq -r '.response.data.tautulli_version // "error"')"
-  gws=$(src_run docker exec "$SRC_CONTAINER" curl -fsS http://127.0.0.1:8181/status)
-  check status.body-original-vs-copy "$gws" "$gwd"
+  if [ "$SOURCE_STOPPED" = 0 ]; then
+    gws=$(src_run docker exec "$SRC_CONTAINER" curl -fsS http://127.0.0.1:8181/status)
+    check status.body-original-vs-copy "$gws" "$gwd"
+  fi
 
   echo "# config.ini: copy against the dump (names only, values are never printed)"
   tar -xOf "$dir/data.tar" config.ini >"$WORK/dump.ini"
@@ -350,7 +372,13 @@ cmd_verify() {
     esac
   done < <(sed -n 's/^count\.\([^=]*\)=.*/\1/p' "$WORK/dump-summary.txt")
   echo "# notifiers and newsletters configured in the dump (agent type names and counts only)"
-  tar -C "$WORK" -xf "$dir/data.tar" tautulli.db tautulli.db-wal tautulli.db-shm
+  if [ "$SOURCE_STOPPED" = 1 ]; then
+    tar -C "$WORK" --exclude=config.ini -xf "$dir/data.tar"
+    # Apple's sqlite3 needs a WAL file for a read-only open in WAL mode.
+    [ -f "$WORK/tautulli.db-wal" ] || : >"$WORK/tautulli.db-wal"
+  else
+    tar -C "$WORK" -xf "$dir/data.tar" tautulli.db tautulli.db-wal tautulli.db-shm
+  fi
   agent_types notifiers
   agent_types newsletters
   rm -f "$WORK"/tautulli.db*
@@ -378,8 +406,10 @@ cmd_verify() {
   check log.api-key-in-log-files 0 "$hits"
   rm -f "$WORK/keypat"
 
-  echo "# the original's live values, for context (fresh consistent read-only copy; people keep watching)"
-  if fetch_consistent "$WORK/live.tar"; then
+  if [ "$SOURCE_STOPPED" = 0 ]; then
+    echo "# the original's live values, for context (fresh consistent read-only copy; people keep watching)"
+  fi
+  if [ "$SOURCE_STOPPED" = 0 ] && fetch_consistent "$WORK/live.tar"; then
     analyze "$WORK/live.tar" "$WORK/live-summary.txt"
     while read -r k; do
       exp=$(sed -n "s/^count\\.$k=//p" "$WORK/dump-summary.txt")
@@ -387,7 +417,7 @@ cmd_verify() {
       [ "$exp" = "$act" ] || printf 'INFO live source count.%-28s dump=%s now=%s\n' "$k" "$exp" "$act"
     done < <(sed -n 's/^count\.\([^=]*\)=.*/\1/p' "$WORK/live-summary.txt")
     printf 'INFO live source fetched in %s attempt(s); tables with unchanged counts are not listed\n' "$ATTEMPTS"
-  else
+  elif [ "$SOURCE_STOPPED" = 0 ]; then
     echo "INFO live source: no consistent copy after $ATTEMPTS attempts (the original was writing); skipped"
   fi
   n=$FAILS
@@ -397,8 +427,8 @@ cmd_verify() {
 }
 
 case ${1:-} in
-  dump) shift; cmd_dump "$@" ;;
+  dump) source_dump cmd_dump "${2:-}" "exited:$SRC_CONTAINER" ;;
   restore) shift; cmd_restore "$@" ;;
-  verify) shift; cmd_verify "$@" ;;
+  verify) shift; source_verify cmd_verify "$@" ;;
   *) usage ;;
 esac

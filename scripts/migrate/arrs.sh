@@ -32,6 +32,7 @@
 #
 # Until cutover the copies have no internet, no route to the download clients and a read-only
 # library mount: a second copy would otherwise grab, rename and import on the same library.
+# SOURCE_STOPPED=1: stop the apps selected by APPS, without removing them, for dump and verify.
 set -euo pipefail
 umask 077
 
@@ -65,11 +66,19 @@ src_get() { src_run "$@" || { sleep 3; src_run "$@"; }; }
 # ---------------------------------------------------------------- dump
 # src_state <app>: size, mtime and SHA-256 of the database files and config.xml. Reads only.
 src_state() {
+  if [ "$SOURCE_STOPPED" = 1 ]; then
+    source_sqlite_files state "$(src_dir "$1")" "$1.db" "$1.db-wal" "$1.db-shm" config.xml
+    return
+  fi
   # shellcheck disable=SC2016,SC2046  # expanded by the remote shell; db_files is a word list
   src_run sudo -n sh -c 'cd "$1" && shift && for f in "$@"; do if [ -e "$f" ]; then printf "%s %s %s %s\n" "$f" "$(stat -c %s "$f")" "$(stat -c %Y "$f")" "$(sha256sum < "$f" | cut -c1-64)"; else echo "$f absent"; fi; done' _ "$(src_dir "$1")" $(db_files "$1") config.xml
 }
 # src_dbtar <app>: the same files as one tar stream on stdout (read-only sudo tar).
 src_dbtar() {
+  if [ "$SOURCE_STOPPED" = 1 ]; then
+    source_sqlite_files tar "$(src_dir "$1")" "$1.db" "$1.db-wal" "$1.db-shm" config.xml
+    return
+  fi
   # shellcheck disable=SC2016,SC2046
   src_run sudo -n sh -c 'cd "$1" && shift && l= && for f in "$@"; do [ -e "$f" ] && l="$l $f"; done; tar -cf - $l' _ "$(src_dir "$1")" $(db_files "$1") config.xml
 }
@@ -148,11 +157,13 @@ analyze() (
 )
 
 dump_app() {
-  local app=$1 d=$2/$1 t0 n ok
+  local app=$1 d=$2/$1 t0 n ok image pkg
   t0=$(now)
   mkdir -p "$d"
   chmod 700 "$d"
-  [ "$(src_get docker exec "$app" curl -fsS "http://127.0.0.1:$(port_of "$app")/ping" | tr -d ' \n')" = '{"status":"OK"}' ] || die "$app: the original does not answer /ping"
+  if [ "$SOURCE_STOPPED" = 0 ]; then
+    [ "$(src_get docker exec "$app" curl -fsS "http://127.0.0.1:$(port_of "$app")/ping" | tr -d ' \n')" = '{"status":"OK"}' ] || die "$app: the original does not answer /ping"
+  fi
   log "$app: database files and config.xml (read-only sudo tar, state compared before and after)"
   fetch_db "$app" "$d/db.tar" || die "$app: no consistent database copy after $ATTEMPTS attempts; run dump again"
   analyze "$app" "$d/db.tar" "$d/summary.txt"
@@ -175,10 +186,19 @@ dump_app() {
   # What stays behind on docker-host, as counts.
   # shellcheck disable=SC2016
   src_get sudo -n sh -c 'cd "$1" && for e in logs Backups Sentry; do [ -d "$e" ] && printf "%s files=%s mib=%s\n" "$e" "$(find "$e" -type f | wc -l)" "$(du -sm "$e" | cut -f1)"; done; printf "logs.db bytes=%s\n" "$(stat -c %s logs.db 2>/dev/null || echo 0)"' _ "$(src_dir "$app")" >"$d/not-carried.txt"
+  if [ "$SOURCE_STOPPED" = 1 ]; then
+    image=$(source_image "$app")
+    pkg=$(source_image_tag "$image")
+  fi
   {
     echo "dumped_at=$(date -u +%FT%TZ)"
-    echo "image=$(src_get docker inspect "$app" --format '{{.Config.Image}}')"
-    echo "package_version=$(src_get docker exec "$app" sed -n 's/^PackageVersion=//p' "/app/$app/package_info" | tr -d '\r')"
+    if [ "$SOURCE_STOPPED" = 1 ]; then
+      echo "image=$image"
+      echo "package_version=$pkg"
+    else
+      echo "image=$(src_get docker inspect "$app" --format '{{.Config.Image}}')"
+      echo "package_version=$(src_get docker exec "$app" sed -n 's/^PackageVersion=//p' "/app/$app/package_info" | tr -d '\r')"
+    fi
     echo "attempts=$ATTEMPTS"
     echo "db.tar.sha256=$(sha <"$d/db.tar")"
     echo "files.tar.sha256=$(sha <"$d/files.tar")"
@@ -198,6 +218,18 @@ cmd_dump() {
   mkdir -p "$dir"
   chmod 700 "$dir"
   for app in $APPS; do dump_app "$app" "$dir"; done
+}
+
+# Stage all selected app directories together; the root record stamps the transaction.
+dump_stopped() {
+  local app dir=${1:-}
+  set --
+  for app in $APPS; do
+    port_of "$app" >/dev/null
+    set -- "$@" "exited:$app"
+  done
+  [ "$#" -gt 0 ] || die 'APPS must select at least one app'
+  source_dump cmd_dump "$dir" "$@"
 }
 
 # ---------------------------------------------------------------- restore
@@ -506,7 +538,9 @@ verify_app() {
   want=$(kv image "$d/record.txt")
   check "$app.image.copy-equals-original-at-dump" "$want" "$(kubectl get "deploy/$app" -n "$NS" -o jsonpath='{.spec.template.spec.containers[0].image}')"
   check "$app.image.original-now-equals-dump" "$want" "$(src_get docker inspect "$app" --format '{{.Config.Image}}')"
-  check "$app.original-ping" '{"status":"OK"}' "$(src_get docker exec "$app" curl -fsS "http://127.0.0.1:$port/ping" | tr -d ' \n')"
+  if [ "$SOURCE_STOPPED" = 0 ]; then
+    check "$app.original-ping" '{"status":"OK"}' "$(src_get docker exec "$app" curl -fsS "http://127.0.0.1:$port/ping" | tr -d ' \n')"
+  fi
 
   echo "# $app: through the Gateway (verified TLS, mode=$MODE); the copy's own API key goes to a mode-600 header file, removed on exit"
   rm -f "$WORK/hdr"
@@ -635,6 +669,9 @@ cmd_verify() {
   done
   need kubectl ssh jq shasum sqlite3 tar awk
   FAILS=0
+  if [ "$SOURCE_STOPPED" = 1 ]; then
+    for app in $APPS; do source_check_exited "$app"; done
+  fi
   t0=$(now)
   gw_setup radarr.local.elmurphy.com
   trap verify_cleanup EXIT
@@ -649,9 +686,13 @@ cmd_verify() {
 }
 
 case "${1:-}" in
-  dump) shift; cmd_dump "$@" ;;
+  dump)
+    shift
+    source_validate_mode
+    if [ "$SOURCE_STOPPED" = 1 ]; then dump_stopped "$@"; else cmd_dump "$@"; fi
+    ;;
   restore) shift; cmd_restore "$@" ;;
   sample) shift; cmd_sample "$@" ;;
-  verify) shift; cmd_verify "$@" ;;
+  verify) shift; source_verify cmd_verify "$@" ;;
   *) usage ;;
 esac
