@@ -225,9 +225,12 @@ cmd_dump() {
 
   if [ "$SOURCE_STOPPED" = 1 ]; then
     local version version_string
-    # Read the literal version definitions from the installed tree, not PHP code.
+    # Read the literal version from the installed tree without executing PHP.
+    # The release tarball uses array(...); the source tag uses [...].
     # shellcheck disable=SC2016 # sed matches a literal PHP variable name
-    version=$(src_run sudo -n cat "$SRC_HTML/version.php" 2>/dev/null | sed -nE 's/^\$OC_Version[[:space:]]*=[[:space:]]*\[([0-9]+),[[:space:]]*([0-9]+),[[:space:]]*([0-9]+),[[:space:]]*([0-9]+)\];$/\1.\2.\3.\4/p')
+    version=$(src_run sudo -n cat "$SRC_HTML/version.php" 2>/dev/null | sed -nE \
+      -e 's/^(\$OC_Version[[:space:]]*=[[:space:]]*)array\(([^()]*)\);$/\1[\2];/' \
+      -e 's/^\$OC_Version[[:space:]]*=[[:space:]]*\[([0-9]+),[[:space:]]*([0-9]+),[[:space:]]*([0-9]+),[[:space:]]*([0-9]+)\];$/\1.\2.\3.\4/p')
     [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || die 'no version in the installed Nextcloud tree'
     version_string=$(source_image_tag "$(source_image nextcloud)")
     printf '%s\n' "${version_string%-apache}" >"$dir/version-string-source.txt"
