@@ -1056,6 +1056,55 @@ probe_egress() {
   ' "$1" "$2" </dev/null 2>/dev/null || echo error
 }
 
+# The office image has OpenSSL but no shell or TCP probe. OCSP runs its own
+# connect deadline; the laptop guard cannot establish a result. Keep the
+# command output private and require kubectl to report the remote exit.
+office_probe_exec() {
+  local probe_rc=0
+  office_probe_output=$(timeout 20 kubectl exec -n "$NS" "deploy/$OFFICE" -c office -- openssl "$@" </dev/null 2>&1) || probe_rc=$?
+  [ "$probe_rc" = 1 ] && [[ "$office_probe_output" == *$'\ncommand terminated with exit code 1' ]]
+}
+
+# Resolve a nonlocal IPv4 bind address without making a public connection.
+# In OpenSSL 3.5.7, this bind error occurs after lookup and before connect.
+office_resolves() {
+  local office_probe_output
+  office_probe_exec s_client -4 -bind "$1:0" -connect 127.0.0.1:9 &&
+    grep -qE '^[[:xdigit:]]+:error:[[:xdigit:]]+:system library:BIO_bind:Cannot assign requested address:' <<<"$office_probe_output"
+}
+
+probe_office_egress() {
+  local office_probe_output cert=/etc/ssl/certs/ca-certificates.crt
+  if ! office_probe_exec ocsp -issuer "$cert" -cert "$cert" -url "http://$1:$2/" \
+    -proxy '' -timeout 3 -noverify -no_nonce; then
+    echo error
+  elif ! grep -qx 'Error querying OCSP responder' <<<"$office_probe_output"; then
+    echo error
+  elif grep -qE '^[[:xdigit:]]+:error:[[:xdigit:]]+:HTTP routines:OSSL_HTTP_REQ_CTX_exchange:error receiving:' <<<"$office_probe_output"; then
+    echo open
+  # OpenSSL also retries refusals and failed lookups until this deadline.
+  # The name probe needs a separate DNS control; refusal can still look closed.
+  elif grep -qE '^[[:xdigit:]]+:error:[[:xdigit:]]+:BIO routines:BIO_do_connect_retry:connect timeout:' <<<"$office_probe_output"; then
+    echo closed
+  else
+    echo error
+  fi
+}
+
+check_office_egress() {
+  local local_probe address_probe=error name_probe=error
+  local_probe=$(probe_office_egress 127.0.0.1 9980)
+  check office.net.local-probe open "$local_probe"
+  if [ "$local_probe" = open ]; then
+    address_probe=$(probe_office_egress 1.1.1.1 443)
+    if office_resolves example.com; then
+      name_probe=$(probe_office_egress example.com 443)
+    fi
+  fi
+  check office.net.public-address-is-blocked closed "$address_probe"
+  check office.net.public-name-is-blocked closed "$name_probe"
+}
+
 cmd_verify() {
   local dir=${1:-} t0 f n want got uid tok out sf scratch copy t miss new bad
   for f in nextcloud.dump html-tree.sha data-manifest.sha table-hashes.txt record.txt status-source.txt; do
@@ -1256,6 +1305,8 @@ EOF
   fi
   check nextcloud.net.public-address-is-blocked closed "$address_probe"
   check nextcloud.net.public-name-is-blocked closed "$name_probe"
+
+  check_office_egress
 
   echo "verify took $(($(now) - t0)) s"
   if [ "$FAILS" -gt 0 ]; then echo "RESULT: $FAILS check(s) FAILED"; exit 1; fi
