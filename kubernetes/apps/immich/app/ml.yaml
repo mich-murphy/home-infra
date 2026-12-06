@@ -11,7 +11,7 @@ spec:
       port: 3003
 ---
 # Model cache (Compose volume immich-ml-cache). The models can be downloaded again, but the
-# copy has no internet before cutover, so scripts/migrate/immich.sh restore carries them.
+# copy has no internet before cutover, so scripts/migrate/immich.sh cache carries them.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:

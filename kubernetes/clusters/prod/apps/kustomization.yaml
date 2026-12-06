@@ -1,0 +1,22 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# To enable the first app, change `resources: []` to `resources:` and uncomment
+# its line below. Keep cutover holds in place until the isolated verify.
+# Do not re-comment a live app to stop it: Flux can prune its namespace and
+# claims. Scale down workloads in Git instead.
+resources: []
+  # - ../../../apps/miniflux/ks.yaml
+  # - ../../../apps/wallabag/ks.yaml
+  # - ../../../apps/couchdb/ks.yaml
+  # - ../../../apps/audiobookshelf/ks.yaml
+  # - ../../../apps/pocket-id/ks.yaml
+  # - ../../../apps/jellyfin/ks.yaml
+  # - ../../../apps/nextcloud/ks.yaml # Enable only at cutover; includes Collabora. Move both DNS names together.
+  # - ../../../apps/immich/ks.yaml # Pocket-ID must cut over before or together for browser login.
+  # - ../../../apps/plex/ks.yaml # Cut over with Tautulli; Plex first for the route.
+  # - ../../../apps/tautulli/ks.yaml # Keep isolated until Plex has cut over.
+  # - ../../../apps/arrs/ks.yaml # Cut over with Recyclarr and downloads; Plex and Jellyfin first for notifications.
+  # - ../../../apps/recyclarr/ks.yaml # Flux depends on arrs; restore arrs first.
+  # - ../../../apps/downloads/ks.yaml # Flux depends on arrs; verify clients before arrs can mutate them.
+  # - ../../../apps/seerr/ks.yaml # Can prove isolated earlier; cut over after Plex and arrs.
+  # - ../../../apps/pinchflat/ks.yaml

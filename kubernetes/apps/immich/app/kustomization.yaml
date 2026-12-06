@@ -9,7 +9,8 @@ resources:
   - app.yaml
   - httproute.yaml
   - networkpolicy.yaml
-  # Cutover, after the original is stopped (see docs/kubernetes-migration.md):
+  # Cutover, after the originals are stopped and restore, cache and verify have passed
+  # (see docs/kubernetes-migration.md):
   # 1. in app.yaml remove `readOnly: true` on the photos mount, IMMICH_WORKERS_INCLUDE (so the
   #    pod also runs the job worker: thumbnails, transcodes, nightly jobs, backups) and
   #    IMMICH_IGNORE_MOUNT_CHECK_ERRORS, and remove the `ro` mount option on the prod volume

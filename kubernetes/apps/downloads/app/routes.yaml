@@ -1,0 +1,46 @@
+# Cutover only: the arrs can archive or remove finished jobs even while the clients are held.
+# The stored bare names already resolve to Services in this namespace.
+# Radarr, Sonarr and Lidarr hand downloads to both clients and poll their queues.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: apps-to-download-clients
+  namespace: arrs
+spec:
+  endpointSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: [radarr, sonarr, lidarr]
+  egress:
+    - toEndpoints:
+        - matchExpressions:
+            - key: app.kubernetes.io/name
+              operator: In
+              values: [qbittorrent, sabnzbd]
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: download-clients-from-apps
+  namespace: arrs
+spec:
+  endpointSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: [qbittorrent, sabnzbd]
+  ingress:
+    - fromEndpoints:
+        - matchExpressions:
+            - key: app.kubernetes.io/name
+              operator: In
+              values: [radarr, sonarr, lidarr]
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP

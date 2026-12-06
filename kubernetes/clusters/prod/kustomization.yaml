@@ -6,6 +6,14 @@ patches:
   - target:
       group: kustomize.toolkit.fluxcd.io
       kind: Kustomization
+      name: apps
+    patch: |-
+      - op: replace
+        path: /spec/path
+        value: ./kubernetes/clusters/prod/apps
+  - target:
+      group: kustomize.toolkit.fluxcd.io
+      kind: Kustomization
       name: infra-configs
     patch: |-
       - op: replace

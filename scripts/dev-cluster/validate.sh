@@ -19,8 +19,12 @@ for cluster in "${@:-dev prod}"; do
       esac
       sedargs+=(-e "s${sep}\${${key%:}}${sep}${value}${sep}g")
     done < <(grep -E '^ {12}([A-Z0-9_]+|quote): ' "$kfile" | sed 's/^ *//')
+    app_paths=(apps)
+    if [[ $c == prod ]]; then
+      app_paths+=(clusters/prod/apps)
+    fi
     for p in clusters/"$c" infrastructure/crds infrastructure/controllers \
-      infrastructure/configs/"$c" apps $(cd "$ROOT/kubernetes" && ls -d apps/*/app) bootstrap/"$c"; do
+      infrastructure/configs/"$c" "${app_paths[@]}" $(cd "$ROOT/kubernetes" && ls -d apps/*/app) bootstrap/"$c"; do
       echo "== $c: kubernetes/$p"
       # Flux builds with load restrictions off inside the source root (fluxcd/pkg
       # kustomize.Build), which apps/recyclarr relies on to read docker/recyclarr.

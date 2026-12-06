@@ -14,8 +14,9 @@
 #   rather than asking them to answer their healthchecks. Use it for the final cold dump
 #   into an empty directory and for offline cutover verification. Stop the containers,
 #   do not remove them.
-#   VERIFY_TEST=1 (verify) also asks Radarr, Sonarr and Lidarr to test their stored download
-#   clients (POST downloadclient/testall on each copy).
+#   VERIFY_ROUTES=1 (verify) expects the cutover-only routes to be open and asks Radarr,
+#   Sonarr and Lidarr to test their stored clients (POST downloadclient/testall on each copy).
+#   By default verify expects the routes to be closed.
 #
 # What is carried per app (and why):
 #   qbittorrent  qBittorrent/ without logs/, lockfile and ipc-socket: qBittorrent.conf (settings
@@ -64,7 +65,7 @@ NS=arrs
 KS=downloads
 APPS=${APPS:-"qbittorrent sabnzbd qbitwebui"}
 HOLD_TORRENTS=${HOLD_TORRENTS:-1}
-VERIFY_TEST=${VERIFY_TEST:-0}
+VERIFY_ROUTES=${VERIFY_ROUTES-0}
 # The user the Compose containers drop to and the owner of the downloads.
 RUN_UID=1215
 SAMPLE_NS=downloads-sample
@@ -832,6 +833,41 @@ gw_wait() { # <path that answers 200>
   done
   return 1
 }
+# arr_route <arr> <client> <path>: use the same curl in the caller for a local control
+# and the route under test. Only a timeout without a connection to a resolved name counts
+# as closed; a failed exec, missing curl, bad DNS or a dead local control must fail verify.
+arr_route() {
+  local arr=$1 port
+  case $arr in radarr) port=7878 ;; sonarr) port=8989 ;; lidarr) port=8686 ;; esac
+  # shellcheck disable=SC2016  # the pod's shell expands these arguments
+  timeout 25 kubectl exec -n "$NS" "deploy/$arr" -- sh -c '
+    probe() {
+      rc=0
+      result=$(curl -q -s --noproxy "*" --connect-timeout 4 --max-time 5 -o /dev/null -w "%{http_code}:%{num_connects}" "$1") || rc=$?
+      printf "%s:%s" "$result" "$rc"
+    }
+    if [ "$(probe "http://127.0.0.1:$1/ping")" != 200:1:0 ]; then
+      echo control-failed
+    elif ! getent hosts "$2" >/dev/null; then
+      echo dns-failed
+    else
+      result=$(probe "http://$2:8080$3")
+      case $result in
+        000:0:28) echo closed ;;
+        [1-5][0-9][0-9]:1:0) echo "${result%%:*}" ;;
+        *) echo probe-failed ;;
+      esac
+    fi
+  ' sh "$port" "$2" "$3" 2>/dev/null || echo exec-failed
+}
+
+check_arr_routes() {
+  local client=$1 path=$2 status=$3 want='closed closed closed'
+  if [ "$VERIFY_ROUTES" = 1 ]; then want="$status $status $status"; fi
+  check "$client.net.from-radarr-sonarr-lidarr" "$want" \
+    "$(arr_route radarr "$client" "$path") $(arr_route sonarr "$client" "$path") $(arr_route lidarr "$client" "$path")"
+}
+
 # pod_curl <deployment> <curl args...>: the HTTP status from the pod's own curl (000 = no
 # connection).
 pod_curl() { timeout 240 kubectl exec -n "$NS" "deploy/$1" -- curl -s -o /dev/null -m 5 -w '%{http_code}' "${@:2}" 2>/dev/null || true; }
@@ -1127,7 +1163,7 @@ verify_qbittorrent() {
 
   echo "# qbittorrent: what the pod and its callers can reach (000 = no connection)"
   net_curl qbittorrent
-  check "qbittorrent.net.from-radarr-sonarr-lidarr(403 = reached, not logged in)" "403 403 403" "$(pod_curl radarr http://qbittorrent:8080/api/v2/app/version) $(pod_curl sonarr http://qbittorrent:8080/api/v2/app/version) $(pod_curl lidarr http://qbittorrent:8080/api/v2/app/version)"
+  check_arr_routes qbittorrent /api/v2/app/version 403
   check qbittorrent.net.from-prowlarr-is-blocked 000 "$(pod_curl prowlarr http://qbittorrent:8080/api/v2/app/version)"
   check qbittorrent.net.from-sabnzbd-is-blocked 000 "$(pod_curl sabnzbd http://qbittorrent:8080/api/v2/app/version)"
   echo "INFO qbittorrent log (count by fixed phrase): $(pod_sh qbittorrent "grep -oiE 'missing files|fast resume rejected|Restored torrent|Read-only file system|File error alert|WebAPI login failure' /config/qBittorrent/logs/qbittorrent.log | sort | uniq -c | tr -s ' ' | tr '\n' ';'")"
@@ -1178,7 +1214,7 @@ verify_sabnzbd() {
 
   echo "# sabnzbd: what the pod and its callers can reach (000 = no connection)"
   net_curl sabnzbd
-  check "sabnzbd.net.from-radarr-sonarr-lidarr" "200 200 200" "$(pod_curl radarr 'http://sabnzbd:8080/api?mode=version') $(pod_curl sonarr 'http://sabnzbd:8080/api?mode=version') $(pod_curl lidarr 'http://sabnzbd:8080/api?mode=version')"
+  check_arr_routes sabnzbd '/api?mode=version' 200
   check sabnzbd.net.from-prowlarr-is-blocked 000 "$(pod_curl prowlarr 'http://sabnzbd:8080/api?mode=version')"
   check sabnzbd.net.from-qbittorrent-is-blocked 000 "$(pod_curl qbittorrent 'http://sabnzbd:8080/api?mode=version')"
   rm -f "$WORK/sab.vol" "$csum"
@@ -1247,7 +1283,7 @@ verify_qbitwebui() {
   rm -f "$WORK/qbw.vol" "$csum"
 }
 
-# verify_arrs_test: opt-in (VERIFY_TEST=1). Each of Radarr, Sonarr and Lidarr tests its stored
+# verify_arrs_test: opt-in (VERIFY_ROUTES=1). Each of Radarr, Sonarr and Lidarr tests its stored
 # download clients (the app's own test: host, login or key, categories). Pass the header to
 # the app's curl over stdin inside the pod; the key never leaves it.
 verify_arrs_test() {
@@ -1269,6 +1305,8 @@ cmd_verify() {
   trap verify_cleanup EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
+  [ -z "${VERIFY_TEST+x}" ] || die 'VERIFY_TEST has been retired; use VERIFY_ROUTES=1 with routes.yaml enabled'
+  case $VERIFY_ROUTES in 0|1) ;; *) die 'VERIFY_ROUTES must be 0 or 1' ;; esac
   [ -n "$dir" ] || usage
   have_dump "$dir"
   need kubectl timeout ssh jq shasum sqlite3 tar awk python3
@@ -1280,7 +1318,7 @@ cmd_verify() {
   resources=$(timeout 30 kubectl get ciliumnetworkpolicy,service -n "$NS" -o name 2>/dev/null) ||
     die "cannot check for cutover resources in $NS; refusing to verify"
   check "cutover-only.policies-and-peers-service-applied" 0 "$(grep -c -E '/(qbittorrent|sabnzbd)-egress-internet$|/qbittorrent-(from-)?peers$' <<<"$resources" || true)"
-  if [ "$VERIFY_TEST" = 1 ]; then verify_arrs_test; fi
+  if [ "$VERIFY_ROUTES" = 1 ]; then verify_arrs_test; fi
   for app in $APPS; do "verify_$app" "$dir"; done
   echo "INFO working set (MiB, kubelet summary API): $(timeout 30 kubectl get --raw "/api/v1/nodes/$(timeout 30 kubectl get pod -n "$NS" -o jsonpath='{.items[0].spec.nodeName}')/proxy/stats/summary" | jq -r --arg ns "$NS" '[.pods[] | select(.podRef.namespace == $ns) | select(.podRef.name | test("^(qbittorrent|sabnzbd|qbitwebui)-")) | "\(.podRef.name | sub("-[0-9a-f]{8,10}-[a-z0-9]{5}$"; "")): \(.memory.workingSetBytes / 1048576 | floor)"] | join(", ")')"
   echo "verify took $(($(now) - t0)) s"

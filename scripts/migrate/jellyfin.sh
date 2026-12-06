@@ -3,9 +3,9 @@
 # into the cluster KUBECONFIG points at, and verify the copy.
 #
 #   MIGRATE_SOURCE_HOST=user@host jellyfin.sh dump <dir>
-#   jellyfin.sh restore <dir>
+#   jellyfin.sh restore <dir>                               # HOLD_TASKS=1 (default) or 0
 #   MIGRATE_SOURCE_HOST=user@host jellyfin.sh sample <dir>   # DEV ONLY
-#   MIGRATE_SOURCE_HOST=user@host jellyfin.sh verify <dir>
+#   MIGRATE_SOURCE_HOST=user@host jellyfin.sh verify <dir>   # HOLD_TASKS as given to restore
 #
 # Which databases are live (12.4, database.xml says Jellyfin-SQLite): the server
 # is the only writer of /config/data/jellyfin.db (WAL mode) and the plugins keep
@@ -43,11 +43,14 @@
 # and now+1 min, plus the interval). restore therefore writes an empty trigger list ("[]") to
 # config/ScheduledTasks/<task id>.js for every task in the dump's history; the worker reads that
 # file instead of the default triggers (12.4 ScheduledTaskWorker.cs LoadTriggerSettings). Manual
-# runs still work. UNDO at cutover: run restore with HOLD_TASKS=0, or delete
-# /config/config/ScheduledTasks/*.js while the app is stopped (defaults return at next start).
+# runs still work. At cutover use HOLD_TASKS=0 for restore and verify: the dumped
+# trigger files are carried unchanged. Verify still requires a read-only media
+# mount in either mode: verify before enabling media writes and internet egress.
+# With no dev sample, verify checks the dumped library's file paths on the mounts
+# instead of comparing sampled files and streams.
 #
-# Env: HOLD_TASKS (default 1) see above; SAMPLE_MAX_MIB (default 1300) size budget of `sample`; VERIFY_LONG=1 adds the
-# six-minute direct stream to `verify`.
+# Env: HOLD_TASKS (default 1) see above; SAMPLE_MAX_MIB (default 1300) size budget of `sample`;
+# VERIFY_LONG=1 adds the six-minute direct stream to `verify` when there is a sample.
 # SOURCE_STOPPED=1: stop jellyfin, without removing it, for dump and verify.
 set -euo pipefail
 
@@ -493,10 +496,13 @@ EOF
   kubectl wait --for=condition=Ready "pod/$HELPER" -n "$NS" --timeout=240s >/dev/null
 }
 
+# Scheduled task history in the dump names the trigger files restore holds.
+task_ids() { sed -nE 's#^.{64}  data/ScheduledTasks/([0-9a-f-]+)\.js$#\1#p' "$1/list-state.txt"; }
+
 # hold_tasks <dir>: write "[]" as the trigger list of every task known from the dump.
 hold_tasks() {
   local dir=$1 ids n
-  ids=$(awk '{ print $2 }' "$dir/list-state.txt" | sed -n 's#^data/ScheduledTasks/\([0-9a-f-]*\)\.js$#\1#p')
+  ids=$(task_ids "$dir")
   [ -n "$ids" ] || die "no scheduled task history in the dump; cannot hold the tasks"
   # shellcheck disable=SC2016  # expanded by the container's shell
   kubectl exec -i -n "$NS" "$HELPER" -- sh -c 'mkdir -p /config/config/ScheduledTasks && cd /config/config/ScheduledTasks && while read -r id; do printf "[]" >"$id.js"; done' <<<"$ids"
@@ -530,7 +536,7 @@ cmd_restore() {
   # shellcheck disable=SC2086
   put_tar "$dir/cache.tar" /cache "$(h16 <"$dir/list-cache.txt")" $CACHE_TREE
   kubectl exec -i -n "$NS" "$HELPER" -- tar -C /config --no-same-owner -xf - <"$dir/db.tar"
-  if [ "$HOLD_TASKS" = 1 ]; then hold_tasks "$dir"; else echo "task hold: off (HOLD_TASKS=0); the default triggers apply"; fi
+  if [ "$HOLD_TASKS" = 1 ]; then hold_tasks "$dir"; else echo "task hold: off (HOLD_TASKS=0); dumped trigger files unchanged"; fi
   bad=0
   for f in $DB_FILES; do
     want=$(kv "file.$f" "$dir/dbsummary.txt")
@@ -672,6 +678,14 @@ SELF_REWRITTEN_GLOB="data/ScheduledTasks/*"
 
 INJECTED=0
 VERIFY_T0=0
+VERIFY_REPORTED=0
+
+verify_exit() {
+  local rc=$?
+  if [ "$VERIFY_REPORTED" = 0 ]; then echo 'RESULT: verify aborted'; fi
+  verify_cleanup
+  return "$rc"
+}
 
 verify_cleanup() {
   trap - EXIT
@@ -743,7 +757,7 @@ pod_hashes() {
 }
 # list_diff <expected> <actual>: "changed|missing|extra <path>" lines.
 list_diff() {
-  awk 'NR == FNR { a[substr($0, 67)] = substr($0, 1, 64); next }
+  awk 'FILENAME == ARGV[1] { a[substr($0, 67)] = substr($0, 1, 64); next }
        { p = substr($0, 67); b[p] = substr($0, 1, 64) }
        END { for (p in a) { if (!(p in b)) print "missing", p; else if (a[p] != b[p]) print "changed", p }
              for (p in b) if (!(p in a)) print "extra", p }' "$1" "$2" | LC_ALL=C sort
@@ -892,15 +906,97 @@ held_media_mount() {
   check jellyfin.hold.media-mount ro "$mode"
 }
 
-cmd_verify() {
-  local dir=${1:-} k exp act t e f n d line vol rel tag id mt sz sha ssha got lib live
-  need kubectl ssh jq shasum awk python3 sqlite3 tar od
-  for f in db.tar state.tar meta.tar dbsummary.txt summary.txt list-state.txt list-metadata.txt sample.txt sample-hashes.txt; do
-    [ -f "$dir/$f" ] || die "no $dir/$f (run dump, and sample, first)"
+# Trigger files have their own comparison so a hold mismatch is not reported as
+# ordinary state drift. In held mode, overlay exactly the files restore writes.
+check_task_triggers() {
+  local dir=$1 d=$2 sample=$3 empty_hash expected matched extra bad name
+  awk 'substr($0, 67) ~ /^config\/ScheduledTasks\/.*\.js$/' "$dir/list-state.txt" >"$d/triggers.dump"
+  awk 'substr($0, 67) ~ /^config\/ScheduledTasks\/.*\.js$/' "$d/pod-state.txt" >"$d/triggers.pod"
+  task_ids "$dir" | sed 's#^#config/ScheduledTasks/#; s#$#.js#' >"$d/triggers.held-paths"
+  empty_hash=$(printf '[]' | shasum -a 256 | cut -c1-64)
+  awk -v h="$empty_hash" 'FILENAME == ARGV[1] { held[$0] = 1; print h "  " $0; next }
+    !(substr($0, 67) in held)' "$d/triggers.held-paths" "$d/triggers.dump" >"$d/triggers.held"
+  list_diff "$d/triggers.held" "$d/triggers.pod" >"$d/triggers.diff"
+
+  if [ "$HOLD_TASKS" = 0 ]; then
+    check tasks.trigger-files-match-dump 0 "$(list_diff "$d/triggers.dump" "$d/triggers.pod" | awk 'END { print NR+0 }')"
+    if [ "$sample" = 1 ]; then
+      # Flag the unsafe actual state, even if HOLD_TASKS=0 was requested.
+      if [ -s "$d/triggers.held-paths" ] && [ ! -s "$d/triggers.diff" ]; then
+        check tasks.held-while-sample-present yes yes
+      else
+        check tasks.held-while-sample-present yes no
+      fi
+    fi
+    return
+  fi
+
+  bad=$(awk -v h="$empty_hash" 'FILENAME == ARGV[1] { held[$0] = 1; next }
+    (substr($0, 67) in held) && substr($0, 1, 64) != h { bad++ }
+    END {print bad+0}' "$d/triggers.held-paths" "$d/triggers.pod")
+  expected=$(awk 'END {print NR+0}' "$d/triggers.held")
+  matched=$(awk -v n="$expected" '$1 != "extra" {n--} END {print n}' "$d/triggers.diff")
+  extra=$(awk '$1 == "extra" {n++} END {print n+0}' "$d/triggers.diff")
+  echo "  task hold files in the copy (config/ScheduledTasks/<id>.js): $matched, of which not exactly []: $bad"
+  check tasks.hold-files-are-empty-lists 0 "$bad"
+  name=tasks.hold-files-match-restored-set
+  if [ "$sample" = 1 ]; then name=tasks.held-while-sample-present; fi
+  if [ "$extra" != 0 ]; then matched="$matched matched, $extra extra"; fi
+  if [ ! -s "$d/triggers.held-paths" ]; then matched='no task history'; fi
+  check "$name" "$expected" "$matched"
+}
+
+# NUL-delimit paths for xargs in the pod: whitespace, quotes and newlines in a
+# filename are not separators. Only regular, readable files count as present.
+# shellcheck disable=SC2016  # expanded by the container shell
+LIBRARY_COUNT_SH='n=0; missing=0
+  for p do
+    n=$((n + 1))
+    if ! [ -f "$p" ] || ! [ -r "$p" ]; then missing=$((missing + 1)); fi
   done
+  printf "%s %s\n" "$n" "$missing"'
+check_library_files() {
+  local query expected counts n missing
+  query="select distinct Path from BaseItems where IsFolder = 0
+    and (Path glob '/data/media/*' or Path glob '/data/music/*')"
+  if expected=$(sqlite3 -readonly "$1" "select count(*) from ($query)" 2>/dev/null) &&
+    counts=$({ sqlite3 -readonly -json "$1" "$query" |
+      python3 -I -c 'import json, sys
+for row in json.loads(sys.stdin.read() or "[]"):
+    path = row["Path"]
+    if "\0" in path:
+        sys.exit(1)
+    sys.stdout.buffer.write(path.encode("utf-8") + b"\0")' |
+      timeout 600 kubectl exec -i -n "$NS" "deploy/$DEP" -- xargs -0 -r -n 256 sh -c "$LIBRARY_COUNT_SH" _ |
+      awk 'NF != 2 || $1 !~ /^[0-9]+$/ || $2 !~ /^[0-9]+$/ || $2 > $1 { bad=1 }
+        { n+=$1; missing+=$2 } END { if (bad || n == 0) exit 1; print n, missing }'; } 2>/dev/null); then
+    read -r n missing <<<"$counts"
+    if [ "$n" = "$expected" ]; then
+      echo "INFO mounted library: $n distinct file paths from the dump, $missing missing or unreadable"
+    else
+      missing="unavailable (checked $n of $expected paths)"
+    fi
+  else
+    missing='unavailable (no paths or probe failed)'
+  fi
+  check library.dump-file-paths-missing 0 "$missing"
+}
+
+cmd_verify() {
+  local dir=${1:-} k exp act t e f n d line vol rel tag id mt sz sha ssha got lib live sample=0
+  trap verify_exit EXIT
+  source_validate_mode
+  case $HOLD_TASKS in 0|1) ;; *) die 'HOLD_TASKS must be 0 or 1' ;; esac
+  need kubectl ssh jq shasum awk python3 sqlite3 tar od
+  for f in db.tar state.tar meta.tar dbsummary.txt summary.txt list-state.txt list-metadata.txt; do
+    [ -f "$dir/$f" ] || die "missing required dump file $f (run dump first)"
+  done
+  if [ -e "$dir/sample.txt" ] || [ -e "$dir/sample-hashes.txt" ]; then
+    [ -f "$dir/sample.txt" ] && [ -f "$dir/sample-hashes.txt" ] || die 'incomplete sample: need both sample.txt and sample-hashes.txt'
+    sample=1
+  fi
   VERIFY_T0=$(now)
   gw_setup "$FQDN" "$GATEWAY"
-  trap verify_cleanup EXIT
   d=$WORK
   mkdir -p "$d/dump" "$d/stateroot"
 
@@ -969,7 +1065,6 @@ cmd_verify() {
   pod_hashes $STATE_TREE >"$d/pod-state.txt"
   list_diff "$dir/list-state.txt" "$d/pod-state.txt" >"$d/state-diff.txt"
   n=0
-  HELD=0
   while read -r k f; do
     [ -n "$k" ] || continue
     # shellcheck disable=SC2254
@@ -983,10 +1078,7 @@ cmd_verify() {
           echo "INFO $k $(sed -E 's#(ScheduledTasks)/.*#\1/<task id>#' <<<"$f")"
         fi
         ;;
-      config/ScheduledTasks/*.js)
-        # the restore's task hold (deviation): counted and checked below
-        if [ "$k" = extra ]; then HELD=$((HELD + 1)); else n=$((n + 1)); echo "DIFF $k $f"; fi
-        ;;
+      config/ScheduledTasks/*.js) ;; # compared separately below
       *)
         if [ "$k" = changed ]; then
           tar -xOf "$dir/state.tar" "$f" >"$d/e.bin" 2>/dev/null || : >"$d/e.bin"
@@ -1007,24 +1099,23 @@ cmd_verify() {
     esac
   done <"$d/state-diff.txt"
   rm -f "$d/e.bin" "$d/a.bin"
-  # shellcheck disable=SC2016
-  act=$(kubectl exec -n "$NS" "deploy/$DEP" -- sh -c 'cd /config/config/ScheduledTasks 2>/dev/null || exit 0; for f in *.js; do [ -f "$f" ] && [ "$(cat "$f")" != "[]" ] && echo "$f"; done | wc -l')
-  echo "  task hold files in the copy (config/ScheduledTasks/<id>.js): $HELD, of which not exactly []: ${act:-0}"
-  check tasks.hold-files-are-empty-lists 0 "${act:-0}"
-  exp=$(awk '{ print $2 }' "$dir/list-state.txt" | grep -c '^data/ScheduledTasks/' || true)
-  # With the dev sample on the volumes, an un-held copy would scan and delete items: require the hold.
-  check tasks.held-while-sample-present "$exp" "$HELD"
+  check_task_triggers "$dir" "$d" "$sample"
   check "state.files($(wc -l <"$dir/list-state.txt" | tr -d ' ') in the dump).unexpected-differences" 0 "$n"
   echo "# the metadata tree on the volume against the dump (paths hold names, so only counts are printed)"
   pod_hashes metadata >"$d/pod-meta.txt"
   check metadata.file-count "$(wc -l <"$dir/list-metadata.txt" | tr -d ' ')" "$(wc -l <"$d/pod-meta.txt" | tr -d ' ')"
   check metadata.tree-hash "$(h16 <"$dir/list-metadata.txt")" "$(h16 <"$d/pod-meta.txt")"
   check metadata.differing-files 0 "$(list_diff "$dir/list-metadata.txt" "$d/pod-meta.txt" | wc -l | tr -d ' ')"
-  echo "# the library sample on the dev volumes against the hashes recorded when it was copied"
-  # shellcheck disable=SC2016
-  kubectl exec -n "$NS" "deploy/$DEP" -- sh -c 'cd /data && find media music -type f -print0 | xargs -0 -r -n 64 sha256sum | LC_ALL=C sort' | sed 's#^\(.\{64\}  \)\(media\|music\)/#\1\2/#' >"$d/pod-sample.txt"
-  check sample.file-count "$(wc -l <"$dir/sample-hashes.txt" | tr -d ' ')" "$(wc -l <"$d/pod-sample.txt" | tr -d ' ')"
-  check sample.tree-hash "$(h16 <"$dir/sample-hashes.txt")" "$(h16 <"$d/pod-sample.txt")"
+  if [ "$sample" = 1 ]; then
+    echo "# the library sample on the dev volumes against the hashes recorded when it was copied"
+    # shellcheck disable=SC2016
+    kubectl exec -n "$NS" "deploy/$DEP" -- sh -c 'cd /data && find media music -type f -print0 | xargs -0 -r -n 64 sha256sum | LC_ALL=C sort' | sed 's#^\(.\{64\}  \)\(media\|music\)/#\1\2/#' >"$d/pod-sample.txt"
+    check sample.file-count "$(wc -l <"$dir/sample-hashes.txt" | tr -d ' ')" "$(wc -l <"$d/pod-sample.txt" | tr -d ' ')"
+    check sample.tree-hash "$(h16 <"$dir/sample-hashes.txt")" "$(h16 <"$d/pod-sample.txt")"
+  else
+    echo 'INFO no dev sample: skip sample file count and tree hash, per-file whole and Range streams, and VERIFY_LONG; use a dumped poster without sample selection'
+    check_library_files "$d/dump/data/jellyfin.db"
+  fi
   echo "  pod view of the libraries (entry counts): movies=$(kubectl exec -n "$NS" "deploy/$DEP" -- sh -c 'ls /data/media/movies | wc -l') tv=$(kubectl exec -n "$NS" "deploy/$DEP" -- sh -c 'ls /data/media/tv | wc -l') youtube=$(kubectl exec -n "$NS" "deploy/$DEP" -- sh -c 'ls /data/media/youtube/shows | wc -l') music=$(kubectl exec -n "$NS" "deploy/$DEP" -- sh -c 'ls /data/music | wc -l')"
 
   echo "# through the Gateway $GATEWAY (verified TLS, mode=$MODE), no credential"
@@ -1059,43 +1150,47 @@ cmd_verify() {
   done
   echo "  /System/Endpoint as seen by the copy for this Gateway request: $(api /System/Endpoint | jq -c '.')"
 
-  echo "# sample entries: one media file each through the Gateway as an unmodified (static) stream, whole and with Range, against the source file"
-  : >"$d/sample-items.tsv"
-  while IFS=$'\t' read -r vol _ _ rel; do
-    n=0
-    while read -r sha f; do
-      [ "$n" = 0 ] || break
-      case $f in "$vol/$rel"/*) ;; *) continue ;; esac
-      id=$(sqlite3 -readonly -separator $'\t' "$d/dump/data/jellyfin.db" "select Id, MediaType, Size from BaseItems where Path = '/data/${f//\'/\'\'}' and MediaType in ('Video','Audio') limit 1")
-      [ -n "$id" ] || continue
-      printf '%s\t%s\t%s\n' "$id" "$vol" "$f" >>"$d/sample-items.tsv"
-      n=1
-    done < <(sed -E 's/^(.{64})  /\1 /' "$dir/sample-hashes.txt")
-    [ "$n" = 1 ] || echo "  INFO the entry $(printf %s "$vol/$rel" | h16) has no audio or video item (metadata only)"
-  done <"$dir/sample.txt"
-  while IFS=$'\t' read -r id mt sz vol f; do
-    tag=$(printf %s "$f" | h16)
-    case $vol in media) src="$SRC_MEDIA/media/${f#media/}" ;; *) src="$SRC_MUSIC/${f#music/}" ;; esac
-    case $mt in Audio) url="/Audio/$id/stream?static=true" ;; *) url="/Videos/$id/stream?static=true" ;; esac
-    # Source-side errors go nowhere: they would echo a file name.
-    ssha=$(src_run sudo -n sha256sum "$src" 2>/dev/null | cut -c1-16)
-    got=$(GW_MAX_TIME=1200 fetch_sum "https://$FQDN$url")
-    check "media[$tag].whole.status" 200 "${got%% *}"
-    check "media[$tag].whole.bytes" "$sz" "$(awk '{ print $2 }' <<<"$got")"
-    check "media[$tag].whole.sha256" "$ssha" "$(awk '{ print $3 }' <<<"$got")"
-    got=$(fetch_sum -H 'Range: bytes=1000-5999' "https://$FQDN$url")
-    check "media[$tag].range.status" 206 "${got%% *}"
-    # shellcheck disable=SC2016
-    check "media[$tag].range.sha256(5000 bytes)" "$(src_run sudo -n sh -c 'tail -c +1001 "$1" | head -c 5000' _ "$src" 2>/dev/null | h16)" "$(awk '{ print $3 }' <<<"$got")"
-  done <"$d/sample-items.tsv"
+  if [ "$sample" = 1 ]; then
+    echo "# sample entries: one media file each through the Gateway as an unmodified (static) stream, whole and with Range, against the source file"
+    : >"$d/sample-items.tsv"
+    while IFS=$'\t' read -r vol _ _ rel; do
+      n=0
+      while read -r sha f; do
+        [ "$n" = 0 ] || break
+        case $f in "$vol/$rel"/*) ;; *) continue ;; esac
+        id=$(sqlite3 -readonly -separator $'\t' "$d/dump/data/jellyfin.db" "select Id, MediaType, Size from BaseItems where Path = '/data/${f//\'/\'\'}' and MediaType in ('Video','Audio') limit 1")
+        [ -n "$id" ] || continue
+        printf '%s\t%s\t%s\n' "$id" "$vol" "$f" >>"$d/sample-items.tsv"
+        n=1
+      done < <(sed -E 's/^(.{64})  /\1 /' "$dir/sample-hashes.txt")
+      [ "$n" = 1 ] || echo "  INFO the entry $(printf %s "$vol/$rel" | h16) has no audio or video item (metadata only)"
+    done <"$dir/sample.txt"
+    while IFS=$'\t' read -r id mt sz vol f; do
+      tag=$(printf %s "$f" | h16)
+      case $vol in media) src="$SRC_MEDIA/media/${f#media/}" ;; *) src="$SRC_MUSIC/${f#music/}" ;; esac
+      case $mt in Audio) url="/Audio/$id/stream?static=true" ;; *) url="/Videos/$id/stream?static=true" ;; esac
+      # Source-side errors go nowhere: they would echo a file name.
+      ssha=$(src_run sudo -n sha256sum "$src" 2>/dev/null | cut -c1-16)
+      got=$(GW_MAX_TIME=1200 fetch_sum "https://$FQDN$url")
+      check "media[$tag].whole.status" 200 "${got%% *}"
+      check "media[$tag].whole.bytes" "$sz" "$(awk '{ print $2 }' <<<"$got")"
+      check "media[$tag].whole.sha256" "$ssha" "$(awk '{ print $3 }' <<<"$got")"
+      got=$(fetch_sum -H 'Range: bytes=1000-5999' "https://$FQDN$url")
+      check "media[$tag].range.status" 206 "${got%% *}"
+      # shellcheck disable=SC2016
+      check "media[$tag].range.sha256(5000 bytes)" "$(src_run sudo -n sh -c 'tail -c +1001 "$1" | head -c 5000' _ "$src" 2>/dev/null | h16)" "$(awk '{ print $3 }' <<<"$got")"
+    done <"$d/sample-items.tsv"
+  fi
 
   echo "# one poster through the Gateway against the file in the dumped metadata tree"
   id=
-  while IFS=$'\t' read -r vol _ _ rel; do
-    p=$([ "$vol" = media ] && echo "/data/media/$rel" || echo "/data/music/$rel")
-    line=$(sqlite3 -readonly -separator $'\t' "$d/dump/data/jellyfin.db" "select i.ItemId, i.Path from BaseItemImageInfos i join BaseItems b on b.Id = i.ItemId where i.ImageType = 0 and i.Path like '/config/metadata/%' and b.Path like '${p//\'/\'\'}%' limit 1")
-    [ -z "$line" ] || { id=$line; break; }
-  done <"$dir/sample.txt"
+  if [ "$sample" = 1 ]; then
+    while IFS=$'\t' read -r vol _ _ rel; do
+      p=$([ "$vol" = media ] && echo "/data/media/$rel" || echo "/data/music/$rel")
+      line=$(sqlite3 -readonly -separator $'\t' "$d/dump/data/jellyfin.db" "select i.ItemId, i.Path from BaseItemImageInfos i join BaseItems b on b.Id = i.ItemId where i.ImageType = 0 and i.Path like '/config/metadata/%' and b.Path like '${p//\'/\'\'}%' limit 1")
+      [ -z "$line" ] || { id=$line; break; }
+    done <"$dir/sample.txt"
+  fi
   [ -n "$id" ] || id=$(sqlite3 -readonly -separator $'\t' "$d/dump/data/jellyfin.db" "select ItemId, Path from BaseItemImageInfos where ImageType = 0 and Path like '/config/metadata/%' limit 1")
   f=${id#*$'\t'}
   id=${id%%$'\t'*}
@@ -1104,7 +1199,7 @@ cmd_verify() {
   check poster.status 200 "${got%% *}"
   check "poster.sha256($(awk '{ print $2 }' <<<"$got") bytes)" "$exp" "$(awk '{ print $3 }' <<<"$got")"
 
-  if [ "${VERIFY_LONG:-0}" = 1 ]; then
+  if [ "$sample" = 1 ] && [ "${VERIFY_LONG:-0}" = 1 ]; then
     echo "# long stream (VERIFY_LONG=1): one direct stream held open for at least six minutes with data flowing"
     line=$(awk -F'\t' '$2 == "Video" && $3 >= 20000000 { print $3 "\t" $1 "\t" $4 "\t" $5 }' "$d/sample-items.tsv" | sort -n | head -1)
     [ -n "$line" ] || die "no sample video of at least 20 MB for the long stream"
@@ -1142,6 +1237,7 @@ cmd_verify() {
     echo "  INFO could not get a consistent copy of the original: $STREAM_FAIL"
   fi
   echo "# verify took $(($(now) - VERIFY_T0)) s"
+  VERIFY_REPORTED=1
   if [ "$FAILS" -gt 0 ]; then
     echo "RESULT: $FAILS check(s) FAILED"
     exit 1
@@ -1155,7 +1251,7 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
     dump) source_dump cmd_dump "${2:-}" "exited:$SRC_CONTAINER" ;;
     restore) shift; cmd_restore "$@" ;;
     sample) shift; cmd_sample "$@" ;;
-    verify) shift; source_verify cmd_verify "$@" ;;
+    verify) shift; cmd_verify "$@" ;;
     *) usage ;;
   esac
 fi

@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Immich migration (server, machine learning, PostgreSQL with VectorChord, Valkey).
 # Dump from docker-host (read-only), restore into the cluster KUBECONFIG points at,
-# copy a sample of the photos and the model cache (dev only), and verify the copy.
+# seed the model cache, and verify the copy. Only the photo sample is dev-only.
 #
 #   MIGRATE_SOURCE_HOST=user@host immich.sh dump <dir>
 #   immich.sh restore <dir>
-#   MIGRATE_SOURCE_HOST=user@host immich.sh sample <dir>   # DEV ONLY
+#   MIGRATE_SOURCE_HOST=user@host immich.sh cache <dir>    # prod: after restore, before verify
+#   MIGRATE_SOURCE_HOST=user@host immich.sh sample <dir>   # DEV ONLY; also seeds the cache
 #   MIGRATE_SOURCE_HOST=user@host immich.sh verify <dir>
 #
 # What each step does
@@ -16,9 +17,10 @@
 #            TrueNAS), so dump records only their list (size and path), not their content.
 #   restore  recreates the copy's database from the dump (pg_restore --create, so the
 #            database-level settings come with it) and empties the copy's job queues.
+#   cache    replaces the copy's model cache from the original's Docker volume (read-only tar
+#            stream) and checks the dump's hash list. Run while internet egress is still off.
 #   sample   DEV ONLY: copies a few originals with their thumbnails, previews and encoded
-#            videos, the profile images and the folder markers into the dev volume, and the
-#            model cache into the machine-learning volume (the copy has no internet).
+#            videos, the profile images and the folder markers into the dev volume, then runs cache.
 #   verify   compares the copy with the dump and with the original: every table by row hashes
 #            (the dump restored into a scratch database in the copy's own server), database
 #            facts, the database's paths against the export's file list, the volume and the
@@ -29,7 +31,8 @@
 # photos mount: the job worker would write thumbnails, transcodes and backups into the dataset
 # the original still owns.
 # SOURCE_STOPPED=1: stop immich and immich-ml, do not remove them; keep
-# immich-postgres running for dump and verify. Valkey is not read.
+# immich-postgres running for dump and verify. Cache reads the stopped ML container's
+# volume from the host and does not need PostgreSQL. Valkey is not read.
 set -euo pipefail
 umask 077
 
@@ -62,7 +65,7 @@ MEDIA_UID=1210
 # Node 22 (global fetch and WebSocket) pinned by digest; it runs on the dev Docker network.
 NODE_IMAGE=${NODE_IMAGE:-node@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a}
 
-usage() { die "usage: $0 dump <dir> | restore <dir> | sample <dir> | verify <dir>"; }
+usage() { die "usage: $0 dump <dir> | restore <dir> | cache <dir> | sample <dir> | verify <dir>"; }
 kv() { awk -F= -v k="$1" '$1 == k { print substr($0, length(k) + 2) }' "$2"; }
 now() { date +%s; }
 sha() { shasum -a 256 | cut -c1-64; }
@@ -277,6 +280,45 @@ cmd_restore() {
   log "restore finished in $(($(now) - t0)) s; $DEP starts when the trap scales it back up"
 }
 
+# ---------------------------------------------------------------- model cache (both clusters)
+cmd_cache() {
+  local dir=${1:-} f policies before after want got t0
+  [ -n "$dir" ] || usage
+  for f in ml-cache.sha record.txt; do
+    [ -f "$dir/$f" ] || die "no complete dump in $dir ($f is missing; run dump first)"
+  done
+  need kubectl ssh shasum awk timeout
+  source_validate_mode
+  want=$(kv ml-cache.sha256 "$dir/record.txt")
+  [ "$want" = "$(sha <"$dir/ml-cache.sha")" ] || die "the model-cache hash list does not match the dump record"
+  # Fail closed if policies cannot be listed. Do not apply or remove an egress policy here.
+  policies=$(timeout 60 kubectl get ciliumnetworkpolicy,networkpolicy -n "$NS" -o name) ||
+    die "cannot list policies in $NS; refusing to seed the model cache"
+  [[ "$policies" != *egress-internet* ]] || die "refusing to seed the model cache while an egress-internet policy is applied in $NS"
+  timeout 200 kubectl rollout status "deploy/$ML" -n "$NS" --timeout=180s >/dev/null
+  if [ "$SOURCE_STOPPED" = 1 ]; then
+    before=$(source_guard "exited:$SRC_APP" "exited:$ML") || die "refusing cold model-cache seeding"
+  fi
+
+  t0=$(now)
+  log "model cache: copying into the machine-learning volume (read-only sudo tar on the source)"
+  timeout 120 kubectl exec -n "$NS" "deploy/$ML" -- find /cache -mindepth 1 -delete 2>/dev/null || die "could not empty the copy's model cache"
+  # The archive holds the cache's entries, not "." itself: the volume's top directory belongs
+  # to root and the pod (uid 1000) may not set its mode or time, which makes tar exit 2.
+  # shellcheck disable=SC2016
+  src_run sudo -n sh -c 'cd "$1" && find . -mindepth 1 -maxdepth 1 -printf "%P\0" | tar --null -T - -cf -' _ "$SRC_MLCACHE" 2>/dev/null |
+    timeout 1800 kubectl exec -i -n "$NS" "deploy/$ML" -- tar -C /cache --no-same-owner -xf - 2>/dev/null || die "model-cache transfer failed; rerun cache before verify"
+  if [ "$SOURCE_STOPPED" = 1 ]; then
+    after=$(source_guard "exited:$SRC_APP" "exited:$ML") || die "original container state changed during the cache transfer"
+    [ "$before" = "$after" ] || die "original container state changed during the cache transfer"
+  fi
+  # shellcheck disable=SC2016
+  got=$(timeout 300 kubectl exec -n "$NS" "deploy/$ML" -- sh -c 'cd /cache && find . -type f -printf "%P\n" | LC_ALL=C sort | xargs -d "\n" sha256sum' 2>/dev/null | sha) ||
+    die "could not hash the copy's model cache"
+  [ "$want" = "$got" ] || die "the model-cache hash list differs from the dump (if the original changed, run dump again)"
+  log "model cache: hash list matches the dump ($(wc -l <"$dir/ml-cache.sha" | tr -d ' ') files); finished in $(($(now) - t0)) s"
+}
+
 # ---------------------------------------------------------------- sample (dev only)
 SAMPLE_CLEAN=0
 sample_cleanup() {
@@ -410,17 +452,7 @@ EOF
   check sample-hash-list-equals-source "$(sha <"$dir/sample.sha")" "$(sha <"$WORK/vol.sha")"
   check sample-file-count "$(wc -l <"$dir/sample.sha" | tr -d ' ')" "$(wc -l <"$WORK/vol.sha" | tr -d ' ')"
 
-  log "model cache: copying into the machine-learning volume (read-only sudo tar on the source)"
-  timeout 200 kubectl rollout status "deploy/$ML" -n "$NS" --timeout=180s >/dev/null
-  kubectl exec -n "$NS" "deploy/$ML" -- find /cache -mindepth 1 -delete
-  # The archive holds the cache's entries, not "." itself: the volume's top directory belongs
-  # to root and the pod (uid 1000) may not set its mode or time, which makes tar exit 2.
-  # shellcheck disable=SC2016
-  src_run sudo -n sh -c 'cd "$1" && find . -mindepth 1 -maxdepth 1 -printf "%P\0" | tar --null -T - -cf -' _ "$SRC_MLCACHE" 2>/dev/null |
-    kubectl exec -i -n "$NS" "deploy/$ML" -- tar -C /cache --no-same-owner -xf -
-  # shellcheck disable=SC2016
-  kubectl exec -n "$NS" "deploy/$ML" -- sh -c 'cd /cache && find . -type f -printf "%P\n" | LC_ALL=C sort | xargs -d "\n" sha256sum' >"$WORK/ml.sha"
-  check ml-cache-hash-list-equals-dump "$(kv ml-cache.sha256 "$dir/record.txt")" "$(sha <"$WORK/ml.sha")"
+  cmd_cache "$dir"
 
   log "restarting $DEP so that its start-up folder check sees the sample"
   kubectl delete pod -n "$NS" -l "app.kubernetes.io/name=$DEP" --wait=true --timeout=120s >/dev/null
@@ -758,7 +790,7 @@ EOF
     rm -f "$WORK/hdr"
     check file.original-without-a-key 401 "$(gw_code "https://$FQDN/api/assets/$(head -1 "$WORK/pick-rows.txt" | cut -d'|' -f1)/original")"
   else
-    echo "INFO no sample in $dir: the file checks through the Gateway are skipped"
+    echo 'INFO no complete sample: skipped Gateway checks for asset originals, thumbnails, previews, ranged video playback, sample-class coverage, cross-user access and unauthenticated original access'
   fi
   rm -f "$WORK"/hdr "$WORK"/hdr.* "$WORK"/*.txt "$WORK"/*.sha
   echo "INFO working set during verify (MiB, kubelet summary API): $(mem_summary)"
@@ -779,6 +811,7 @@ EOF
 case "${1:-}" in
   dump) source_dump cmd_dump "${2:-}" "exited:$SRC_APP" exited:immich-ml "running:$SRC_PG" ;;
   restore) shift; cmd_restore "$@" ;;
+  cache) shift; cmd_cache "$@" ;;
   sample) shift; cmd_sample "$@" ;;
   verify) shift; source_verify cmd_verify "$@" ;;
   *) usage ;;

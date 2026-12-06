@@ -14,9 +14,12 @@ resources:
   # get the account banned.
   # 1. stop the originals without removing them; dump with SOURCE_STOPPED=1, restore
   #    with HOLD_TORRENTS=0, then verify with SOURCE_STOPPED=1 and HOLD_TORRENTS=0;
-  # 2. remove `readOnly: true` on the torrents and usenet mounts and `--pause` in
+  # 2. open the arr paths only after both strict verifies pass; reconcile, then run
+  #    downloads.sh verify with VERIFY_ROUTES=1 before enabling writes or internet;
+  # 3. remove `readOnly: true` on the torrents and usenet mounts and `--pause` in
   #    sabnzbd.yaml, and the `ro` mount option on the prod volumes downloads-torrents and
   #    downloads-usenet;
-  # 3. uncomment egress-internet.yaml and peers.yaml.
+  # 4. uncomment egress-internet.yaml and peers.yaml.
+  # - routes.yaml
   # - egress-internet.yaml
   # - peers.yaml
