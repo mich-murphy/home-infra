@@ -1041,6 +1041,21 @@ EOT
   rm -f "$WORK/wd-dump.txt" "$WORK/wd-copy.txt"
 }
 
+# Resolve first so only a TCP connect timeout (Linux ETIMEDOUT) counts as closed.
+probe_egress() {
+  # shellcheck disable=SC2016 # PHP runs inside the app pod
+  timeout 20 kubectl exec -n "$NS" "deploy/$DEP" -c nextcloud -- php -r '
+    $ip = gethostbyname($argv[1]);
+    if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+      echo "error\n";
+      exit;
+    }
+    $socket = @stream_socket_client("tcp://" . $ip . ":" . $argv[2], $errno, $err, 3);
+    if ($socket) { fclose($socket); echo "open\n"; }
+    else { echo $errno === 110 ? "closed\n" : "error\n"; }
+  ' "$1" "$2" </dev/null 2>/dev/null || echo error
+}
+
 cmd_verify() {
   local dir=${1:-} t0 f n want got uid tok out sf scratch copy t miss new bad
   for f in nextcloud.dump html-tree.sha data-manifest.sha table-hashes.txt record.txt status-source.txt; do
@@ -1231,6 +1246,16 @@ EOF
     write_delta
   fi
   check "tables.equal-dump-after-office-checks" "" "${bad% }"
+
+  local local_probe address_probe=error name_probe=error
+  local_probe=$(probe_egress 127.0.0.1 80)
+  check nextcloud.net.local-probe open "$local_probe"
+  if [ "$local_probe" = open ]; then
+    address_probe=$(probe_egress 1.1.1.1 443)
+    name_probe=$(probe_egress example.com 443)
+  fi
+  check nextcloud.net.public-address-is-blocked closed "$address_probe"
+  check nextcloud.net.public-name-is-blocked closed "$name_probe"
 
   echo "verify took $(($(now) - t0)) s"
   if [ "$FAILS" -gt 0 ]; then echo "RESULT: $FAILS check(s) FAILED"; exit 1; fi

@@ -402,6 +402,21 @@ probe().then(console.log).catch(() => console.log("probe-error"));' "$backend" 2
   done
 }
 
+# Resolve before starting the TCP timer; DNS failures and refused connections are errors.
+probe_egress() {
+  timeout 20 kubectl exec -n "$NS" "$1" -c seerr -- node -e '
+    const dns = require("node:dns");
+    const net = require("node:net");
+    dns.lookup(process.argv[1], {family: 4}, (err, address) => {
+      if (err) { console.log("error"); return; }
+      const socket = net.createConnection({host: address, port: Number(process.argv[2])});
+      function finish(result) { socket.destroy(); console.log(result); }
+      socket.once("connect", () => finish("open"));
+      socket.once("error", () => finish("error"));
+      socket.setTimeout(3000, () => finish("closed"));
+    });' "$2" "$3" </dev/null 2>/dev/null || echo error
+}
+
 verify_exit() {
   local rc=$1
   verify_cleanup
@@ -555,6 +570,16 @@ sys.exit(not (len(jobs) == 1 and jobs[0]["cronSchedule"] == date and jobs[0]["ru
   fi
   rm -f "$WORK/hdr"
   if [ "${VERIFY_ROUTES:-0}" = 1 ]; then verify_routes "$pod"; fi
+
+  local local_probe address_probe=error name_probe=error
+  local_probe=$(probe_egress "$pod" 127.0.0.1 5055)
+  check seerr.net.local-probe open "$local_probe"
+  if [ "$local_probe" = open ]; then
+    address_probe=$(probe_egress "$pod" 1.1.1.1 443)
+    name_probe=$(probe_egress "$pod" example.com 443)
+  fi
+  check seerr.net.public-address-is-blocked closed "$address_probe"
+  check seerr.net.public-name-is-blocked closed "$name_probe"
 
   reported=1
   if [ "$FAILS" -gt 0 ]; then echo "RESULT: $FAILS check(s) FAILED"; exit 1; fi

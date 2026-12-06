@@ -163,16 +163,20 @@ source_dump() (
 )
 
 source_verify() {
-  source_validate_mode
-  if [ "$SOURCE_STOPPED" = 0 ]; then "$@"; return; fi
-  ("$@") | {
+  (source_validate_mode; "$@") | {
     local line result=0
-    while IFS= read -r line || [ -n "$line" ]; do
+    while IFS= read -r line; do
       printf '%s\n' "$line"
       case $line in RESULT:*) result=1 ;; esac
     done
-    if [ "$result" = 0 ]; then echo 'RESULT: verify aborted'; return 1; fi
+    if [ -n "$line" ]; then
+      printf '%s' "$line"
+      case $line in RESULT:*) result=1 ;; esac
+      [ "$result" = 1 ] || printf '\n'
+    fi
+    if [ "$result" = 0 ]; then echo 'RESULT: verify aborted'; fi
   }
+  return "${PIPESTATUS[0]}"
 }
 
 # On clean SQLite shutdown the WAL/index can disappear. Missing mandatory

@@ -2,6 +2,7 @@
 # Pocket-ID migration: copy the data volume from docker-host (read-only), restore
 # it into the cluster KUBECONFIG points at, and verify the copy.
 #
+#   pocket-id.sh capture <dir>  # before stopping the original
 #   MIGRATE_SOURCE_HOST=user@host pocket-id.sh dump <dir>
 #   pocket-id.sh restore <dir>
 #   MIGRATE_SOURCE_HOST=user@host pocket-id.sh verify <dir>
@@ -21,7 +22,9 @@
 # The copy is compared by table: counts for all tables, content hashes for the
 # tables that only change when an administrator edits something (STABLE below).
 # Sessions, audit rows and the Francis actor tables drift on the original.
-# SOURCE_STOPPED=1: stop pocket-id, do not remove it; use for dump and verify.
+# SOURCE_STOPPED=1: capture the original's discovery and JWKS in a new dump
+# directory while it is running, then stop pocket-id without removing it. Use
+# that same directory for cold dump, restore and verify.
 set -euo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -42,8 +45,75 @@ DB_FILES="pocket-id.db pocket-id.db-wal pocket-id.db-shm"
 TAR_ITEMS="$DB_FILES keys uploads .config .local"
 STABLE="users oidc_clients webauthn_credentials user_authorized_oidc_clients api_keys kv user_groups user_groups_users custom_claims oidc_clients_allowed_api_permissions oidc_clients_allowed_apis oidc_clients_allowed_user_groups scim_service_providers apis api_permissions schema_migrations"
 
-usage() { die "usage: $0 dump <dir> | restore <dir> | verify <dir>"; }
+usage() { die "usage: $0 capture <dir> (before stopping the original) | dump <dir> | restore <dir> | verify <dir>"; }
 h8() { shasum -a 256 | cut -c1-8; }
+
+DISCOVERY_PATH=/.well-known/openid-configuration
+JWKS_PATH=/.well-known/jwks.json
+
+fetch_discovery() { curl -q -fsS -m 20 "https://$FQDN$DISCOVERY_PATH"; }
+fetch_jwks() { curl -q -fsS -m 20 "https://$FQDN$JWKS_PATH"; }
+
+# OIDC Discovery §3 and Pocket-ID v2.19.3 backend/internal/utils/jwk/utils.go.
+# Reject empty, partial and multi-value JSON before consuming a capture.
+valid_capture() {
+  jq -es --arg issuer "https://$FQDN" --arg jwks "https://$FQDN$JWKS_PATH" '
+    def text: type == "string" and length > 0;
+    def texts: type == "array" and length > 0 and all(.[]; text);
+    length == 1 and (.[0] | type == "object" and
+      .issuer == $issuer and .jwks_uri == $jwks and
+      (.authorization_endpoint | text) and (.token_endpoint | text) and
+      (.response_types_supported | texts) and (.subject_types_supported | texts) and
+      (.id_token_signing_alg_values_supported | texts))
+  ' "$1/discovery.json" >/dev/null 2>&1 &&
+    jq -es '
+      def text: type == "string" and length > 0;
+      def material: type == "string" and test("^[A-Za-z0-9_-]+$");
+      length == 1 and (.[0].keys | type == "array" and length > 0 and
+        (length == (map(.kid) | unique | length)) and all(.[];
+          (.kid | text) and (.alg | text) and
+          (has("d") or has("k") | not) and
+          (if .kty == "RSA" then (.n | material) and (.e | material)
+           elif .kty == "EC" then (.crv | text) and (.x | material) and (.y | material)
+           elif .kty == "OKP" then (.crv | text) and (.x | material)
+           else false end)))
+    ' "$1/jwks.json" >/dev/null 2>&1
+}
+
+cmd_capture() (
+  local dir=${1:-} stage
+  [ -n "$dir" ] || usage
+  source_validate_mode
+  [ "$SOURCE_STOPPED" = 0 ] || die 'capture must run before stopping the original'
+  need curl jq
+  umask 077
+  mkdir -p -- "$dir"
+  [ -z "$(find "$dir" -mindepth 1 -maxdepth 1 -print -quit)" ] || die 'capture destination must be empty'
+  stage=$(mktemp -d "$dir/.capture.XXXXXX")
+  trap 'rm -rf -- "$stage"' EXIT
+  if ! { fetch_discovery >"$stage/discovery.json" && fetch_jwks >"$stage/jwks.json" && valid_capture "$stage"; }; then
+    die 'cannot capture valid original OIDC documents'
+  fi
+  mv -- "$stage" "$dir/oidc-capture"
+  log 'captured original OIDC discovery and JWKS'
+)
+
+# Preserve the shared cold dump state guards and empty-directory requirement
+# by staging the data separately from the pre-stop capture.
+pocket_dump() (
+  local dir=${1:-} stage
+  source_validate_mode
+  if [ "$SOURCE_STOPPED" = 0 ]; then cmd_dump "$dir"; return; fi
+  [ -n "$dir" ] || usage
+  need jq
+  valid_capture "$dir/oidc-capture" || die 'cold dump requires valid captured OIDC documents (run capture before stopping the original)'
+  [ -z "$(find "$dir" -mindepth 1 -maxdepth 1 ! -name oidc-capture -print -quit)" ] || die 'cold dump destination must contain only the OIDC capture'
+  umask 077
+  stage=$(mktemp -d "$dir/.dump.XXXXXX")
+  trap 'rm -rf -- "$stage"' EXIT
+  source_dump cmd_dump "$stage" "exited:$SRC_CONTAINER"
+  mv -- "$stage"/* "$dir/"
+)
 
 # shellcheck disable=SC2016  # expanded by the remote shell
 # Size, mtime and checksum of the three database files. Reads only.
@@ -213,8 +283,28 @@ verify_cleanup() {
   rm -rf "$WORK"
 }
 
+key_matches() {
+  if [ -n "$1" ] && [ "$1" != "$(shasum -a 256 </dev/null | cut -c1-64)" ] && [ "$1" = "$2" ]; then
+    echo yes
+  else
+    echo no
+  fi
+}
+
+probe_egress() {
+  # shellcheck disable=SC2016 # the script expands in the pod
+  timeout 20 kubectl exec -n "$NS" "$1" -- sh -c 'rc=0
+    out=$(LC_ALL=C nc -vz -w 3 "$1" "$2" 2>&1) || rc=$?
+    case "$rc:$out" in
+      0:*) echo open ;;
+      1:*"Operation timed out") echo closed ;;
+      *) echo error ;;
+    esac' _ "$2" "$3" </dev/null || echo error
+}
+
 cmd_verify() {
-  local dir=${1:-} pod k exp act t src_key dst_key src_img dst_img tries kid_s kid_d
+  local dir=${1:-} pod k exp act t src_key dst_key src_img dst_img tries documents capture_ok=yes
+  local local_probe address_probe=not-tested name_probe=not-tested
   [ -f "$dir/summary.txt" ] || die "no $dir/summary.txt (run dump first)"
   need kubectl ssh jq shasum curl base64 sqlite3 awk
   gw_setup "$FQDN"
@@ -227,36 +317,33 @@ cmd_verify() {
   check version.image "$src_img" "$dst_img"
   check version.binary "$(kubectl exec -n "$NS" "$pod" -- /app/pocket-id version)" "pocket-id $(printf %s "$src_img" | sed 's/.*:v\([0-9.]*\)@.*/\1/')"
 
-  echo "# ENCRYPTION_KEY: first 8 hex of sha256, computed on each side (the value is never printed)"
+  echo '# ENCRYPTION_KEY: equality only'
+  # Full SHA-256 digests are compared in memory; neither keys nor digests are logged.
   # shellcheck disable=SC2016
-  src_key=$(src_run sudo -n sh -c 'tr -d "\n" < "$1" | sha256sum | cut -c1-8' _ "$SRC_KEY")
-  dst_key=$(kubectl get secret pocket-id -n "$NS" -o jsonpath='{.data.ENCRYPTION_KEY}' | base64 -d | shasum -a 256 | cut -c1-8)
-  check encryption-key.sha256-prefix "$src_key" "$dst_key"
+  src_key=$(src_run sudo -n sh -c 'tr -d "\n" < "$1" | sha256sum | cut -c1-64' _ "$SRC_KEY")
+  dst_key=$(kubectl get secret pocket-id -n "$NS" -o jsonpath='{.data.ENCRYPTION_KEY}' | base64 -d | shasum -a 256 | cut -c1-64)
+  check encryption-key.secret-equals-the-original yes "$(key_matches "$src_key" "$dst_key")"
   # shellcheck disable=SC2016  # expanded inside the pod
-  dst_img=$(kubectl exec -n "$NS" "$pod" -- sh -c 'printf %s "$ENCRYPTION_KEY" | wc -c')
-  check encryption-key.length-in-pod "64" "$dst_img"
-  # The key the running process holds (PID 1's environment), hashed inside the pod.
-  # The Secret above can be right while the Deployment carries another value.
+  check encryption-key.length-in-pod yes "$(kubectl exec -n "$NS" "$pod" -- sh -c 'if [ "${#ENCRYPTION_KEY}" = 64 ]; then echo yes; else echo no; fi')"
+  # The Secret can be right while PID 1 holds another value.
   # shellcheck disable=SC2016  # expanded inside the pod
-  dst_key=$(kubectl exec -n "$NS" "$pod" -- sh -c 'tr "\0" "\n" </proc/1/environ | sed -n "s/^ENCRYPTION_KEY=//p" | tr -d "\n" | sha256sum | cut -c1-8')
-  check encryption-key.running-process "$src_key" "$dst_key"
+  dst_key=$(kubectl exec -n "$NS" "$pod" -- sh -c 'tr "\0" "\n" </proc/1/environ | sed -n "s/^ENCRYPTION_KEY=//p" | tr -d "\n" | sha256sum | cut -c1-64')
+  check encryption-key.running-process-equals-the-original yes "$(key_matches "$src_key" "$dst_key")"
+  unset src_key dst_key
 
-  echo "# OIDC discovery document: original (this laptop) against the copy (Gateway, verified TLS, mode=$MODE)"
-  curl -fsS -m 20 "https://$FQDN/.well-known/openid-configuration" | jq -S . >"$WORK/oidc-src.json"
-  gw_curl -f "https://$FQDN/.well-known/openid-configuration" | jq -S . >"$WORK/oidc-dst.json"
-  for k in $(jq -r 'keys[]' "$WORK/oidc-src.json" "$WORK/oidc-dst.json" | sort -u); do
-    exp=$(jq -c --arg k "$k" '.[$k]' "$WORK/oidc-src.json")
-    act=$(jq -c --arg k "$k" '.[$k]' "$WORK/oidc-dst.json")
-    if [ "$k" = issuer ]; then check "oidc.$k" "$exp" "$act"; else check "oidc.$k" "$(printf %s "$exp" | h8)" "$(printf %s "$act" | h8)"; fi
-  done
-
-  echo "# JWKS: key ids and public key material"
-  curl -fsS -m 20 "https://$FQDN/.well-known/jwks.json" >"$WORK/jwks-src.json"
-  gw_curl -f "https://$FQDN/.well-known/jwks.json" >"$WORK/jwks-dst.json"
-  kid_s=$(jq -r '[.keys[].kid] | sort | join(",")' "$WORK/jwks-src.json")
-  kid_d=$(jq -r '[.keys[].kid] | sort | join(",")' "$WORK/jwks-dst.json")
-  check jwks.kids "$kid_s" "$kid_d"
-  check jwks.key-material "$(jq -S -c '.keys | sort_by(.kid)' "$WORK/jwks-src.json" | h8)" "$(jq -S -c '.keys | sort_by(.kid)' "$WORK/jwks-dst.json" | h8)"
+  echo "# OIDC discovery and JWKS through the Gateway (verified TLS, mode=$MODE)"
+  if [ "$SOURCE_STOPPED" = 1 ]; then
+    documents="$dir/oidc-capture"
+    valid_capture "$documents" || capture_ok=no
+    check oidc.capture-valid yes "$capture_ok"
+  else
+    documents=$WORK
+    fetch_discovery >"$documents/discovery.json"
+    fetch_jwks >"$documents/jwks.json"
+  fi
+  if [ "$capture_ok" = yes ]; then
+    verify_documents "$documents"
+  fi
   # Why this matters: the JWKS is built from the private signing key in the kv
   # table (jwt_private_key.json), which is AES-GCM encrypted with a key derived
   # from ENCRYPTION_KEY and the instance id (backend/internal/utils/jwk/utils.go,
@@ -289,6 +376,56 @@ cmd_verify() {
     esac
   done <"$dir/summary.txt"
 
+  if [ "$SOURCE_STOPPED" = 0 ]; then live_database_context "$dir"; fi
+
+  echo "# through the Gateway"
+  if [ "$SOURCE_STOPPED" = 1 ]; then
+    source_check_exited "$SRC_CONTAINER"
+    check gw.healthz 204 "$(gw_curl -o /dev/null -w '%{http_code}' "https://$FQDN/healthz")"
+  else
+    check gw.healthz "$(curl -sS -m 20 -o /dev/null -w '%{http_code}' "https://$FQDN/healthz")" "$(gw_curl -o /dev/null -w '%{http_code}' "https://$FQDN/healthz")"
+  fi
+  check gw.login-page "200" "$(gw_curl -o /dev/null -w '%{http_code}' "https://$FQDN/login")"
+  check gw.unauthenticated-api "401" "$(gw_curl -o /dev/null -w '%{http_code}' "https://$FQDN/api/users")"
+
+  echo '# internet isolation from the app pod (only a connect timeout counts as blocked)'
+  local_probe=$(probe_egress "$pod" 127.0.0.1 1411)
+  check pocket-id.net.local-probe open "$local_probe"
+  if [ "$local_probe" = open ]; then
+    address_probe=$(probe_egress "$pod" 1.1.1.1 443)
+    name_probe=$(probe_egress "$pod" example.com 443)
+  fi
+  check pocket-id.net.public-address-is-blocked closed "$address_probe"
+  check pocket-id.net.public-name-is-blocked closed "$name_probe"
+
+  echo "# one authenticated read on the copy, through the documented one-time access token (CLI in the pod, then the public exchange endpoint)"
+  # The token is written only to the copy's database, valid one hour, and consumed by the exchange.
+  # No setting, secret or manifest is changed. Neither the token nor the cookie is printed.
+  authenticated_read "$pod" "$dir"
+
+  if [ "$FAILS" -gt 0 ]; then echo "RESULT: $FAILS check(s) FAILED"; exit 1; fi
+  echo "RESULT: all checks passed"
+}
+
+verify_documents() {
+  local documents=$1 k exp act kid_s kid_d
+  gw_curl -f "https://$FQDN$DISCOVERY_PATH" | jq -S . >"$WORK/oidc-dst.json"
+  for k in $(jq -r 'keys[]' "$documents/discovery.json" "$WORK/oidc-dst.json" | sort -u); do
+    exp=$(jq -S -c --arg k "$k" '.[$k]' "$documents/discovery.json")
+    act=$(jq -S -c --arg k "$k" '.[$k]' "$WORK/oidc-dst.json")
+    if [ "$k" = issuer ]; then check "oidc.$k" "$exp" "$act"; else check "oidc.$k" "$(printf %s "$exp" | h8)" "$(printf %s "$act" | h8)"; fi
+  done
+
+  echo '# JWKS: key ids and public key material'
+  gw_curl -f "https://$FQDN$JWKS_PATH" >"$WORK/jwks-dst.json"
+  kid_s=$(jq -r '[.keys[].kid] | sort | join(",")' "$documents/jwks.json")
+  kid_d=$(jq -r '[.keys[].kid] | sort | join(",")' "$WORK/jwks-dst.json")
+  check jwks.kids "$kid_s" "$kid_d"
+  check jwks.key-material "$(jq -S -c '.keys | sort_by(.kid)' "$documents/jwks.json" | h8)" "$(jq -S -c '.keys | sort_by(.kid)' "$WORK/jwks-dst.json" | h8)"
+}
+
+live_database_context() {
+  local dir=$1 k t
   echo "# the original's live values for the drifting tables, for context (read from a fresh read-only stream)"
   src_tar >"$WORK/live.tar"
   analyze "$WORK/live.tar" "$WORK/live-summary.txt"
@@ -304,24 +441,6 @@ cmd_verify() {
       echo "INFO the original's $k differs from the dump (an administrator edited it since)"
     fi
   done
-
-  echo "# through the Gateway"
-  if [ "$SOURCE_STOPPED" = 1 ]; then
-    source_check_exited "$SRC_CONTAINER"
-    check gw.healthz 204 "$(gw_curl -o /dev/null -w '%{http_code}' "https://$FQDN/healthz")"
-  else
-    check gw.healthz "$(curl -sS -m 20 -o /dev/null -w '%{http_code}' "https://$FQDN/healthz")" "$(gw_curl -o /dev/null -w '%{http_code}' "https://$FQDN/healthz")"
-  fi
-  check gw.login-page "200" "$(gw_curl -o /dev/null -w '%{http_code}' "https://$FQDN/login")"
-  check gw.unauthenticated-api "401" "$(gw_curl -o /dev/null -w '%{http_code}' "https://$FQDN/api/users")"
-
-  echo "# one authenticated read on the copy, through the documented one-time access token (CLI in the pod, then the public exchange endpoint)"
-  # The token is written only to the copy's database, valid one hour, and consumed by the exchange.
-  # No setting, secret or manifest is changed. Neither the token nor the cookie is printed.
-  authenticated_read "$pod" "$dir"
-
-  if [ "$FAILS" -gt 0 ]; then echo "RESULT: $FAILS check(s) FAILED"; exit 1; fi
-  echo "RESULT: all checks passed"
 }
 
 authenticated_read() {
@@ -357,7 +476,8 @@ authenticated_read() {
 }
 
 case ${1:-} in
-  dump) source_dump cmd_dump "${2:-}" "exited:$SRC_CONTAINER" ;;
+  capture) shift; cmd_capture "$@" ;;
+  dump) shift; pocket_dump "$@" ;;
   restore) shift; cmd_restore "$@" ;;
   verify) shift; source_verify cmd_verify "$@" ;;
   *) usage ;;
