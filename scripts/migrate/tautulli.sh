@@ -75,20 +75,26 @@ fetch_consistent() {
   for _ in 1 2 3 4 5 6 7 8; do
     ATTEMPTS=$((ATTEMPTS + 1))
     log "attempt $ATTEMPTS: recording size, mtime and SHA-256 of the database, -wal, -shm and config.ini"
-    before=$(src_state)
-    log "streaming with sudo tar (read-only)"
-    src_tar >"$out.part"
-    after=$(src_state)
-    if [ "$before" = "$after" ]; then
-      mv "$out.part" "$out"
-      chmod 600 "$out"
-      STATE=$before
-      return 0
+    # Called in a conditional, so errexit does not protect these reads.
+    if before=$(src_state) && [ -n "$before" ]; then
+      log "streaming with sudo tar (read-only)"
+      if src_tar >"$out.part" && [ -s "$out.part" ] &&
+        after=$(src_state) && [ -n "$after" ]; then
+        if [ "$before" = "$after" ]; then
+          if ! chmod 600 "$out.part" || ! mv "$out.part" "$out"; then break; fi
+          STATE=$before
+          return 0
+        fi
+        log "a source file changed during the copy"
+      else
+        log "could not read the source archive or its final state"
+      fi
+    else
+      log "could not read an initial source state"
     fi
-    log "a source file changed during the copy; retrying"
+    [ "$SOURCE_STOPPED" = 0 ] || break
   done
   rm -f "$out.part"
-  log "the source kept changing during the copy"
   return 1
 }
 
