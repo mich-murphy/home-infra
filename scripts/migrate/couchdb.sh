@@ -270,12 +270,28 @@ verify_cleanup() {
 # sample_ids <docs.tsv> <n>: n evenly spaced lines.
 sample_lines() { awk -F'\t' -v n="$2" 'BEGIN{c=0} {rows[NR]=$0} END{ if(NR==0) exit; s=int(NR/n); if(s<1) s=1; for(i=1;i<=NR;i+=s) print rows[i] }' "$1"; }
 
+# A DNS or TLS timeout (or a broken exec) is not a blocked TCP connection.
+probe_egress() {
+  # shellcheck disable=SC2016 # the script expands in the pod
+  timeout 20 kubectl exec -n "$NS" "$POD" -c couchdb -- sh -c 'rc=0
+    out=$(LC_ALL=C curl -q -sS --noproxy "*" --connect-timeout 3 --max-time 5 \
+      -o /dev/null -w "%{time_connect}" "$1" 2>&1) || rc=$?
+    case "$rc:$out" in
+      0:*) echo open ;;
+      28:*"Connection timed out"*0.000000|28:*"Failed to connect"*0.000000) echo closed ;;
+      *) echo error ;;
+    esac' _ "$1" </dev/null 2>/dev/null || echo error
+}
+
 cmd_verify() {
+  VERIFY_REPORTED=0
+  trap 'if [ "$VERIFY_REPORTED" = 0 ]; then echo "RESULT: verify aborted"; fi' EXIT
+  source_validate_mode
   local dir=${1:-} k exp act db id rev enc ok n bad o src_h dst_h pw code t0 rc elapsed big bigref
   [ -f "$dir/summary.txt" ] || die "no $dir/summary.txt (run dump first)"
   need kubectl ssh jq shasum awk curl base64
   gw_setup "$FQDN"
-  trap verify_cleanup EXIT
+  trap 'if [ "$VERIFY_REPORTED" = 0 ]; then echo "RESULT: verify aborted"; fi; verify_cleanup' EXIT
   snapshot dst_api "$WORK/copy"
   summary "$WORK/copy" >"$WORK/copy-summary.txt"
 
@@ -392,6 +408,18 @@ cmd_verify() {
     done
   done
 
+  # Prove the in-pod probe works locally before interpreting a blocked connection.
+  local local_probe address_probe=not-probed name_probe=not-probed
+  local_probe=$(probe_egress http://127.0.0.1:5984/_up)
+  check couchdb.net.local-probe open "$local_probe"
+  if [ "$local_probe" = open ]; then
+    address_probe=$(probe_egress https://1.1.1.1/)
+    name_probe=$(probe_egress https://example.com/)
+  fi
+  check couchdb.net.public-address-is-blocked closed "$address_probe"
+  check couchdb.net.public-name-is-blocked closed "$name_probe"
+
+  VERIFY_REPORTED=1
   if [ "$FAILS" -gt 0 ]; then echo "RESULT: $FAILS check(s) FAILED"; exit 1; fi
   echo "RESULT: all checks passed"
 }
@@ -399,6 +427,6 @@ cmd_verify() {
 case ${1:-} in
   dump) source_dump cmd_dump "${2:-}" exited:couchdb ;;
   restore) shift; cmd_restore "$@" ;;
-  verify) shift; source_verify cmd_verify "$@" ;;
+  verify) shift; cmd_verify "$@" ;;
   *) usage ;;
 esac

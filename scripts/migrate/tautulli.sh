@@ -311,13 +311,29 @@ agent_types() {
     "$(sqlite3 -readonly "$WORK/tautulli.db" "select agent_name || ' x' || count(*) from $1 group by agent_name" | tr '\n' ',' | sed 's/,$//')"
 }
 
+# A DNS or TLS timeout (or a broken exec) is not a blocked TCP connection.
+probe_egress() {
+  # shellcheck disable=SC2016 # the script expands in the pod
+  timeout 20 kubectl exec -n "$NS" "deploy/$DEPLOY" -- sh -c 'rc=0
+    out=$(LC_ALL=C curl -q -sS --noproxy "*" --connect-timeout 3 --max-time 5 \
+      -o /dev/null -w "%{time_connect}" "$1" 2>&1) || rc=$?
+    case "$rc:$out" in
+      0:*) echo open ;;
+      28:*"Connection timed out"*0.000000|28:*"Failed to connect"*0.000000) echo closed ;;
+      *) echo error ;;
+    esac' _ "$1" </dev/null 2>/dev/null || echo error
+}
+
 cmd_verify() {
+  VERIFY_REPORTED=0
+  trap 'if [ "$VERIFY_REPORTED" = 0 ]; then echo "RESULT: verify aborted"; fi' EXIT
+  source_validate_mode
   local dir=${1:-} pod k exp act src_img dst_img src_ver tries changed unexpected rewritten gws gwd n hits
   [ -f "$dir/summary.txt" ] || die "no $dir/summary.txt (run dump first)"
   need kubectl ssh jq shasum curl sqlite3 awk tar
   if [ "$SOURCE_STOPPED" = 1 ]; then source_check_exited "$SRC_CONTAINER"; fi
   gw_setup "$FQDN"
-  trap verify_cleanup EXIT
+  trap 'if [ "$VERIFY_REPORTED" = 0 ]; then echo "RESULT: verify aborted"; fi; verify_cleanup' EXIT
   log "waiting for the rollout"
   kubectl rollout status "deploy/$DEPLOY" -n "$NS" --timeout=300s >&2
   pod=$(pod_name)
@@ -449,7 +465,19 @@ cmd_verify() {
     echo "INFO live source: no consistent copy after $ATTEMPTS attempts (the original was writing); skipped"
   fi
   if [ "${VERIFY_ROUTES:-0}" = 1 ]; then verify_routes "$pod"; fi
+  # Prove the in-pod probe works locally before interpreting a blocked connection.
+  local local_probe address_probe=not-probed name_probe=not-probed
+  local_probe=$(probe_egress http://127.0.0.1:8181/status)
+  check tautulli.net.local-probe open "$local_probe"
+  if [ "$local_probe" = open ]; then
+    address_probe=$(probe_egress https://1.1.1.1/)
+    name_probe=$(probe_egress https://example.com/)
+  fi
+  check tautulli.net.public-address-is-blocked closed "$address_probe"
+  check tautulli.net.public-name-is-blocked closed "$name_probe"
+
   n=$FAILS
+  VERIFY_REPORTED=1
 
   if [ "$n" -gt 0 ]; then echo "RESULT: $n check(s) FAILED"; exit 1; fi
   echo "RESULT: all checks passed"
@@ -458,6 +486,6 @@ cmd_verify() {
 case ${1:-} in
   dump) source_dump cmd_dump "${2:-}" "exited:$SRC_CONTAINER" ;;
   restore) shift; cmd_restore "$@" ;;
-  verify) shift; source_verify cmd_verify "$@" ;;
+  verify) shift; cmd_verify "$@" ;;
   *) usage ;;
 esac

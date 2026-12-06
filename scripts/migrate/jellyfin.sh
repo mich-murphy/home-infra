@@ -983,6 +983,19 @@ for row in json.loads(sys.stdin.read() or "[]"):
   check library.dump-file-paths-missing 0 "$missing"
 }
 
+# A DNS or TLS timeout (or a broken exec) is not a blocked TCP connection.
+probe_egress() {
+  # shellcheck disable=SC2016 # the script expands in the pod
+  timeout 20 kubectl exec -n "$NS" "deploy/$DEP" -- sh -c 'rc=0
+    out=$(LC_ALL=C curl -q -sS --noproxy "*" --connect-timeout 3 --max-time 5 \
+      -o /dev/null -w "%{time_connect}" "$1" 2>&1) || rc=$?
+    case "$rc:$out" in
+      0:*) echo open ;;
+      28:*"Connection timed out"*0.000000|28:*"Failed to connect"*0.000000) echo closed ;;
+      *) echo error ;;
+    esac' _ "$1" </dev/null 2>/dev/null || echo error
+}
+
 cmd_verify() {
   local dir=${1:-} k exp act t e f n d line vol rel tag id mt sz sha ssha got lib live sample=0
   trap verify_exit EXIT
@@ -1238,6 +1251,17 @@ cmd_verify() {
     echo "  INFO could not get a consistent copy of the original: $STREAM_FAIL"
   fi
   echo "# verify took $(($(now) - VERIFY_T0)) s"
+  # Prove the in-pod probe works locally before interpreting a blocked connection.
+  local local_probe address_probe=not-probed name_probe=not-probed
+  local_probe=$(probe_egress http://127.0.0.1:8096/health)
+  check jellyfin.net.local-probe open "$local_probe"
+  if [ "$local_probe" = open ]; then
+    address_probe=$(probe_egress https://1.1.1.1/)
+    name_probe=$(probe_egress https://example.com/)
+  fi
+  check jellyfin.net.public-address-is-blocked closed "$address_probe"
+  check jellyfin.net.public-name-is-blocked closed "$name_probe"
+
   VERIFY_REPORTED=1
   if [ "$FAILS" -gt 0 ]; then
     echo "RESULT: $FAILS check(s) FAILED"

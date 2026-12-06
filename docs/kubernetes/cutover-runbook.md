@@ -1,6 +1,6 @@
 # Talos production build and service cutover
 
-**Unproven:** nothing has run on prod. Every production action below is unproven, including cold runs on the real originals, even where a component worked on dev. Stop at a failed gate; do not bypass isolation to make a check pass. Evidence and version sources: [migration brief](../kubernetes-migration.md), [platform decisions](platform-decisions.md), [Kubernetes README](../../kubernetes/README.md), and the manifests and scripts named below.
+**Unproven:** nothing has run on prod. Every production action below is unproven, including cold runs on the real originals, even where a component worked on dev. The cold `dump`, `restore` and `verify` code has run against stopped local stand-ins seeded from accepted dumps (Seerr end to end; Pinchflat, the three download clients and Radarr for `dump` and `verify`), each with a non-empty SQLite WAL beside its database; that exercises the scripts, not docker-host. Stop at a failed gate; do not bypass isolation to make a check pass. Evidence and version sources: [migration brief](../kubernetes-migration.md), [platform decisions](platform-decisions.md), [Kubernetes README](../../kubernetes/README.md), and the manifests and scripts named below.
 
 ## 1. What is needed from you before prod can start
 
@@ -76,7 +76,7 @@ All numbered steps are **unproven**. Merge current `main` before cutover and rec
 
 Use an isolated prod `$KUBECONFIG`, the authorised SSH destination `$MIGRATE_SOURCE_HOST`, and a fresh private `"<dump dir>"` per script. Run the commands below from the repository root in a Bash shell. Have the scripts' tools available, including kubectl, jq, SQLite and Python; Plex and the CouchDB cold reader need local Docker, and Collabora's host-side WebSocket check needs Node. Do not invoke dev-only samples or secret overrides. Do not enable optional write or sync tests for parity. Keep originals **stopped, not removed**; leave every listed database running. Keep the original read-only to the scripts.
 
-For every isolated verify, require exit zero and one successful `RESULT`; inspect what was skipped. Without dev samples, separately agree coverage for real files where sample checks are skipped. Re-run route checks only where shown, before egress; preserve the earlier strict result as parity evidence. Stop before exposure if a gate fails or a route is not Accepted at the current generation. Prod host-curl/TLS is unproven. Every `restore` refuses while a policy named `egress-internet` is applied in its namespace (downloads checks its own policy names and the peers Service); none checks route files or `cron.yaml`.
+For every isolated verify, require exit zero and one successful `RESULT`; inspect what was skipped. Audiobookshelf, CouchDB, Jellyfin, Miniflux, Tautulli and Wallabag first prove an in-pod local connection and then require blocked public TCP 443 by address and by name. These isolation checks are expected to fail after opening the cutover rule; keep that rule off until strict verification and any required route check pass. Without dev samples, separately agree coverage for real files where sample checks are skipped. Re-run route checks only where shown, before egress; preserve the earlier strict result as parity evidence. Stop before exposure if a gate fails or a route is not Accepted at the current generation. Prod host-curl/TLS is unproven. Every `restore` refuses while a policy named `egress-internet` is applied in its namespace (downloads checks its own policy names and the peers Service); none checks route files or `cron.yaml`.
 
 All `Uncomment` instructions identify the exact commented resource in the named `kustomization.yaml`; reconcile after each gate. All changes to PV `ro` are to `spec.mountOptions` in `kubernetes/infrastructure/configs/prod/volumes.yaml`. Reconcile `infra-configs` first, then remount with the new options; verify the actual mount. Do not edit a PV source or PVC access mode. Keep clients away from the new Gateway routes until their batch is released; old DNS alone is not an access control.
 
@@ -111,7 +111,7 @@ All `Uncomment` instructions identify the exact commented resource in the named 
 ### E. Pocket-ID — before Immich
 
 1. Stop `pocket-id`.
-2. Check the original encryption key is in ESO. `SOURCE_STOPPED=1 scripts/migrate/pocket-id.sh dump "<dump dir>"`; `scripts/migrate/pocket-id.sh restore "<dump dir>"`; `SOURCE_STOPPED=1 scripts/migrate/pocket-id.sh verify "<dump dir>"` while isolated.
+2. Check the original encryption key is in ESO. `SOURCE_STOPPED=1 scripts/migrate/pocket-id.sh dump "<dump dir>"`; `scripts/migrate/pocket-id.sh restore "<dump dir>"`; `SOURCE_STOPPED=1 scripts/migrate/pocket-id.sh verify "<dump dir>"` while isolated. **As the script stands this cold `verify` aborts:** it still asks the stopped original for its discovery document and keys. Do not start this cutover until `pocket-id.sh` is fixed.
 3. After isolated verify, uncomment `egress-internet.yaml` in `kubernetes/apps/pocket-id/app/kustomization.yaml` for MaxMind.
 4. Move `pocket-id.local.elmurphy.com` to `10.77.20.30`; check discovery/JWKS, passkey login and OIDC before releasing Immich. Browser DNS and Immich's in-cluster issuer must reach the same copy.
 
@@ -203,7 +203,7 @@ All `Uncomment` instructions identify the exact commented resource in the named 
 
 ## 5. Not proven anywhere
 
-No app has run on prod. Real cold runs on the stopped originals, prod NFS and trusted TLS/LAN access, and live prod activation through Flux remain unproven. Dev route windows or credential-free egress probes are not proof of normal app behaviour with routes and egress on together.
+No app has run on prod. Real cold runs on the stopped originals, prod NFS and trusted TLS/LAN access, and live prod activation through Flux remain unproven. Dev route windows or credential-free egress probes are not proof of normal app behaviour with routes and egress on together. Dev Flux apply and prune with the real pod running were rehearsed for CouchDB and Wallabag only: public probes opened, the private stand-in stayed closed, restore refused while open, and isolated verify passed again after pruning without restarting. This proves the dev policy switch, not prod activation or app-native outbound behaviour.
 
 | App | Unproven or open |
 | --- | --- |

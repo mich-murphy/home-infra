@@ -1,3 +1,7 @@
+# Cutover policy, off until then (see kustomization.yaml).
+# Allow public IPv4 destinations, excluding private, tailnet and link-local
+# ranges. Port/protocol limits remain open until real traffic can be observed
+# after cutover.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -8,5 +12,11 @@ spec:
     matchLabels:
       app.kubernetes.io/name: wallabag
   egress:
-    - toEntities:
-        - world
+    - toCIDRSet:
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.0.0.0/8
+            - 172.16.0.0/12
+            - 192.168.0.0/16
+            - 100.64.0.0/10
+            - 169.254.0.0/16

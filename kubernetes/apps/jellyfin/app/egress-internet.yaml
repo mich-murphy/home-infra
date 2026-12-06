@@ -16,8 +16,10 @@
 # The destinations are not a fixed short list (redirects to CDNs, plugin
 # downloads, two plugins whose hosts could not be enumerated), so a toFQDNs list
 # would either break the server quietly after a plugin or provider change or have
-# to be wider than useful. This allows the world entity, as tautulli does; the
-# default-deny set still blocks other namespaces and the cluster API.
+# to be wider than useful.
+# Allow public IPv4 destinations, excluding private, tailnet and link-local
+# ranges. Port/protocol limits remain open until real traffic can be observed
+# after cutover.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -28,5 +30,11 @@ spec:
     matchLabels:
       app.kubernetes.io/name: jellyfin
   egress:
-    - toEntities:
-        - world
+    - toCIDRSet:
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.0.0.0/8
+            - 172.16.0.0/12
+            - 192.168.0.0/16
+            - 100.64.0.0/10
+            - 169.254.0.0/16

@@ -138,12 +138,28 @@ app_info() { # app_info <src|dst>: the version string from /api/info on the cont
   fi | jq -r .version
 }
 
+# A DNS or TLS timeout (or a broken exec) is not a blocked TCP connection.
+probe_egress() {
+  # shellcheck disable=SC2016 # the script expands in the pod
+  timeout 20 kubectl exec -n "$NS" deploy/wallabag -- sh -c 'rc=0
+    out=$(LC_ALL=C curl -q -sS --noproxy "*" --connect-timeout 3 --max-time 5 \
+      -o /dev/null -w "%{time_connect}" "$1" 2>&1) || rc=$?
+    case "$rc:$out" in
+      0:*) echo open ;;
+      28:*"Connection timed out"*0.000000|28:*"Failed to connect"*0.000000) echo closed ;;
+      *) echo error ;;
+    esac' _ "$1" </dev/null 2>/dev/null || echo error
+}
+
 cmd_verify() {
+  VERIFY_REPORTED=0
+  trap 'if [ "$VERIFY_REPORTED" = 0 ]; then echo "RESULT: verify aborted"; fi' EXIT
+  source_validate_mode
   local dir=${1:-} t exp act maxid uid tok body sumt=0 n=0
   [ -f "$dir/counts-before.txt" ] || die "no $dir/counts-before.txt"
   need kubectl ssh jq openssl
   gw_setup "$HOSTNAME_FQDN"
-  trap verify_cleanup EXIT
+  trap 'if [ "$VERIFY_REPORTED" = 0 ]; then echo "RESULT: verify aborted"; fi; verify_cleanup' EXIT
 
   echo "# versions"
   check mariadb-version "$(src_sql 'select version()')" "$(dst_sql 'select version()')"
@@ -197,6 +213,18 @@ cmd_verify() {
   done
   check "api.entries-total-all-users" "$(dst_sql "select count(*) from wallabag_entry")" "$sumt"
 
+  # Prove the in-pod probe works locally before interpreting a blocked connection.
+  local local_probe address_probe=not-probed name_probe=not-probed
+  local_probe=$(probe_egress http://127.0.0.1/api/info)
+  check wallabag.net.local-probe open "$local_probe"
+  if [ "$local_probe" = open ]; then
+    address_probe=$(probe_egress https://1.1.1.1/)
+    name_probe=$(probe_egress https://example.com/)
+  fi
+  check wallabag.net.public-address-is-blocked closed "$address_probe"
+  check wallabag.net.public-name-is-blocked closed "$name_probe"
+
+  VERIFY_REPORTED=1
   if [ "$FAILS" -gt 0 ]; then echo "RESULT: $FAILS check(s) FAILED"; exit 1; fi
   echo "RESULT: all checks passed"
 }
@@ -204,6 +232,6 @@ cmd_verify() {
 case ${1:-} in
   dump) source_dump cmd_dump "${2:-}" exited:wallabag running:wallabag-mariadb ;;
   restore) shift; cmd_restore "$@" ;;
-  verify) shift; source_verify cmd_verify "$@" ;;
+  verify) shift; cmd_verify "$@" ;;
   *) usage ;;
 esac

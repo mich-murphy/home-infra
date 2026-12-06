@@ -394,13 +394,28 @@ copy_version() {
   die "the copy never answered /status with JSON through the Gateway"
 }
 
+# BusyBox nc reports a connect timeout only after resolving the destination.
+probe_egress() {
+  # shellcheck disable=SC2016 # the script expands in the pod
+  timeout 20 kubectl exec -n "$NS" "deploy/$DEP" -c audiobookshelf -- sh -c 'rc=0
+    out=$(LC_ALL=C nc -vz -w 3 "$1" "$2" 2>&1) || rc=$?
+    case "$rc:$out" in
+      0:*) echo open ;;
+      1:*"Operation timed out") echo closed ;;
+      *) echo error ;;
+    esac' _ "$1" "$2" </dev/null 2>/dev/null || echo error
+}
+
 cmd_verify() {
+  VERIFY_REPORTED=0
+  trap 'if [ "$VERIFY_REPORTED" = 0 ]; then echo "RESULT: verify aborted"; fi' EXIT
+  source_validate_mode
   local dir=${1:-} k exp act t status_src status_dst live n rel id isfile ino arel sfile code sz tag libid total expected_total
   [ -f "$dir/summary.txt" ] || die "no $dir/summary.txt (run dump first)"
   [ -f "$dir/$DB" ] || die "no $dir/$DB (run dump first)"
   need kubectl ssh jq shasum awk python3 sqlite3 diff
   gw_setup "$FQDN"
-  trap verify_cleanup EXIT
+  trap 'if [ "$VERIFY_REPORTED" = 0 ]; then echo "RESULT: verify aborted"; fi; verify_cleanup' EXIT
 
   echo "# version"
   if [ "$SOURCE_STOPPED" = 1 ]; then
@@ -518,6 +533,18 @@ cmd_verify() {
   fi
   rm -f "$WORK/hdr"
 
+  # Prove the in-pod probe works locally before interpreting a blocked connection.
+  local local_probe address_probe=not-probed name_probe=not-probed
+  local_probe=$(probe_egress 127.0.0.1 8080)
+  check audiobookshelf.net.local-probe open "$local_probe"
+  if [ "$local_probe" = open ]; then
+    address_probe=$(probe_egress 1.1.1.1 443)
+    name_probe=$(probe_egress example.com 443)
+  fi
+  check audiobookshelf.net.public-address-is-blocked closed "$address_probe"
+  check audiobookshelf.net.public-name-is-blocked closed "$name_probe"
+
+  VERIFY_REPORTED=1
   if [ "$FAILS" -gt 0 ]; then echo "RESULT: $FAILS check(s) FAILED"; exit 1; fi
   echo "RESULT: all checks passed"
 }
@@ -526,6 +553,6 @@ case ${1:-} in
   dump) source_dump cmd_dump "${2:-}" exited:audiobookshelf ;;
   restore) shift; cmd_restore "$@" ;;
   sample) shift; cmd_sample "$@" ;;
-  verify) shift; source_verify cmd_verify "$@" ;;
+  verify) shift; cmd_verify "$@" ;;
   *) usage ;;
 esac
