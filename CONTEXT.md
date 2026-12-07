@@ -1,17 +1,12 @@
-# Home Infrastructure
+# Home infrastructure terms
 
-Canonical language for the infrastructure and operational policies managed by
-this repository.
+Use these terms for the infrastructure this repository manages.
 
-## Language
+**RouterOS firewall policy**: the ordered traffic rules and NAT that the router
+enforces in strict or recovery mode. Avoid "router rules" and "firewall
+config."
 
-**RouterOS firewall policy**:
-The ordered traffic rules and NAT intent enforced on the router, including
-strict and recovery postures.
-_Avoid_: Router rules, firewall config
-
-**Docker host provisioning**:
-The Ansible-owned preparation of the Docker host, including Docker runtime
-installation, storage mounts, published-port policy, daemon policy, and
-bootstrap deployment.
-_Avoid_: Media role, application stack deployment
+**Docker host provisioning**: the Ansible setup of the Docker host, which
+covers the Docker runtime, storage mounts, published-port policy, daemon
+policy, and the bootstrap stack. Avoid "media role" and "app stack
+deployment."

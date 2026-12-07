@@ -1,0 +1,14 @@
+Terraform
+Ansible
+TrueNAS
+Portainer
+Git
+qBittorrent
+Ubuntu
+DNS
+Recyclarr
+Radarr
+Sonarr
+RouterOS
+MGMT
+VLAN
