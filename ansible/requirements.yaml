@@ -8,4 +8,4 @@ collections:
     version: "14.0.1"
   # Used by the routeros role.
   - name: community.routeros
-    version: "3.24.0"
+    version: "3.24.1"
