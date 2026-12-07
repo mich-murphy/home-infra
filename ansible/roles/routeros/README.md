@@ -46,7 +46,7 @@ The run ends with read-only checks. To run only those checks, add
 The strict configuration enforces these rules:
 
 - Router management services answer only from MGMT and OOB. MAC Winbox, MAC
-  ping, and neighbor discovery answer only on the `MGMT` interface list.
+  ping, and neighbour discovery answer only on the `MGMT` interface list.
 - Router input ends in a managed drop rule. Internal subnets may send only
   DHCP, DNS, and ICMP to the router.
 - The DMZ reaches the router only for DHCP, DNS, and ICMP. It can't reach

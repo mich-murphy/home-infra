@@ -83,5 +83,5 @@ doesn't record its result.
 
 Before you close the fault, check `sudo zpool status -LPv slow`. Confirm that
 the last scrub finished with no errors. Then confirm that the PHY 3 counters
-haven't increased. A canceled scrub can report `SUCCESS` in the API, so don't
+haven't increased. A cancelled scrub can report `SUCCESS` in the API, so don't
 use the job status alone.
