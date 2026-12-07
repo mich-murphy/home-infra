@@ -1,140 +1,93 @@
-# Docker deployment ownership
+# Docker deployment
 
-<!-- markdownlint-disable MD013 -->
-
-Docker deployment has two controllers with a deliberate bootstrap seam:
+Two controllers deploy the Docker host:
 
 | Owner | Responsibility |
 | --- | --- |
-| Ansible | Docker runtime, host policy, NFS storage, `/srv/portainer` for relative-path Git stacks, and `/srv/init`: Traefik, socket proxy, Portainer, and Pocket ID |
-| Portainer | Intended application controller for `docker/portainer-stacks.yaml`; desired Git updates for inventoried stacks |
-| Git | Compose definitions and the expected active-stack inventory |
+| Ansible `docker-host` role | Docker Engine, daemon and published-port policy, NFS mounts, `/srv/portainer`, and the `init` stack in `/srv/init` |
+| Portainer | Every stack in `docker/portainer-stacks.yaml` |
 
-The Ansible `docker-host` role installs Docker Engine and Compose from Docker's
-stable Ubuntu repository, configures daemon and published-port policy, prepares
-NFS storage, copies `docker/init` to `/srv/init`, and reconciles that bootstrap
-stack. Portainer is the intended controller for every other inventoried stack.
-An inventory entry alone does not establish live ownership; verify controller
-state after a restore.
+Ansible deploys the `init` stack because Portainer must exist first. An
+inventory entry doesn't prove that Portainer owns the running stack. After a
+restore, check the live state with `scripts/check-portainer-drift.sh`.
 
-## Portainer Git configuration
+## Configure a Portainer Git stack
 
-Configure every inventory entry as a separate Portainer Git stack.
+Create one Portainer Git stack for each inventory entry:
 
-For the ordinary Git-connected stacks:
+- **Repository**: `https://github.com/mich-murphy/home-infra.git`
+- **Reference**: `refs/heads/main`
+- **Compose path**: the entry's `compose_path`
+- **Credentials**: Portainer's Git credential store
+- **Environment**: the values that the stack's `compose.yml` requires
+- **Updates**: Git polling or a webhook
 
-- repository: `https://github.com/mich-murphy/home-infra.git`;
-- reference: `refs/heads/main`;
-- Compose path: the entry's `compose_path`;
-- credentials: stored in Portainer's Git credential store, never in Git or a
-  Compose file;
-- environment values and secrets: follow each stack's policy; never commit them;
-- update policy: enable Portainer's Git polling or webhook for every stack.
+Keep credentials, webhook tokens, and environment values in Portainer, never in
+Git.
 
-### Git-backed bind mounts
+### Bind files from the checkout
 
-Portainer deletes and re-clones Git checkouts on redeploy. Compose does not
-recreate a container whose definition is unchanged, so a `./` file or directory
-bind into the clone can keep pointing to a deleted inode. Recyclarr saw an old
-`recyclarr.yml` and an empty `custom-formats/` directory, causing sync to fail.
-**Force redeployment** did not recreate that container; it made Portainer
-re-clone on every poll.
+Portainer deletes and clones the checkout again on each redeploy. Compose
+doesn't recreate an unchanged container, so a `./` bind keeps pointing at the
+deleted files.
 
-For any new stack that uses a `./` bind, enable **Enable relative path volumes**
-and set **Local filesystem path** to `/srv/portainer` so Portainer unpacks the
-checkout onto the host. That setting alone does not make the bind safe. For
-files the app must reread without a restart, bind a verified stable ancestor
-read-only and configure the app to resolve files beneath it, or use another
-Git-backed delivery method. If a direct `./` bind is unavoidable, verify actual
-container recreation after every re-clone; do not rely on **Force redeployment**.
+If a stack binds files from the checkout, do the following:
 
-[Recyclarr](recyclarr.md#deployment) uses a stable ancestor bind instead of
-`./` binds. Keep **Enable relative path volumes** on so Portainer still places
-the checkout on the host. Turn **Force redeployment** off and leave Git polling
-or the webhook enabled.
+1. Turn on **Enable relative path volumes**.
+1. Set **Local filesystem path** to `/srv/portainer`.
+1. Bind a stable parent directory read-only instead of a `./` path. For an
+   example, see [Recyclarr](recyclarr.md#deploy-recyclarr).
+1. Turn off **Force redeployment**.
 
-Portainer remains the authoritative record for credential identity, polling
-interval, webhook token, and per-stack environment values because these are
-secret-bearing or controller-specific. Audit them in the Portainer UI after a
-restore and whenever repository authentication changes.
+If you can't avoid a direct `./` bind, then confirm that the container is
+recreated after every new clone.
 
-## Docker management boundary
+## Docker socket access
 
-Traefik retains its read-only, unexposed socket proxy on an internal network.
-Portainer intentionally mounts the Docker socket directly because its management
-APIs require it; a read-only bind mount does not make the Docker API read-only.
-Treat Portainer administration as privileged Docker-host access. A Portainer
-socket proxy is deliberately not part of this design. Further admin-reachability
-restrictions are a separate task; this retirement does not widen firewall rules
-or split networks.
+- Portainer mounts the Docker socket directly. Treat Portainer administrator access as
+  root access to the Docker host.
+- Traefik reads the Docker API only through the socket proxy on an internal
+  network.
+- To reach the socket, mount the host's `/run` directory read-only and
+  non-recursively. Don't bind `docker.sock` itself: `dockerd` recreates it on
+  restart, and `live-restore` keeps containers on the old file.
 
-Containers that need the Docker socket bind the host's `/run` directory
-read-only and non-recursively, never the `docker.sock` file itself. dockerd
-recreates the socket whenever it restarts (for example during an apt upgrade).
-Because `live-restore` keeps containers running across that restart, a
-file bind would leave them holding the old, dead inode. That is what stopped
-Portainer deploys and the socket proxy from 2026-10-19 to 2026-10-26.
+## Network access
 
-The router permits DFLT and KDS to the Docker host only on TCP 443. Traefik's
-`kds-media-only` IP allow-list middleware is attached to every non-media router,
-including the TrueNAS, Portainer, and dashboard routes; only Plex and Jellyfin
-are intentionally reachable from KDS. Jellyfin's direct TCP 8096 fallback is
-allow-listed for the Tailscale range only, not DFLT or KDS.
+- The router lets MGMT, DFLT, and KDS reach the Docker host on TCP 443 only.
+- Every router except Plex and Jellyfin uses the `kds-media-only` middleware,
+  which blocks KDS.
+- Port 8096 for Jellyfin accepts connections only from the Tailscale range
+  through `tailscale0`.
+- Ansible allows only the addresses in `docker_published_ports` and
+  `docker_tailscale_fallback_ports` through `DOCKER-USER`. Add a published port
+  there first.
 
-## Jellyfin transcode scratch
+## Update qBittorrent
 
-The active encoding path is `/cache/transcodes` on the local named disk cache.
-Compose no longer declares the old `/transcode` tmpfs mount, but that unused
-mount remains in the running container until a Portainer-managed recreation.
-Actual transcoding/playback was not tested as part of this cleanup.
+Private trackers allow only specific qBittorrent versions. Renovate needs
+Dependency Dashboard approval for every qBittorrent image update, digest
+updates included. Before you approve one, check the allowed-client list of
+every private tracker, such as
+[the MyAnonamouse allowed-client list](https://www.myanonamouse.net/tor/allowed_clients.php).
+If any tracker doesn't allow the new version, keep the current pin.
 
-## qBittorrent updates
+## Monitoring
 
-Private trackers such as MyAnonamouse (MAM) whitelist exact qBittorrent client
-versions. The image is pinned, and Renovate requires Dependency Dashboard
-approval for all qBittorrent image updates, including digest-only updates
-([#2084](https://github.com/mich-murphy/home-infra/pull/2084)).
-Before approving an update, check the allowed-client list for every private
-tracker you use, including [MAM's allowed-client list](https://www.myanonamouse.net/tor/allowed_clients.php).
-Keep the current pin if any tracker has not approved the proposed version.
+Portainer deploys the Beszel hub. Its agents on Proxmox and the Docker host are
+installed by hand. The hub has the fixed address `172.20.1.250`. The Ansible
+`firewall` role lets only that address reach the agent on TCP 45876. Don't open
+that port to the LAN.
 
-## Monitoring configuration
+The hub's login is in the 1Password `Private / Beszel` item.
 
-The Beszel hub is Portainer-owned. Its binary agents on Proxmox and Docker are
-currently installed outside Ansible; agent ownership and automatic restoration
-remain a reproducibility task. Hub administrative credentials are in the
-personal xportal 1Password account's `Private / Beszel` item, accessed through
-desktop approval rather than the restricted homelab service account. SMTP and
-recipient details remain in Beszel's persistent controller data, not Git.
+Beszel alerts on CPU, memory, disk, and down status. They don't cover backup
+jobs, ZFS health, or SMART.
 
-On 2026-10-07 both systems reported up and these rules were verified through the
-hub API for the existing notification owner:
+## Remove a stack
 
-| System | CPU | Memory | Disk | Status |
-| --- | --- | --- | --- | --- |
-| docker-host | 80%, 10 min (existing) | 90%, 5 min | 80%, 10 min (existing) | Enabled, min field 2 |
-| proxmox | 90%, 10 min | 90%, 5 min | 80%, 10 min | Enabled, min field 2 |
-
-Beszel's SMTP test endpoint accepted a marked test email to the existing
-recipient; the user confirmed inbox receipt on 2026-10-07. No alert incident was
-fabricated.
-Proxmox ZFS pool metrics are present, but TrueNAS/SMART coverage is not yet
-established. Native backup-job and TrueNAS volume alerts must not be assumed
-covered by these resource alerts.
-
-Docker agent connectivity was restored with a runtime UFW rule permitting only
-hub `172.20.1.8` on `br-6e5e47ea39f2` to local agent
-`100.96.174.126:45876/tcp`. That address/bridge is a live snapshot, not a portable
-policy: after recreation, verify the actual hub address and agent connectivity.
-Prefer an outbound agent connection or a stable, automatically reconciled
-source-pinned policy as the durable follow-up. Do not open the agent port to
-ordinary LAN clients to work around this dependency.
-
-## Removing a stack
-
-Deleting a Compose directory does not decommission its Portainer stack: remove
-the stack in Portainer first, preserving its volumes, then delete the Compose
-source and its `docker/portainer-stacks.yaml` entry in the same change. Run
-`scripts/check-portainer-drift.sh` on the Docker host to confirm. The check is
-read-only, and an unexplained missing or unexpected project must be resolved
-before source is deleted.
+1. In Portainer, remove the stack and keep its volumes.
+1. In one commit, delete the stack's directory and its
+   `docker/portainer-stacks.yaml` entry.
+1. On the Docker host, run `scripts/check-portainer-drift.sh`. Resolve any
+   missing or unexpected project.
