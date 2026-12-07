@@ -46,6 +46,14 @@ hooks = [
     priority = 10,
   },
   {
+    id = "vale",
+    name = "vale",
+    language = "system",
+    entry = "nix shell .#vale --command vale",
+    types = ["markdown"],
+    priority = 10,
+  },
+  {
     id = "terraform-cloud-init",
     name = "cloud-init guest settings",
     language = "system",

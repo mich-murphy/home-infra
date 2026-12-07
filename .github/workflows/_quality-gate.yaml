@@ -34,6 +34,9 @@ jobs:
       - name: Check flake
         if: inputs.check == 'nix'
         run: nix flake check
+      - name: Lint docs
+        if: inputs.check == 'docs'
+        run: git ls-files -z '*.md' | xargs -0 nix shell .#vale --command vale
       - name: Lint workflows
         if: inputs.check == 'actions'
         run: nix shell .#actionlint --command actionlint
