@@ -35,7 +35,7 @@ http:
         - "websecure"
       rule: "Host(`truenas.local.elmurphy.com`)"
       middlewares:
-        - kds-media-only
+        - mgmt-and-tailnet-only
         - default-headers
         - https-redirectscheme
       tls: {}
@@ -52,6 +52,13 @@ http:
       redirectScheme:
         scheme: https
         permanent: true
+    # Restrict infrastructure management UIs (such as TrueNAS) to MGMT and
+    # Tailscale, excluding DFLT and Docker proxy containers.
+    mgmt-and-tailnet-only:
+      ipAllowList:
+        sourceRange:
+          - "10.77.1.0/24" # MGMT
+          - "100.64.0.0/10" # Tailscale
     # Applied to every non-media router. KDS can reach Docker HTTPS, but only
     # the explicitly media routers are available from that VLAN.
     kds-media-only:
