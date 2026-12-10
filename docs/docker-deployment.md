@@ -56,8 +56,8 @@ recreated after every new clone.
 
 - The router lets MGMT, DFLT, and KDS reach the Docker host on TCP 443 only.
 - The `truenas` router uses `mgmt-and-tailnet-only`, which restricts access to
-  MGMT and Tailscale. Every other router except Plex and Jellyfin uses
-  `kds-media-only`, which blocks KDS.
+  MGMT and administrator Tailscale devices. Every other router except Plex and
+  Jellyfin uses `kds-media-only`, which blocks KDS.
 - Port 8096 for Jellyfin accepts connections only from the Tailscale range
   through `tailscale0`.
 - Ansible allows only the addresses in `docker_published_ports` and
