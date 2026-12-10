@@ -10,5 +10,6 @@
   2. Once TrueNAS 25.10.9 (or a later fixed release) is available, prompt the
      user to upgrade TrueNAS from 25.04 and reboot it.
   3. After the upgrade is confirmed, update `docs/truenas-storage.md` with the
-     new TrueNAS version and delete this note. If it's the last note, delete
-     this file.
+     new TrueNAS version.
+  4. Clean up this check once the TrueNAS update has been applied: remove this
+     note from `AGENTS.md`, and delete `AGENTS.md` if no other notes remain.
