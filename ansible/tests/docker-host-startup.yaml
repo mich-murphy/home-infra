@@ -1,0 +1,98 @@
+---
+- name: Test Docker systemd NFS drop-in startup policy
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../../network/inventory.yaml
+    - ../roles/docker-host/defaults/main.yaml
+  vars:
+    startup_tasks_path: ../roles/docker-host/tasks/startup.yaml
+    dropin_dest: /etc/systemd/system/docker.service.d/20-nfs-mounts.conf
+    forbidden_directives_re: '(?m)^\s*(Requires|RequiresMountsFor|BindsTo|PartOf)='
+  tasks:
+    - name: Load docker-host startup tasks
+      ansible.builtin.set_fact:
+        _startup_tasks: "{{ lookup('ansible.builtin.file', startup_tasks_path) | from_yaml }}"
+
+    - name: Locate the Docker NFS drop-in copy task
+      ansible.builtin.set_fact:
+        _dropin_tasks: >-
+          {%- set matches = [] -%}
+          {%- for task in _startup_tasks -%}
+          {%- set copy_args = task.get('ansible.builtin.copy') -%}
+          {%- if copy_args is mapping and copy_args.get('dest') == dropin_dest -%}
+          {%- set _ = matches.append(copy_args) -%}
+          {%- endif -%}
+          {%- endfor -%}
+          {{ matches }}
+
+    - name: Require the Docker NFS systemd drop-in task to exist
+      ansible.builtin.assert:
+        that:
+          - _dropin_tasks | length == 1
+          - _dropin_tasks[0].content is defined
+        fail_msg: "Expected one ansible.builtin.copy task writing {{ dropin_dest }} in {{ startup_tasks_path }}."
+
+    - name: Derive expected systemd .mount unit names for configured NFS mounts
+      ansible.builtin.set_fact:
+        _expected_mount_units: >-
+          {%- set units = [] -%}
+          {%- for mount in nfs_mounts -%}
+          {%- set _ = units.append((mount.local_path | regex_replace('^/', '') | replace('/', '-')) ~ '.mount') -%}
+          {%- endfor -%}
+          {{ units }}
+
+    - name: Render and verify the Docker NFS systemd drop-in
+      block:
+        - name: Create temporary file for rendering the drop-in template
+          ansible.builtin.tempfile:
+            state: file
+            suffix: .j2
+          register: _dropin_template_file
+
+        - name: Write extracted drop-in template to temporary file
+          ansible.builtin.copy:
+            dest: "{{ _dropin_template_file.path }}"
+            content: "{{ _dropin_tasks[0].content }}"
+            mode: "0600"
+
+        - name: Render drop-in content with configured nfs_mounts
+          ansible.builtin.set_fact:
+            _rendered_dropin: "{{ lookup('ansible.builtin.template', _dropin_template_file.path) }}"
+          vars:
+            mount_units: "{{ _expected_mount_units | join(' ') }}"
+
+        - name: Forbid stop-propagating dependencies when NFS uses idle automounts
+          ansible.builtin.assert:
+            that:
+              - _rendered_dropin is not search(forbidden_directives_re)
+            fail_msg: >-
+              {{ dropin_dest }} must not use Requires=, RequiresMountsFor=, BindsTo=, or PartOf=
+              while nfs_mount_opts enables idle automounts; use Wants= and After= on .mount units
+              so idle unmount expiry never stops Docker.
+          when: >-
+            'x-systemd.automount' in nfs_mount_opts
+            or 'x-systemd.idle-timeout' in nfs_mount_opts
+
+        - name: Order Docker after every configured NFS mount unit using Wants and After
+          ansible.builtin.assert:
+            that:
+              - _rendered_dropin is search('(?m)^Wants=(.*\\s)?' ~ (item | regex_escape) ~ '(\\s|$)')
+              - _rendered_dropin is search('(?m)^After=(.*\\s)?' ~ (item | regex_escape) ~ '(\\s|$)')
+            fail_msg: >-
+              {{ dropin_dest }} must list {{ item }} in both Wants= and After= so Docker waits
+              for workload NFS mounts at boot without binding its lifecycle to idle unmounts.
+          loop: "{{ _expected_mount_units }}"
+
+        - name: Verify negative fixture with RequiresMountsFor is caught by the rule
+          ansible.builtin.assert:
+            that:
+              - "'[Unit]\nWants=network-online.target\nRequiresMountsFor=/mnt/data\n' is search(forbidden_directives_re)"
+            fail_msg: "Expected forbidden_directives_re to match RequiresMountsFor=."
+      always:
+        - name: Remove temporary drop-in template file
+          ansible.builtin.file:
+            path: "{{ _dropin_template_file.path }}"
+            state: absent
+          when: _dropin_template_file.path is defined
