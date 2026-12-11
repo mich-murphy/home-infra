@@ -26,7 +26,7 @@ tls:
         - CurveP384
 http:
   serversTransports:
-    # only for the truenas backend with a self-signed cert; never global
+    # Self-signed TrueNAS backend TLS.
     insecure-internal:
       insecureSkipVerify: true
   routers:
