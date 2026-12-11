@@ -1,53 +1,40 @@
-# Nextcloud deployment
+# Nextcloud
 
-This stack stores Nextcloud's primary data directory on the existing TrueNAS
-`slow/owncloud` dataset. Ansible mounts the export on the Docker host at
-`/mnt/nextcloud`; Compose bind-mounts `/mnt/nextcloud/nextcloud-data` at
-`/var/www/html/data`. Nextcloud's code and configuration, PostgreSQL database,
-and Redis state remain in separate local Docker volumes.
+Nextcloud stores its data on the TrueNAS `slow/owncloud` dataset. Ansible
+mounts the export at `/mnt/nextcloud` on the Docker host. Compose binds
+`/mnt/nextcloud/nextcloud-data` to `/var/www/html/data`. The app code,
+PostgreSQL, and Redis use local Docker volumes.
 
-The NFS export maps requests to TrueNAS's dedicated `nextcloud` user and is
-restricted to the Docker host. The old SMB share is disabled so files cannot be
-changed behind Nextcloud's file cache.
+## Prepare storage
 
-## Storage prerequisite
+1. Export `slow/owncloud` read-write to the Docker host only. Map all access to
+   the `nextcloud` user and group.
+1. Run the `docker-host` role.
+1. Confirm the mount:
 
-Before running the `docker-host` Ansible role, export the TrueNAS
-`slow/owncloud` dataset to the Docker host alone. Map access to the dedicated
-`nextcloud` user and group, and permit read/write access. Do not leave the
-export open to the whole SRV VLAN.
+   ```sh
+   findmnt --mountpoint /mnt/nextcloud
+   sudo -u <mgmt-user> test -r /mnt/nextcloud
+   sudo -u <mgmt-user> test -w /mnt/nextcloud
+   ```
 
-Ansible mounts it at `/mnt/nextcloud` with the repository's hard NFSv4.2 policy.
-Confirm this before deploying the stack:
+Keep the SMB share off, and don't run ownCloud against this dataset.
 
-```sh
-findmnt --mountpoint /mnt/nextcloud
-sudo -u <mgmt-user> test -r /mnt/nextcloud
-sudo -u <mgmt-user> test -w /mnt/nextcloud
-```
+## Set the environment
 
-Do not run ownCloud and Nextcloud against this dataset at the same time.
+Set every variable that `compose.yml` uses on the `nextcloud` Portainer stack.
+Use a separate random value for each password. On first install, the
+post-installation hook in `compose.yml` checks the data directory, sets cron
+background jobs, installs Nextcloud Office and TOTP, and sets the Collabora URLs.
 
-## Portainer environment
+## Restore data
 
-`compose.yml` declares the environment values the stack requires. Set each on
-the `nextcloud` Git stack in Portainer, using independent random values for
-every password. Portainer stores them; they do not belong in Git.
+Rollback points from the 2026-09-04 move from ownCloud:
 
-On first installation, the post-installation hook that `compose.yml` injects as
-a `configs:` entry verifies the NFS-backed primary data directory, selects cron
-background jobs, installs Nextcloud Office and the TOTP provider, and
-configures Collabora's internal and public URLs.
+- TrueNAS snapshot `slow/owncloud@pre-primary-data-20260904T122131Z`
+- Host backup `/srv/migration-backups/owncloud-20260904T074701Z`
 
-## Migration record
-
-Migrated from ownCloud on 2026-09-04, verified by checksum comparison and a
-full Nextcloud scan. Rollback points:
-
-- TrueNAS snapshot `slow/owncloud@pre-primary-data-20260904T122131Z`;
-- host backup `/srv/migration-backups/owncloud-20260904T074701Z`.
-
-Re-scan after any filesystem-level restore:
+After any file system restore, scan the files again:
 
 ```sh
 docker exec --user www-data nextcloud php occ files:scan --all

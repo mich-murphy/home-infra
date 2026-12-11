@@ -1,7 +1,9 @@
 ---
 services:
   couchdb:
-    image: couchdb:3.5.3@sha256:0ba6b4b8dd823232185fa2c7de04634b925be62f97c9b7cbece7dd9119470e17
+    # Using Apache's official image because Docker Official Images (couchdb:3.5.4)
+    # had not published 3.5.4 yet when this security release landed.
+    image: apache/couchdb:3.5.4@sha256:6cb63898552342c82e4d15f2cd9a567bb79f6c45c12154959aad881766c71dc5
     container_name: couchdb
     security_opt:
       - no-new-privileges:true

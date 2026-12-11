@@ -1,0 +1,28 @@
+name: Docs
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "**.md"
+      - ".vale.ini"
+      - ".vale/**"
+      - ".github/workflows/_quality-gate.yaml"
+      - ".github/workflows/docs.yaml"
+      - "flake.lock"
+      - "flake.nix"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docs:
+    uses: ./.github/workflows/_quality-gate.yaml
+    with:
+      check: docs

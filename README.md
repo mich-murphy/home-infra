@@ -1,199 +1,126 @@
-# home-infra
+# Home infrastructure
 
-<!-- markdownlint-disable MD013 -->
-
-Infrastructure-as-code for a single-server homelab running on Proxmox. Terraform
-provisions infrastructure, Ansible configures hosts and the router, and Docker
-Compose runs application services, with Portainer GitOps as their intended controller.
-
-The remaining improvement plan, current operational blockers and next-session
-resume instructions are in [the roadmap handover](docs/homelab-roadmap-handover.md).
-
-## Hardware
-
-32GB ECC RAM is installed of the 64GB the board is designed for, which is what
-constrains VM sizing. TrueNAS pool layout and dataset tuning are documented in
-[docs/truenas-storage.md](docs/truenas-storage.md).
+Infrastructure as code for a single-server Proxmox homelab.
 
 ## Architecture
 
 ```text
-Proxmox VE (hypervisor)
-├── TrueNAS VM (SRV VLAN) ─── NFS shares (media, downloads, bulk storage)
-├── Docker Host VM (Ubuntu 24.04) ─── live services via Docker Compose
-│   └── Traefik → per-service TLS hostnames (Cloudflare ACME)
-└── UniFi OS Server VM (MGMT) ─── cold controller infrastructure (off normally)
+Proxmox VE
+├── truenas (101, SRV) ─── NFS shares
+├── docker-host (102, SRV, Ubuntu 24.04) ─── Compose stacks behind Traefik
+└── unifi-controller (111, MGMT) ─── UniFi OS Server, stopped by default
 ```
 
-### Network (MikroTik router + UniFi AP)
+The server has 32 GB of RAM, which limits VM sizing.
+`terraform/main.tf` sets each VM's CPU, memory, and disk.
 
-Routing, DHCP, firewall policy and inter-VLAN isolation live on the MikroTik
-router and are managed by the Ansible `routeros` role. The UniFi controller runs
-as a dedicated Proxmox VM (`unifi-controller`, VMID 111) and the AP/WLAN objects
-are managed through the UniFi controller API (`terraform/network`).
+| Path | Contents |
+| --- | --- |
+| `terraform/` | Proxmox VMs |
+| `terraform/network/` | UniFi networks, WLANs, and APs |
+| `ansible/` | Hosts, the bootstrap stack, and the RouterOS router |
+| `docker/` | Compose stacks |
+| `network/inventory.yaml` | VLAN IDs, subnets, and addresses for both tools |
+
+The Ansible `routeros` role configures the MikroTik router. See the
+[RouterOS role guide](ansible/roles/routeros/README.md).
 
 | Network | Purpose |
 | --- | --- |
-| MGMT | Wired-only management plane |
-| SRV | TrueNAS + docker-host services |
+| MGMT | Wired management |
+| SRV | TrueNAS and docker-host |
 | DFLT | Main wireless clients |
-| KDS | Kids wireless clients with filtered DNS |
-| GST | Guest wireless clients with UniFi L2 isolation |
-| DMZ | Reserved isolated physical network (no active guest) |
-| OOB | Break-glass router access |
+| KDS | Kids' wireless clients with filtered DNS |
+| GST | Guest wireless clients, isolated |
+| DMZ | Reserved isolated physical network |
+| OOB | Break-glass router access on `ether7` |
 
-VLAN IDs, subnets, addresses, and the physical port map are in
-`network/inventory.yaml` and `ansible/group_vars/routeros.yaml`. The server
-trunks MGMT/SRV over one ethernet port and carries the untagged DMZ uplink on
-the other. Two UniFi U7-Pro APs trunk from ether4 and ether8, powered by
-the router's PoE+. The three managed WLANs are
-attached to the default `All APs` group and mapped to the DFLT/KDS/GST
-VLAN-only networks. The physical DMZ and `vmbr1` remain reserved isolated
-infrastructure; retiring a workload does not rewire the router or host network.
+## Set up the tools
 
-## Repository Structure
+Install [Nix](https://nixos.org/) with flakes, then run `nix develop` to get
+every tool that this repository uses.
 
-```text
-.
-├── terraform/       # Proxmox VM provisioning
-├── ansible/         # Host, bootstrap-stack, and RouterOS configuration
-├── docker/          # Bootstrap and Portainer-owned Compose definitions
-├── network/         # Shared non-secret VLAN, subnet, and address inventory
-├── docs/            # Documentation
-└── flake.nix        # Nix dev shell
-```
+## Run Terraform
 
-## Prerequisites
-
-- [Nix](https://nixos.org/) with flakes enabled (provides all tooling via `flake.nix`)
-- [direnv](https://direnv.net/) (auto-loads the Nix dev shell)
-
-The dev shell includes Terraform, Ansible, Docker Compose, ShellCheck, `yq`,
-`hcl2json`, `jq`, Actionlint, and Alejandra.
-
-## Quick Start
+Terraform state holds secrets. It stays local and Git ignores it. Run
+Terraform with `umask 077`:
 
 ```sh
-# Enter the dev shell (automatic with direnv, or manually)
-nix develop
-
-# Terraform (restrict generated state and cloud-init artifacts)
-(umask 077; cd terraform && terraform init)
-(umask 077; cd terraform && terraform apply)
-(umask 077; cd terraform && terraform destroy)
-(umask 077; cd terraform/network && terraform init)
-(umask 077; cd terraform/network && terraform apply -parallelism=1)
-
-# Ansible
-(cd ansible && ansible-galaxy install -r requirements.yaml)
-(cd ansible && ansible-playbook run.yaml --vault-password-file .vaultpass --limit docker-host)
-(cd ansible && ansible-playbook run.yaml --vault-password-file .vaultpass --limit unifi-controller)
-(cd ansible && ansible-playbook run.yaml --vault-password-file .vaultpass --limit routeros --tags services,oob,vlans,dmz,dhcp,firewall,bridge,vlan-filtering,default-drop,verify -e routeros_enable_vlan_filtering=true -e routeros_enable_default_drop=true)
-(cd ansible && ansible-vault edit group_vars/secrets.yaml --vault-password-file .vaultpass)
+(umask 077; cd terraform && terraform init && terraform apply)
+(umask 077; cd terraform/network && terraform init && terraform apply -parallelism=1)
 ```
 
-## Terraform
+- Set the pinned MAC addresses in the ignored root `.envrc` as
+  `TF_VAR_truenas_macaddr` and `TF_VAR_docker_host_macaddr`.
+- All three VMs use `prevent_destroy`.
+- VM 111 has `on_boot = false` and `started = false`. This isn't drift.
+- Start VM 111 before you run the `unifi` role or `terraform/network`, and stop
+  it afterward.
+- Before you change a guest's cloud-init settings, read
+  [Proxmox cloud templates](docs/proxmox-templates.md).
 
-Provisions VMs on Proxmox using the [bpg/proxmox](https://registry.terraform.io/providers/bpg/proxmox) provider. Secrets sourced from 1Password via the `onepassword` provider.
-Terraform state is secret-bearing. It is local and git-ignored; run Terraform in a shell with `umask 077` so state, its backups and saved plans are created with restrictive permissions.
+## Run Ansible
 
-| VM | ID | Purpose |
-| --- | --- | --- |
-| truenas | 101 | NAS with HBA passthrough |
-| docker-host | 102 | Docker Compose services |
-| unifi-controller | 111 | Cold UniFi OS Server infrastructure |
+```sh
+cd ansible
+ansible-galaxy install -r requirements.yaml
+ansible-playbook run.yaml --vault-password-file .vaultpass --limit docker-host
+ansible-playbook run.yaml --vault-password-file .vaultpass --limit unifi-controller
+ansible-playbook run.yaml --vault-password-file .vaultpass --limit routeros
+ansible-vault edit group_vars/secrets.yaml --vault-password-file .vaultpass
+```
 
-`terraform/main.tf` is authoritative for each VM's CPU, memory and disk.
+| Role | Purpose |
+| --- | --- |
+| `common` | SSH hardening, users, journald, swap, and the cloud-init cache |
+| `firewall` | UFW policy |
+| `docker-host` | Docker, NFS mounts, published-port policy, and the bootstrap stack |
+| `unifi` | UniFi OS Server and its resolver check |
+| `routeros` | Router VLANs, DHCP, DNS, firewall, NAT, and the OOB port |
 
-Cloud-init template (`cloud_init.tftpl`) bootstraps the management user, installs qemu-guest-agent, and joins Tailscale.
-Terraform renders it in memory and uploads it as a root-only Proxmox snippet (`source_raw`); no vendor-data file is written locally. Outside the guests, the Tailscale auth key it carries lives only in 1Password, the Terraform state (as a sensitive value) and the snippet; see [Cached Tailscale auth keys](docs/proxmox-templates.md#cached-tailscale-auth-keys) for the guests' copies.
-TrueNAS, docker-host, and the UniFi controller use `prevent_destroy`.
-Pinned MAC addresses are supplied through sensitive Terraform variables in the
-ignored root `.envrc`. The UniFi controller intentionally
-has `on_boot = false` and `started = false` while the server has 32GB installed;
-this is not drift.
-Start VM 111 before running the UniFi Ansible role or any `terraform/network`
-plan/apply, and stop it again after controller-dependent work is complete.
-Template build usage and recovery are documented in
-[docs/proxmox-templates.md](docs/proxmox-templates.md), together with the
-resolver every cloud-init guest must set and what to do before applying a
-change to a running guest's cloud-init settings, which reboots it.
+## Rebuild the network
 
-## Ansible
+1. Apply the root Terraform configuration.
+1. Start VM 111.
+1. Run the `unifi-controller` play.
+1. Apply `terraform/network`.
+1. Run the `routeros` play.
+1. Stop VM 111.
 
-Configures provisioned hosts and the router with these primary roles:
+## Docker services
 
-| Role        | Purpose                                                     |
-| ----------- | ----------------------------------------------------------- |
-| common      | SSH hardening, users, cloud-init cache and key redaction    |
-| firewall    | Reusable UFW policy                                         |
-| docker-host | Docker, NFS, published-port policy, bootstrap deployment    |
-| unifi       | UniFi OS Server install, resolver check                     |
-| routeros    | Router VLANs, DHCP, firewall, NAT, OOB port                 |
+Traefik serves every app on the shared `proxy` network, with TLS
+certificates from the Cloudflare DNS challenge. Ansible deploys the `init`
+stack to `/srv/init`. Portainer deploys the stacks in
+`docker/portainer-stacks.yaml`. See [Docker deployment](docs/docker-deployment.md).
 
-Secrets are managed via ansible-vault (`ansible/group_vars/secrets.yaml`).
+| Stack | Services |
+| --- | --- |
+| `init` | Traefik, socket proxy, Portainer, Pocket ID |
+| `arrs` | Radarr, Sonarr, Lidarr, Prowlarr |
+| `recyclarr` | Recyclarr |
+| `downloads` | qBittorrent, qbitwebui, SABnzbd |
+| `plex` | Plex, Tautulli, Seerr |
+| `jellyfin` | Jellyfin |
+| `immich` | Immich server, Immich machine learning, PostgreSQL, Valkey |
+| `nextcloud` | Nextcloud, cron, PostgreSQL, Redis, Collabora |
+| `miniflux` | Miniflux, PostgreSQL |
+| `couchdb` | CouchDB for Obsidian sync |
+| `audiobookshelf` | Audiobookshelf |
+| `wallabag` | Wallabag, MariaDB, Redis |
+| `pinchflat` | Pinchflat |
+| `beszel` | Beszel monitoring hub |
 
-RouterOS strict mode is the current steady state. The direct RouterOS command
-above maintains the strict config; recovery explicitly sets both
-`routeros_enable_vlan_filtering=false` and `routeros_enable_default_drop=false`.
-See `ansible/roles/routeros/README.md`.
+Pin images to SHA-256 digests, and follow the
+[Docker hardening policy](docs/docker-hardening.md). Other guides:
 
-The `docker-host` role installs Docker Engine and Compose from Docker's stable
-Ubuntu repository, prepares NFS storage, enforces published-port policy, and
-deploys the Ansible-owned bootstrap stack.
+- [Recyclarr](docs/recyclarr.md)
+- [Media metadata](docs/media-metadata.md)
+- [Nextcloud](docker/nextcloud/README.md)
+- [TrueNAS storage](docs/truenas-storage.md)
+- [Proxmox host](docs/proxmox-host.md)
 
-## Network Operations
+## CI
 
-Apply/verify order for a fresh rebuild is manual: root Terraform → start VM 111
-→ run the direct Ansible command above for `unifi-controller` → run Terraform
-from `terraform/network` → run the direct strict RouterOS command above → stop
-VM 111. Shared non-secret network facts live in `network/inventory.yaml` and are
-consumed by both Terraform roots and the RouterOS play.
-
-## Docker Services
-
-All services run behind Traefik on the shared `proxy` network with TLS via the
-Cloudflare DNS challenge. Ansible owns the `/srv/init` bootstrap stack because
-Traefik and Portainer must exist before Portainer can operate. Portainer GitOps
-is the intended controller for application stacks in `docker/portainer-stacks.yaml`,
-not proof of actual ownership; see the documented watched-state stack drift. The inventory,
-Git settings, drift check, and removal order are documented in
-[docs/docker-deployment.md](docs/docker-deployment.md). Radarr and Sonarr
-custom formats and quality profiles are managed as code by Recyclarr; see
-[docs/recyclarr.md](docs/recyclarr.md). Library identity and metadata provider
-settings are described in [docs/media-metadata.md](docs/media-metadata.md).
-
-| Stack                | Services                                       |
-| -------------------- | ---------------------------------------------- |
-| **init**             | Traefik, socket proxy, Portainer, Pocket-ID (SSO) |
-| **arrs**             | Radarr, Sonarr, Lidarr, Prowlarr               |
-| **recyclarr**        | Recyclarr (TRaSH sync)                         |
-| **downloads**        | qBittorrent, qbitwebui, SABnzbd                |
-| **plex**             | Plex, Tautulli, Seerr                          |
-| **jellyfin**         | Jellyfin                                      |
-| **immich**           | Immich Server, Immich ML, PostgreSQL, Redis    |
-| **nextcloud**        | Nextcloud, PostgreSQL, Redis, cron, Collabora  |
-| **miniflux**         | Miniflux, PostgreSQL                           |
-| **couchdb**          | CouchDB (Obsidian sync)                        |
-| **audiobookshelf**   | Audiobookshelf                                 |
-| **wallabag**         | Wallabag, MariaDB, Redis                       |
-| **pinchflat**        | Pinchflat (YouTube archival)                   |
-| **beszel**           | Infrastructure monitoring                      |
-
-### Conventions
-
-- Images pinned to SHA256 digests (managed by Renovate)
-- `security_opt: no-new-privileges:true` on containers, with documented exceptions
-- `cap_drop: [ALL]` by default with documented retained init capabilities and exceptions; see [docs/docker-hardening.md](docs/docker-hardening.md)
-- Backend databases use isolated Docker-allocated internal networks
-- GPU passthrough (`/dev/dri`) for Plex, Jellyfin, Immich transcoding
-- NFS mounts at `/mnt/data`, `/mnt/music`, `/mnt/audiobooks`, etc.
-
-## CI/CD
-
-- **Quality gates**: path-scoped static validation on pull requests. Each
-  workflow under `.github/workflows/` declares the paths it guards and the
-  checks it runs.
-- **Renovate**: automated dependency updates on a schedule. `renovate.json`
-  carries a `description` on every rule, including which updates auto-merge and
-  which need Dependency Dashboard approval.
+Each workflow in `.github/workflows/` runs one check from `_quality-gate.yaml`
+on pull requests that change its paths. Run the same hooks locally with `prek`.

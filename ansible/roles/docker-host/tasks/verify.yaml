@@ -1,8 +1,21 @@
 ---
 - name: Verify Docker Engine resolves
   ansible.builtin.command:
-    cmd: docker version
+    argv:
+      - docker
+      - version
+      - --format
+      - "{{ '{{.Server.Version}}' }}"
+  register: docker_engine_version
   changed_when: false
+
+- name: Verify Docker Engine meets minimum safe version
+  ansible.builtin.assert:
+    that:
+      - "(docker_engine_version.stdout | trim) is version(docker_engine_min_version, '>=')"
+    fail_msg: >-
+      Docker Engine {{ docker_engine_version.stdout | trim }} is below
+      docker_engine_min_version ({{ docker_engine_min_version }}).
 
 - name: Verify Docker Compose resolves
   ansible.builtin.command:

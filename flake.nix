@@ -84,6 +84,18 @@
       portainer-drift-tools = pkgs.yq-go;
       shellcheck = pkgs.shellcheck;
       terraform-ci = terraformCiFor pkgs;
+      # nixpkgs ships Google 0.6.3; pin the latest upstream release.
+      vale = pkgs.vale.withStyles (s: [
+        (s.google.overrideAttrs {
+          version = "0.7.2";
+          src = pkgs.fetchFromGitHub {
+            owner = "vale-cli";
+            repo = "Google";
+            rev = "v0.7.2";
+            hash = "sha256-KYnVm9LthNrcPBRUYzIAptyBPP4FXbeAIYiajdBUB6Y=";
+          };
+        })
+      ]);
       # Static Terraform configuration checks read HCL as JSON.
       terraform-config-tools = pkgs.buildEnv {
         name = "terraform-config-tools";
@@ -113,6 +125,7 @@
           self.packages.${system}.actionlint
           self.packages.${system}.docker-compose
           self.packages.${system}.shellcheck
+          self.packages.${system}.vale
         ];
       };
     });

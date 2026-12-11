@@ -1,6 +1,8 @@
 ---
 docker_apt_architecture: amd64
 docker_apt_signing_key: https://download.docker.com/linux/ubuntu/gpg
+# Minimum safe Docker Engine version (29.10.1 fixes CVE-2026-135844 and CVE-2026-135124).
+docker_engine_min_version: "29.10.1"
 
 docker_packages:
   - containerd.io

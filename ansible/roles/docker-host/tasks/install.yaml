@@ -43,3 +43,30 @@
     # On a fresh host, defer Docker's package post-install start until the
     # role has prepared NFS and loaded the service dependencies.
     policy_rc_d: 101
+
+- name: Check installed Docker Engine package version
+  ansible.builtin.command:
+    argv:
+      - dpkg-query
+      - -W
+      - "-f=${Version}"
+      - docker-ce
+  register: docker_ce_pkg_version
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Upgrade Docker Engine packages when below minimum safe version
+  ansible.builtin.apt:
+    name: "{{ docker_packages }}"
+    state: latest
+    only_upgrade: true
+    update_cache: true
+    lock_timeout: 300
+  when:
+    - docker_ce_pkg_version.rc == 0
+    - >-
+      (docker_ce_pkg_version.stdout | trim
+       | regex_replace('^[^:]+:', '')
+       | regex_replace('-.*$', ''))
+      is version(docker_engine_min_version, '<')
