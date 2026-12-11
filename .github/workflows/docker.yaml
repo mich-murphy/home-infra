@@ -11,6 +11,7 @@ on:
       - "tests/docker-hardening.sh"
       - "tests/traefik-policy.sh"
       - "tests/docker-image-and-isolation.sh"
+      - "tests/docker-mounts.sh"
       - "tests/fixtures/**"
       - "docs/docker-hardening.md"
       - "docs/docker-deployment.md"
