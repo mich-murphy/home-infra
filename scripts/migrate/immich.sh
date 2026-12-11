@@ -101,88 +101,117 @@ SQL
 )
 
 # ---------------------------------------------------------------- dump
-DUMP_WORK=
-SNAP_PID=
-dump_cleanup() {
-  trap - EXIT
-  exec 8>&- 2>/dev/null || true
-  [ -z "$SNAP_PID" ] || kill "$SNAP_PID" 2>/dev/null || true
-  [ -z "$DUMP_WORK" ] || rm -rf "$DUMP_WORK"
-}
-
-cmd_dump() {
-  local dir=${1:-} t0 snap n f
-  [ -n "$dir" ] || usage
-  need ssh python3 jq shasum
-  mkdir -p "$dir"
-  chmod 700 "$dir"
-  t0=$(now)
-  WORK=$(mktemp -d)
-  DUMP_WORK=$WORK
-  trap dump_cleanup EXIT
-  local rec="$dir/record.txt"
-  : >"$rec"
-  chmod 600 "$rec"
-
-  if [ "$SOURCE_STOPPED" = 1 ]; then
-    local version
-    version=$(source_image_tag "$(source_image "$SRC_APP")")
-    printf '%s\n' "${version#v}" >"$dir/version-source.txt"
-  else
-    log "version of the original (curl inside its container)"
-    src_get docker exec "$SRC_APP" curl -fsS http://localhost:2283/api/server/version | version_field >"$dir/version-source.txt"
-  fi
-  cat "$dir/version-source.txt"
-  # shellcheck disable=SC2016  # expanded in the container
-  [ "$(src_get docker exec "$SRC_PG" sh -c 'echo "$POSTGRES_USER/$POSTGRES_DB"')" = postgres/immich ] ||
-    die "the original's database user or name is not postgres/immich: restore assumes both"
-
-  # ---- database: one exported snapshot, held open while pg_dump and the per-table hashes use it
+# Each attempt owns its snapshot connection. A failed consumer discards the snapshot
+# before another attempt starts; never retry pg_dump against a previous snapshot.
+dump_snapshot() (
+  local dir=$1 n snap SNAP_PID=
+  trap 'exec 8>&-; if [ -n "$SNAP_PID" ]; then kill "$SNAP_PID" 2>/dev/null || true; wait "$SNAP_PID" 2>/dev/null || true; fi' EXIT
   log "database: exporting a snapshot (read-only transaction held open over SSH)"
-  mkfifo "$WORK/in"
+  rm -f "$WORK/in" "$WORK/out" "$WORK/err" || return 1
+  mkfifo "$WORK/in" || return 1
   src_ssh_in "docker exec -i -e 'PGOPTIONS=-c default_transaction_read_only=on' $SRC_PG psql -U postgres -d immich -At -q -v ON_ERROR_STOP=1" <"$WORK/in" >"$WORK/out" 2>"$WORK/err" &
   SNAP_PID=$!
-  exec 8>"$WORK/in"
-  echo "begin isolation level repeatable read read only;" >&8
-  echo "select pg_export_snapshot();" >&8
-  for n in $(seq 1 30); do [ -s "$WORK/out" ] && break; kill -0 "$SNAP_PID" 2>/dev/null || break; sleep 1; done
-  snap=$(head -1 "$WORK/out")
-  [ -n "$snap" ] || die "no snapshot id from the source database"
+  exec 8>"$WORK/in" || return 1
+  echo "begin isolation level repeatable read read only;" >&8 || return 1
+  echo "select pg_export_snapshot();" >&8 || return 1
+  for n in $(seq 1 30); do
+    if [ -f "$WORK/out" ] && IFS= read -r snap <"$WORK/out"; then break; fi
+    kill -0 "$SNAP_PID" 2>/dev/null || break
+    sleep 1
+  done
+  IFS= read -r snap <"$WORK/out" || return 1
+  [[ "$snap" =~ ^[0-9A-Fa-f]+-[0-9A-Fa-f]+-[0-9]+$ ]] || return 1
   log "pg_dump --snapshot (custom format, streamed)"
-  src_run docker exec -e 'PGOPTIONS=-c default_transaction_read_only=on' "$SRC_PG" pg_dump -U postgres -Fc --snapshot="$snap" immich >"$dir/immich.dump.part"
-  mv "$dir/immich.dump.part" "$dir/immich.dump"
-  chmod 600 "$dir/immich.dump"
+  # The gzip trailer detects a short SSH stream even when SSH reports success.
+  # shellcheck disable=SC2016 # expanded in the database container
+  src_run docker exec -e 'PGOPTIONS=-c default_transaction_read_only=on' "$SRC_PG" bash -o pipefail -c 'pg_dump "$@" | gzip -1' _ -U postgres -Fc --snapshot="$snap" immich 2>/dev/null |
+    gzip -dc >"$WORK/immich.dump" || return 1
+  [ -s "$WORK/immich.dump" ] || return 1
   log "per-table counts and row hashes, and facts, in the same snapshot"
-  { echo "$HASH_SQL"; echo "$FACTS_SQL"; echo "select 'END';"; } >&8
+  { echo "$HASH_SQL"; echo "$FACTS_SQL"; echo "select 'END';"; } >&8 || return 1
   for n in $(seq 1 600); do grep -q '^END$' "$WORK/out" && break; kill -0 "$SNAP_PID" 2>/dev/null || break; sleep 1; done
-  grep -q '^END$' "$WORK/out" || die "the snapshot session did not finish (a script or SQL error, not the source changing; stderr $(wc -c <"$WORK/err" | tr -d ' ') bytes, first line: $(head -1 "$WORK/err" | cut -c1-160))"
-  exec 8>&-
-  wait "$SNAP_PID" || die "the snapshot session failed (stderr $(wc -c <"$WORK/err" | tr -d ' ') bytes)"
-  SNAP_PID=
-  grep -E '^[a-z_0-9]+\|[0-9]+\|[0-9a-f-]+$' "$WORK/out" | LC_ALL=C sort >"$dir/table-hashes.txt"
-  grep -E '^fact\.' "$WORK/out" >"$dir/db-facts.txt"
-  chmod 600 "$dir/table-hashes.txt" "$dir/db-facts.txt"
+  grep -q '^END$' "$WORK/out" || return 1
+  exec 8>&- || return 1
+  if wait "$SNAP_PID"; then SNAP_PID=; else SNAP_PID=; return 1; fi
+  grep -E '^[a-z_0-9]+\|[0-9]+\|[0-9a-f-]+$' "$WORK/out" | LC_ALL=C sort >"$dir/table-hashes.txt" || return 1
+  grep -E '^fact\.' "$WORK/out" >"$dir/db-facts.txt" || return 1
+  chmod 600 "$dir/table-hashes.txt" "$dir/db-facts.txt" || return 1
   log "database: $(wc -l <"$dir/table-hashes.txt" | tr -d ' ') tables hashed; facts:"
   cat "$dir/db-facts.txt"
-  [ "$(wc -l <"$dir/table-hashes.txt" | tr -d ' ')" = "$(awk -F'|' '$1 == "fact.tables" { print $2 }' "$dir/db-facts.txt")" ] || die "the number of hashed tables differs from the table count (a script error)"
+  [ "$(wc -l <"$dir/table-hashes.txt" | tr -d ' ')" = "$(awk -F'|' '$1 == "fact.tables" { print $2 }' "$dir/db-facts.txt")" ] || return 1
+  mv "$WORK/immich.dump" "$dir/immich.dump" || return 1
+)
+
+cmd_dump() {
+  local dest=${1:-} dir t0 n tries artifact f version identity sessions owners
+  [ -n "$dest" ] || usage
+  need ssh python3 jq shasum gzip
+  mkdir -p "$dest"
+  chmod 700 "$dest"
+  t0=$(now)
+  WORK=$(mktemp -d)
+  trap 'rm -rf -- "$WORK"' EXIT
+  dir=$WORK/dump
+  mkdir "$dir"
+  local rec="$dir/record.txt"
+  # Invalidate an earlier record, then stage all new artifacts until the reads succeed.
+  rm -f -- "$dest/record.txt"
+
+  if [ "$SOURCE_STOPPED" = 1 ]; then
+    local image
+    # shellcheck disable=SC2016  # expanded by the source host shell
+    image=$(src_framed sh -c 'docker inspect --format "$1" "$2" && printf "%s\n" .complete' _ '{{.Config.Image}}' "$SRC_APP") || die 'could not read the source image'
+    version=$(source_image_tag "$image")
+    version=${version#v}
+  else
+    log "version of the original (curl inside its container)"
+    # shellcheck disable=SC2016  # expanded by the source host shell
+    version=$(src_framed sh -c 'docker exec "$@" && printf "\n%s\n" .complete' _ \
+      "$SRC_APP" curl -fsS http://localhost:2283/api/server/version | version_field) ||
+      die 'could not read the source version'
+  fi
+  [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die 'invalid source version'
+  printf '%s\n' "$version" >"$dir/version-source.txt"
+  # shellcheck disable=SC2016  # expanded in the container
+  identity=$(src_framed docker exec "$SRC_PG" sh -c 'printf "%s/%s\n%s\n" "$POSTGRES_USER" "$POSTGRES_DB" .complete') || die 'could not read the source database identity'
+  [ "$identity" = postgres/immich ] ||
+    die "the original's database user or name is not postgres/immich: restore assumes both"
+
+  tries=$(src_tries)
+  for ((n = 1; n <= tries; n++)); do
+    if dump_snapshot "$dir"; then break; fi
+    [ "$n" -lt "$tries" ] || die 'could not read a coherent source database snapshot'
+    log "database: retrying with a fresh snapshot (attempt $((n + 1)))"
+    sleep 2
+  done
 
   # ---- the photos export: the list only (size and path); the content stays on the export
   log "photos export: list of files (size and path) under: $MEDIA_DIRS"
   # shellcheck disable=SC2016,SC2086  # expanded by the remote shell; MEDIA_DIRS is a word list
-  src_run sudo -n sh -c 'cd "$1" && shift && find "$@" -type f -printf "%s %p\n" 2>/dev/null | LC_ALL=C sort -k2' _ "$SRC_PHOTOS" $MEDIA_DIRS >"$dir/files.txt.part"
-  mv "$dir/files.txt.part" "$dir/files.txt"
-  chmod 600 "$dir/files.txt"
-  [ -s "$dir/files.txt" ] || die "the file list is empty"
+  src_capture "$WORK/photos.gz" sudo -n bash -o pipefail -c 'cd "$1" && shift && find "$@" -type f -printf "%s %p\n" | LC_ALL=C sort -k2 | gzip -1' _ "$SRC_PHOTOS" $MEDIA_DIRS || die 'could not read the photos export listing'
+  gzip -dc "$WORK/photos.gz" >"$WORK/files.txt" || die 'incomplete photos export listing'
+  [ -s "$WORK/files.txt" ] || die 'the file list is empty'
+  mv "$WORK/files.txt" "$dir/files.txt"
   # shellcheck disable=SC2016,SC2086
-  log "owners and modes on the export (count, type and mode, owner): $(src_run sudo -n sh -c 'cd "$1" && shift && find "$@" -printf "%y%m %U:%G\n" 2>/dev/null | sort | uniq -c | sort -rn | head -6' _ "$SRC_PHOTOS" $MEDIA_DIRS | tr -s ' ' | tr '\n' ';')"
+  src_capture "$WORK/owners.gz" sudo -n bash -o pipefail -c 'cd "$1" && shift && find "$@" -printf "%y%m %U:%G\n" | sort | uniq -c | sort -rn | sed -n "1,6p" | gzip -1' _ "$SRC_PHOTOS" $MEDIA_DIRS || die 'could not read owners and modes on the export'
+  owners=$(gzip -dc "$WORK/owners.gz") || die 'incomplete owners and modes on the export'
+  [ -n "$owners" ] || die 'owners and modes on the export are empty'
+  log "owner/mode groups on the export (up to six): $(wc -l <<<"$owners" | tr -d ' ')"
 
   # ---- model cache manifest (the models can be downloaded again; the copy has no internet)
   log "model cache: SHA-256 of every file"
   # shellcheck disable=SC2016
-  src_run sudo -n sh -c 'cd "$1" && find . -type f -printf "%P\n" | LC_ALL=C sort | xargs -d "\n" sha256sum' _ "$SRC_MLCACHE" 2>/dev/null >"$dir/ml-cache.sha.part"
-  mv "$dir/ml-cache.sha.part" "$dir/ml-cache.sha"
-  chmod 600 "$dir/ml-cache.sha"
+  src_capture "$WORK/models.gz" sudo -n bash -o pipefail -c 'cd "$1" && find . -type f -printf "%P\n" | LC_ALL=C sort | xargs -r -d "\n" sha256sum | gzip -1' _ "$SRC_MLCACHE" || die 'could not read the model-cache hash list'
+  gzip -dc "$WORK/models.gz" >"$WORK/ml-cache.sha" || die 'incomplete model-cache hash list'
+  [ -s "$WORK/ml-cache.sha" ] || die 'the source model-cache hash list is empty'
+  mv "$WORK/ml-cache.sha" "$dir/ml-cache.sha"
 
+  # shellcheck disable=SC2016  # expanded by the source host shell
+  sessions=$(src_framed sh -c 'docker exec "$@" && printf "%s\n" .complete' _ \
+    -e 'PGOPTIONS=-c default_transaction_read_only=on' "$SRC_PG" psql -U postgres -d immich -Atc "select count(*) from pg_stat_activity where state like 'idle in transaction%'") ||
+    die 'could not count source database sessions'
+  [[ "$sessions" =~ ^[0-9]+$ ]] || die 'invalid source database session count'
+  log "source database sessions left by this dump: $sessions"
   {
     echo "dumped_at=$(date -u +%FT%TZ)"
     echo "version=$(cat "$dir/version-source.txt")"
@@ -193,9 +222,12 @@ cmd_dump() {
     echo "files.bytes=$(awk '{ s += $1 } END { printf "%.0f", s }' "$dir/files.txt")"
     echo "ml-cache.sha256=$(sha <"$dir/ml-cache.sha")"
     echo "ml-cache.files=$(wc -l <"$dir/ml-cache.sha" | tr -d ' ')"
-  } >>"$rec"
+  } >"$rec"
   for f in files.count files.bytes ml-cache.files dump.bytes; do log "$f=$(kv "$f" "$rec")"; done
-  log "source database sessions left by this dump: $(src_get docker exec -e 'PGOPTIONS=-c default_transaction_read_only=on' "$SRC_PG" psql -U postgres -d immich -Atc "select count(*) from pg_stat_activity where state like 'idle in transaction%'")"
+  for artifact in "$dir"/*; do
+    [ "$artifact" = "$rec" ] || mv -f -- "$artifact" "$dest/"
+  done
+  mv -f -- "$rec" "$dest/"
   log "dump finished in $(($(now) - t0)) s"
 }
 

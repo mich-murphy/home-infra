@@ -84,7 +84,7 @@ kv() { awk -F= -v k="$1" '$1 == k { print substr($0, length(k) + 2) }' "$2"; }
 now() { date +%s; }
 sha() { shasum -a 256 | cut -c1-64; }
 h16() { shasum -a 256 | cut -c1-16; }
-# src_get <words>: src_run, retried once (SSH to docker-host times out now and then).
+# Verify-only source read, retried once (SSH to docker-host times out now and then).
 src_get() { src_run "$@" || { sleep 3; src_run "$@"; }; }
 
 # unit_files <unit>: the files of one dump unit, one per line, relative to the Plex directory.
@@ -165,10 +165,12 @@ analyze_dump() {
   chmod 600 "$1"
 }
 
-# tar_hashes <tar>: "sha256  path" of every regular file in a tar, without extracting it
-# (the macOS filesystem is case-insensitive).
+# tar_hashes <tar>: "sha256  path" for regular files and "type  path" for other members,
+# without extracting (the macOS filesystem is case-insensitive).
 TAR_HASH_PY=$(cat <<'PY'
 import hashlib, sys, tarfile
+kinds = {tarfile.DIRTYPE: 'd', tarfile.SYMTYPE: 'l', tarfile.FIFOTYPE: 'p',
+         tarfile.CHRTYPE: 'c', tarfile.BLKTYPE: 'b'}
 with tarfile.open(sys.argv[1]) as t:
     for m in t:
         if m.isfile():
@@ -177,6 +179,11 @@ with tarfile.open(sys.argv[1]) as t:
             for b in iter(lambda: f.read(1 << 20), b""):
                 h.update(b)
             print(h.hexdigest() + "  " + m.name)
+        else:
+            # Older tarfile versions keep the trailing slash in GNU long directory names.
+            # find lists these directory paths without it.
+            name = m.name.rstrip('/') if m.isdir() else m.name
+            print(kinds.get(m.type, '?') + "  " + name)
 PY
 )
 tar_hashes() { python3 -I -c "$TAR_HASH_PY" "$1" | LC_ALL=C sort; }
@@ -184,8 +191,14 @@ tar_hashes() { python3 -I -c "$TAR_HASH_PY" "$1" | LC_ALL=C sort; }
 # ---------------------------------------------------------------- dump
 # src_state <file>...: "size mtime sha256 path" of each file. Reads only.
 src_state() {
+  # One read per consistency attempt; the surrounding loop owns retries.
   # shellcheck disable=SC2016  # expanded by the remote shell
-  src_run sudo -n sh -c 'cd "$1" && shift && for f in "$@"; do if [ -e "$f" ]; then printf "%s %s %s %s\n" "$(stat -c %s "$f")" "$(stat -c %Y "$f")" "$(sha256sum < "$f" | cut -c1-64)" "$f"; else echo "absent $f"; fi; done' _ "$SRC_PMS" "$@"
+  SOURCE_STOPPED=1 src_framed sudo -n sh -c 'cd "$1" || exit; shift; for f in "$@"; do
+    if [ -e "$f" ]; then
+      size=$(stat -c %s "$f") && mtime=$(stat -c %Y "$f") && sum=$(sha256sum <"$f") || exit 1
+      printf "%s %s %s %s\n" "$size" "$mtime" "${sum%% *}" "$f" || exit 1
+    else printf "absent %s\n" "$f" || exit 1; fi
+  done; printf "%s\n" .complete' _ "$SRC_PMS" "$@"
 }
 # src_unittar <file>...: those of the files that exist, as one tar stream (read-only sudo tar).
 src_unittar() {
@@ -196,47 +209,58 @@ src_unittar() {
 # fetch_unit <unit> <tar>: stream the unit until the files are identical before and after and
 # the tar members have the recorded hashes. Sets ATTEMPTS and STATE.
 fetch_unit() {
-  local u=$1 out=$2 before after f files=()
+  local u=$1 out=$2 before after expected actual f files=()
   while IFS= read -r f; do files+=("$f"); done < <(unit_files "$u")
   ATTEMPTS=0
   for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
     ATTEMPTS=$((ATTEMPTS + 1))
-    before=$(src_state "${files[@]}") || { sleep 3; continue; }
-    src_unittar "${files[@]}" >"$out.part" || true
-    after=$(src_state "${files[@]}") || { sleep 3; continue; }
-    if [ "$before" = "$after" ] && [ -s "$out.part" ] &&
-      [ "$(grep -v '^absent ' <<<"$before" | awk '{ print $3 }' | LC_ALL=C sort)" = "$(tar_hashes "$out.part" | cut -c1-64 | LC_ALL=C sort)" ]; then
-      mv "$out.part" "$out"
-      chmod 600 "$out"
+    if before=$(src_state "${files[@]}") && [[ $before =~ ^[1-9][0-9]*\  ]] &&
+      src_unittar "${files[@]}" >"$out.part" && tar_complete "$out.part" &&
+      after=$(src_state "${files[@]}") && [ "$before" = "$after" ] &&
+      expected=$(awk '$1 != "absent" { h=$3; sub(/^[^ ]+ [^ ]+ [^ ]+ /, ""); print h "  " $0 }' <<<"$before" | LC_ALL=C sort) &&
+      actual=$(tar_hashes "$out.part") && [ "$expected" = "$actual" ]; then
+      if ! chmod 600 "$out.part" || ! mv "$out.part" "$out"; then break; fi
       STATE=$before
       return 0
     fi
-    log "$u: a file changed during the copy (attempt $ATTEMPTS); retrying"
+    [ "$SOURCE_STOPPED" = 0 ] || break
+    log "$u: source read failed or a file changed (attempt $ATTEMPTS); retrying"
     sleep 5
   done
   rm -f "$out.part"
   return 1
 }
 
-# fetch_chunk <dir> <slug> <path>...: one tar of the paths, accepted when its member hashes
-# equal a hash list taken on the source after the stream.
+# fetch_chunk <dir> <slug> <path>...: compare file hashes and non-file member types/paths
+# with a source tree listing taken after the stream. Keep only file hashes in the .sha file.
 fetch_chunk() {
-  local d=$1 slug=$2 n
+  local d=$1 slug=$2 n members sorted
   shift 2
   for n in 1 2 3 4; do
-    src_run sudo -n tar -C "$SRC_PMS" -cf - -- "$@" >"$d/$slug.tar.part" 2>/dev/null || true
-    tar_hashes "$d/$slug.tar.part" >"$d/$slug.sha.part"
+    # Keep the stream and its matching listing in the same retry attempt.
     # shellcheck disable=SC2016
-    if [ "$(sha <"$d/$slug.sha.part")" = "$(src_run sudo -n sh -c 'cd "$1" && shift && find "$@" -type f -exec sha256sum {} +' _ "$SRC_PMS" "$@" 2>/dev/null | LC_ALL=C sort | sha)" ]; then
-      mv "$d/$slug.tar.part" "$d/$slug.tar"
-      mv "$d/$slug.sha.part" "$d/$slug.sha"
-      chmod 600 "$d/$slug.tar" "$d/$slug.sha"
+    if src_run sudo -n tar -C "$SRC_PMS" -cf - -- "$@" >"$d/$slug.tar.part" 2>/dev/null &&
+      tar_complete "$d/$slug.tar.part" && tar_hashes "$d/$slug.tar.part" >"$d/$slug.members.part" &&
+      members=$(SOURCE_STOPPED=1 src_framed sudo -n sh -c 'cd "$1" && shift &&
+        find "$@" \( -type f -exec sha256sum {} + \) -o \( ! -type f -printf "%y  %p\n" \) && printf "%s\n" .complete' _ "$SRC_PMS" "$@") &&
+      [ -n "$members" ] && sorted=$(printf '%s\n' "$members" | LC_ALL=C sort) &&
+      [ "$(<"$d/$slug.members.part")" = "$sorted" ]; then
+      awk 'length($1) == 64' "$d/$slug.members.part" >"$d/$slug.sha.part" || break
+      rm -f "$d/$slug.members.part" || break
+      chmod 600 "$d/$slug.tar.part" "$d/$slug.sha.part" || break
+      mv "$d/$slug.tar.part" "$d/$slug.tar" || break
+      if ! mv "$d/$slug.sha.part" "$d/$slug.sha"; then
+        rm -f "$d/$slug.tar"
+        break
+      fi
       CHUNK_TRIES=$n
       return 0
     fi
-    log "$slug: a file changed during the copy (attempt $n); retrying"
+    [ "$SOURCE_STOPPED" = 0 ] || break
+    log "chunk: source read failed or a file changed (attempt $n); retrying"
+    sleep 5
   done
-  rm -f "$d/$slug.tar.part" "$d/$slug.sha.part"
+  rm -f "$d/$slug.tar.part" "$d/$slug.sha.part" "$d/$slug.members.part"
   return 1
 }
 
@@ -244,24 +268,46 @@ fetch_chunk() {
 src_identity() { src_get docker exec "$APP" curl -fsS "http://127.0.0.1:$PORT/identity" 2>/dev/null | tr -d '\n'; }
 xml_attr() { sed -n "s/.* $1=\"\\([^\"]*\\)\".*/\\1/p"; }
 
+# Dump-only: parse the whole response rather than accepting attributes in an XML prefix.
+dump_identity() {
+  # shellcheck disable=SC2016
+  src_framed bash -c 'docker exec "$@" && printf "\n%s\n" .complete' _ "$APP" curl -fsS "http://127.0.0.1:$PORT/identity" |
+    python3 -I -c '
+import hashlib, sys, xml.etree.ElementTree as ET
+root = ET.parse(sys.stdin).getroot()
+version = root.get("version", "")
+ident = root.get("machineIdentifier", "")
+if root.tag != "MediaContainer" or not version or any(c.isspace() for c in version) or not ident.strip():
+    sys.exit(1)
+print(version, hashlib.sha256(ident.encode()).hexdigest()[:16])
+' 2>/dev/null
+}
+
+DUMP_DIR=
 dump_cleanup() {
   trap - EXIT
   set +e
   dumpdb_stop
+  [ -z "$DUMP_DIR" ] || rm -f "$DUMP_DIR"/*.part
 }
 
 cmd_dump() {
-  local dir=${1:-} t0 u image ident slug p names name present existing=() tars=()
+  local dir=${1:-} t0 u image ident version machine_hash slug p names name present existing=() tars=()
   [ -n "$dir" ] || usage
   need ssh shasum tar python3 docker
   mkdir -p "$dir"
   chmod 700 "$dir"
+  DUMP_DIR=$dir
+  trap dump_cleanup EXIT
   t0=$(now)
   if [ "$SOURCE_STOPPED" = 0 ]; then
-    ident=$(src_identity)
-    [ -n "$(xml_attr machineIdentifier <<<"$ident")" ] || die "the original does not answer /identity"
+    ident=$(dump_identity) || die 'incomplete /identity response from the original'
+    read -r version machine_hash <<<"$ident"
   fi
-  image=$(src_get docker inspect "$APP" --format '{{.Config.Image}}')
+  # shellcheck disable=SC2016
+  image=$(src_framed bash -c 'docker inspect "$@" && printf "%s\n" .complete' _ "$APP" --format '{{.Config.Image}}') || die 'incomplete source image response'
+  [[ -n $image && $image != *[[:space:]]* ]] || die 'invalid source image'
+  rm -f -- "$dir/record.txt" || die 'could not invalidate the old completion record'
   : >"$dir/source-files.txt"
   : >"$dir/attempts.txt"
   for u in $UNITS; do
@@ -270,18 +316,30 @@ cmd_dump() {
     printf '%s\n' "$STATE" | awk '$1 == "absent" { print; next } { s = $1; m = $2; h = $3; sub(/^[^ ]+ [^ ]+ [^ ]+ /, ""); print $0 " size=" s " mtime=" m " sha256=" h }' >>"$dir/source-files.txt"
     echo "$u=$ATTEMPTS" >>"$dir/attempts.txt"
   done
-  trap dump_cleanup EXIT
   log "integrity_check, counts and row hashes with the image's Plex SQLite (local container, no network)"
   dumpdb_start "$image" "$dir/library.tar" "$dir/blobs.tar"
-  analyze_dump "$dir/summary.txt"
+  analyze_dump "$dir/summary.txt.part"
   dumpdb_stop
-  [ "$(grep -c -E '^(library|blobs)\.integrity=ok$' "$dir/summary.txt")" = 2 ] || die "integrity_check on the copy did not say ok for both databases"
-  [ "$(grep -c -v -E '^((count|sha)\.(library|blobs)\.[A-Za-z0-9_]+=[0-9a-f]+|(library|blobs)\.integrity=ok)$' "$dir/summary.txt" || true)" = 0 ] || die "the analysis of the copy printed a line that is not a count or a hash; run dump again"
+  [ "$(grep -c -E '^(library|blobs)\.integrity=ok$' "$dir/summary.txt.part")" = 2 ] || die "integrity_check on the copy did not say ok for both databases"
+  [ "$(grep -c -v -E '^((count|sha)\.(library|blobs)\.[A-Za-z0-9_]+=[0-9a-f]+|(library|blobs)\.integrity=ok)$' "$dir/summary.txt.part" || true)" = 0 ] || die "the analysis of the copy printed a line that is not a count or a hash; run dump again"
+  awk -F= '
+    /^count\./ { counts[substr($1, 7)]++; split($1, parts, /\./); db[parts[2]]++ }
+    /^sha\./ { hashes[substr($1, 5)]++ }
+    END {
+      if (!db["library"] || !db["blobs"]) exit 1
+      for (t in counts) if (counts[t] != 1 || hashes[t] != 1) exit 1
+      for (t in hashes) if (counts[t] != 1) exit 1
+    }' "$dir/summary.txt.part" || die 'incomplete database analysis'
+  mv "$dir/summary.txt.part" "$dir/summary.txt"
 
   # The file trees: every directory of Metadata, Media, and the small directories together.
   # shellcheck disable=SC2016
-  names=$(src_get sudo -n sh -c 'cd "$1/Metadata" && for d in *; do [ -d "$d" ] && echo "$d"; done; true' _ "$SRC_PMS")
-  [ "$(grep -c -v -E '^[A-Za-z0-9][A-Za-z0-9 ._-]*$' <<<"$names" || true)" = 0 ] || die "a directory of Metadata has an unexpected name"
+  names=$(src_framed sudo -n bash -o pipefail -c 'cd "$1/Metadata" &&
+    find -L . -mindepth 1 -maxdepth 1 -type d ! -name ".*" -printf "%f\n" | LC_ALL=C sort &&
+    printf "%s\n" .complete' _ "$SRC_PMS") || die 'incomplete Metadata listing'
+  if [ -n "$names" ]; then
+    [ "$(grep -c -v -E '^[A-Za-z0-9][A-Za-z0-9 ._-]*$' <<<"$names" || true)" = 0 ] || die "a directory of Metadata has an unexpected name"
+  fi
   : >"$dir/chunks.txt"
   while IFS= read -r name; do
     [ -n "$name" ] || continue
@@ -290,13 +348,16 @@ cmd_dump() {
   printf '%s\t%s\n' media Media >>"$dir/chunks.txt"
   # The files at the top level of Cache (fixed names chosen by Plex), one row each.
   # shellcheck disable=SC2016
-  names=$(src_get sudo -n sh -c 'cd "$1/Cache" && find . -maxdepth 1 -type f | sed "s#^\./##"' _ "$SRC_PMS")
+  names=$(src_framed sudo -n bash -o pipefail -c 'cd "$1/Cache" &&
+    find . -maxdepth 1 -type f | sed "s#^\./##" && printf "%s\n" .complete' _ "$SRC_PMS") || die 'incomplete Cache listing'
   if [ -n "$names" ]; then
     [ "$(grep -c -v -E '^[A-Za-z0-9][A-Za-z0-9._-]*$' <<<"$names" || true)" = 0 ] || die "a file at the top level of Cache has an unexpected name"
     while IFS= read -r name; do printf '%s\t%s\n' cache "Cache/$name" >>"$dir/chunks.txt"; done <<<"$names"
   fi
   # shellcheck disable=SC2016
-  present=$(src_get sudo -n sh -c 'cd "$1" && shift && for d in "$@"; do [ -d "$d" ] && echo "$d"; done; true' _ "$SRC_PMS" "${SMALL_DIRS[@]}")
+  present=$(src_framed sudo -n sh -c 'cd "$1" || exit; shift; for d in "$@"; do
+    if [ -d "$d" ]; then printf "%s\n" "$d" || exit 1; fi
+  done; printf "%s\n" .complete' _ "$SRC_PMS" "${SMALL_DIRS[@]}") || die 'incomplete small-directory listing'
   while IFS= read -r p; do
     [ -n "$p" ] || continue
     printf '%s\t%s\n' small "$p" >>"$dir/chunks.txt"
@@ -305,39 +366,53 @@ cmd_dump() {
   for slug in $(cut -f1 "$dir/chunks.txt" | awk '!seen[$0]++'); do
     existing=()
     while IFS= read -r p; do existing+=("$p"); done < <(awk -F'\t' -v s="$slug" '$1 == s { print $2 }' "$dir/chunks.txt")
-    log "$slug: read-only sudo tar, member hashes compared with a hash list taken after it"
-    fetch_chunk "$dir" "$slug" "${existing[@]}" || die "$slug: the files kept changing; run dump again"
+    log "chunk: read-only sudo tar, members compared with a listing taken after it"
+    fetch_chunk "$dir" "$slug" "${existing[@]}" || die "no consistent chunk copy; run dump again"
     echo "chunk.$slug=$CHUNK_TRIES" >>"$dir/attempts.txt"
     tars+=("$slug")
   done
   for slug in "${tars[@]}"; do cat "$dir/$slug.sha"; done | LC_ALL=C sort >"$dir/files.sha"
 
-  # What stays behind on docker-host, as counts.
+  # What stays behind on docker-host, as counts. Absent directories have zero counts.
   # shellcheck disable=SC2016
-  src_get sudo -n sh -c 'cd "$1" && shift && for e in "$@"; do [ -d "$e" ] && printf "%s: files=%s mib=%s\n" "$e" "$(find "$e" -type f | wc -l)" "$(du -sm "$e" | cut -f1)"; done; printf "other top-level entries of the Plex directory: %s\n" "$(ls -A | wc -l)"' _ "$SRC_PMS" "${NOT_CARRIED[@]}" >"$dir/not-carried.txt"
+  src_framed sudo -n bash -o pipefail -c 'cd "$1" || exit; shift; for e in "$@"; do
+    files=0 mib=0
+    if [ -d "$e" ]; then
+      files=$(find "$e" -type f | wc -l) && mib=$(du -sm "$e" | cut -f1) || exit 1
+    fi
+    printf "%s: files=%s mib=%s\n" "$e" "$files" "$mib" || exit 1
+  done; count=$(find . -mindepth 1 -maxdepth 1 -printf . | wc -c) &&
+    printf "other top-level entries of the Plex directory: %s\n" "$count" && printf "%s\n" .complete' _ "$SRC_PMS" "${NOT_CARRIED[@]}" >"$dir/not-carried.txt.part" || die 'incomplete excluded-file counts'
+  awk -v dirs="$(IFS='|'; printf '%s' "${NOT_CARRIED[*]}")" '
+    BEGIN { n = split(dirs, names, /[|]/) }
+    NR <= n {
+      prefix = names[NR] ": files="
+      if (index($0, prefix) != 1 || substr($0, length(prefix) + 1) !~ /^[0-9]+ mib=[0-9]+$/) exit 1
+    }
+    NR == n + 1 && $0 !~ /^other top-level entries of the Plex directory: [0-9]+$/ { exit 1 }
+    END { if (NR != n + 1) exit 1 }
+    ' "$dir/not-carried.txt.part" || die 'invalid excluded-file counts'
+  mv "$dir/not-carried.txt.part" "$dir/not-carried.txt"
+  if [ "$SOURCE_STOPPED" = 1 ]; then
+    version=$(source_image_tag "$image") && [ -n "$version" ] || die 'cold dump requires a versioned source image'
+    # /identity calls this machineIdentifier; Preferences uses the processed ID.
+    machine_hash=$(tar -xOf "$dir/prefs.tar" Preferences.xml | python3 -I -c 'import hashlib, sys, xml.etree.ElementTree as ET; print(hashlib.sha256(ET.parse(sys.stdin).getroot().attrib["ProcessedMachineIdentifier"].encode()).hexdigest()[:16])' 2>/dev/null) || die 'could not derive Plex identity from archived preferences'
+  fi
   {
     echo "dumped_at=$(date -u +%FT%TZ)"
     echo "image=$image"
-    if [ "$SOURCE_STOPPED" = 1 ]; then
-      local version machine_hash
-      version=$(source_image_tag "$image") || exit 1
-      # /identity calls this machineIdentifier; Preferences uses the processed ID.
-      machine_hash=$(tar -xOf "$dir/prefs.tar" Preferences.xml | python3 -I -c 'import hashlib, sys, xml.etree.ElementTree as ET; print(hashlib.sha256(ET.parse(sys.stdin).getroot().attrib["ProcessedMachineIdentifier"].encode()).hexdigest()[:16])' 2>/dev/null) || die 'could not derive Plex identity from archived preferences'
-      echo "version=$version"
-      echo "machine-id.sha16=$machine_hash"
-    else
-      echo "version=$(xml_attr version <<<"$ident")"
-      echo "machine-id.sha16=$(xml_attr machineIdentifier <<<"$ident" | tr -d '\n' | h16)"
-    fi
+    echo "version=$version"
+    echo "machine-id.sha16=$machine_hash"
     for u in $UNITS; do echo "$u.tar.sha256=$(sha <"$dir/$u.tar")"; done
     for slug in "${tars[@]}"; do echo "$slug.tar.sha256=$(sha <"$dir/$slug.tar")"; done
     echo "files.sha.sha256=$(sha <"$dir/files.sha")"
     echo "files.count=$(wc -l <"$dir/files.sha" | tr -d ' ')"
     echo "files.bytes=$(for slug in "${tars[@]}"; do wc -c <"$dir/$slug.tar"; done | awk '{ s += $1 } END { print s }')"
     echo "tables=$(grep -c '^count\.' "$dir/summary.txt")"
-  } >"$dir/record.txt"
+  } >"$dir/record.txt.part"
   chmod 600 "$dir"/*
-  log "dumped in $(($(now) - t0)) s; attempts: $(tr '\n' ' ' <"$dir/attempts.txt"); $(grep -E '^(version|files.count|files.bytes|tables)=' "$dir/record.txt" | tr '\n' ' ')"
+  mv "$dir/record.txt.part" "$dir/record.txt"
+  log "dumped in $(($(now) - t0)) s; $(grep -E '^(version|files.count|files.bytes|tables)=' "$dir/record.txt" | tr '\n' ' ')"
 }
 
 # ---------------------------------------------------------------- restore

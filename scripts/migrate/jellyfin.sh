@@ -100,7 +100,20 @@ now() { date +%s; }
 # a "journal <path>" line for any rollback journal beside the databases.
 # shellcheck disable=SC2016  # expanded by the remote shell
 src_dbstate() {
-  src_run sudo -n sh -c 'cd "$1" && shift && for f in "$@"; do if [ -e "$f" ]; then printf "%s %s %s %s\n" "$f" "$(stat -c %s "$f")" "$(stat -c %.9Y "$f")" "$(sha256sum <"$f" | cut -c1-64)"; else printf "%s missing\n" "$f"; fi; done; ls data/*-journal data/introskipper/*-journal 2>/dev/null | sed "s/^/journal /"; true' _ "$@"
+  src_framed sudo -n sh -c 'cd "$1" || exit; shift
+    for f in "$@"; do
+      case "$f" in *-wal) ;; *) [ -s "$f" ] || exit 1 ;; esac
+      if [ -e "$f" ]; then
+        size=$(stat -c %s "$f") && mtime=$(stat -c %.9Y "$f") && sum=$(sha256sum <"$f") || exit 1
+        printf "%s %s %s %s\n" "$f" "$size" "$mtime" "${sum%% *}" || exit 1
+      else
+        case "$f" in *-wal) printf "%s missing\n" "$f" || exit 1 ;; *) exit 1 ;; esac
+      fi
+    done
+    for f in data/*-journal data/introskipper/*-journal; do
+      if [ -e "$f" ]; then printf "journal %s\n" "$f" || exit 1; fi
+    done
+    printf "%s\n" .complete' _ "$@"
 }
 # src_dbtar <before-state> <root> <path>...: tar of the files that existed in the state.
 src_dbtar() {
@@ -113,7 +126,12 @@ src_dbtar() {
 # src_treestate <root> <path>...: SHA-256 of the sorted (path, size, mtime) list, and the file count.
 # shellcheck disable=SC2016
 src_treestate() {
-  src_run sudo -n sh -c 'cd "$1" && shift && find "$@" -type f -printf "%p %s %Ts\n" | LC_ALL=C sort | sha256sum | cut -c1-64 | tr "\n" " "; find "$@" -type f | wc -l' _ "$@"
+  local state
+  state=$(src_framed sudo -n bash -o pipefail -c 'cd "$1" || exit; shift
+    sum=$(find "$@" -type f -printf "%p %s %Ts\n" | LC_ALL=C sort | sha256sum) &&
+      count=$(find "$@" -type f | wc -l) && printf "%s %s\n%s\n" "${sum%% *}" "$count" .complete' _ "$@") || return 1
+  [[ $state =~ ^[0-9a-f]{64}\ [0-9]+$ ]] || return 1
+  printf '%s\n' "$state"
 }
 src_treetar() {
   local root=$2
@@ -127,34 +145,56 @@ src_treetar() {
 # (tar 2, ssh 255, a script error) is reported as what it is and is never counted as the
 # source changing.
 stream_consistent() {
-  local out=$1 max=$2 statefn=$3 tarfn=$4 root=$5 before after rc changed=0 errors=0
+  local out=$1 max=$2 statefn=$3 tarfn=$4 root=$5 before after rc changed=0 errors=0 archive_state expected
   shift 5
   ATTEMPTS=0
   while [ "$ATTEMPTS" -lt "$max" ]; do
     ATTEMPTS=$((ATTEMPTS + 1))
-    if ! before=$("$statefn" "$root" "$@"); then
+    if ! before=$(SOURCE_STOPPED=1 "$statefn" "$root" "$@") || [ -z "$before" ]; then
       errors=$((errors + 1))
       log "attempt $ATTEMPTS: could not read the source state ($statefn failed); retrying"
+      [ "$SOURCE_STOPPED" = 0 ] || break
       sleep 2
       continue
     fi
     if grep -q '^journal ' <<<"$before"; then
       changed=$((changed + 1))
       log "attempt $ATTEMPTS: a rollback journal exists beside a database (a write is in progress); retrying"
+      [ "$SOURCE_STOPPED" = 0 ] || break
       sleep 2
       continue
     fi
     rc=0
-    "$tarfn" "$before" "$root" "$@" >"$out.part" || rc=$?
+    "$tarfn" "$before" "$root" "$@" >"$out.part" 2>/dev/null || rc=$?
     if [ "$rc" = 0 ]; then
-      after=$("$statefn" "$root" "$@" || true)
-      if [ "$before" = "$after" ]; then
-        mv "$out.part" "$out"
-        STATE=$before
-        return 0
+      if ! tar_complete "$out.part" 2>/dev/null || ! after=$(SOURCE_STOPPED=1 "$statefn" "$root" "$@") || [ -z "$after" ]; then
+        errors=$((errors + 1))
+        log "attempt $ATTEMPTS: incomplete archive or failed final source state"
+      elif [ "$before" != "$after" ]; then
+        changed=$((changed + 1))
+        log "attempt $ATTEMPTS: the source state differs after the stream (a file changed); retrying"
+      else
+        case $statefn in
+          src_treestate)
+            archive_state=$(tar_list "$out.part" "$out.list.part" "$@" 2>/dev/null) || archive_state=
+            expected=${before%% *}
+            [ "$(awk 'END { print NR+0 }' "$out.list.part" 2>/dev/null)" = "${before#* }" ] || archive_state= ;;
+          src_dbstate)
+            if tar_list "$out.part" "$out.list.part" >/dev/null 2>&1; then
+              archive_state=$(<"$out.list.part")
+            else archive_state=; fi
+            expected=$(awk '$2 != "missing" { print $4 "  " $1 }' <<<"$before" | LC_ALL=C sort) ;;
+          *) return 1 ;;
+        esac
+        if [ -n "$archive_state" ] && [ "$archive_state" = "$expected" ]; then
+          if ! mv "$out.part" "$out"; then break; fi
+          if [ "$statefn" != src_treestate ]; then rm -f "$out.list.part"; fi
+          STATE=$before
+          return 0
+        fi
+        errors=$((errors + 1))
+        log "attempt $ATTEMPTS: archive differs from source state"
       fi
-      changed=$((changed + 1))
-      log "attempt $ATTEMPTS: the source state differs after the stream (a file changed); retrying"
     elif [ "$rc" = 1 ]; then
       changed=$((changed + 1))
       log "attempt $ATTEMPTS: tar on the source reported a file changed while it was read; retrying"
@@ -162,9 +202,10 @@ stream_consistent() {
       errors=$((errors + 1))
       log "attempt $ATTEMPTS: the stream failed with status $rc (tar fatal error or ssh failure, NOT a source change); retrying"
     fi
+    [ "$SOURCE_STOPPED" = 0 ] || break
     sleep 2
   done
-  rm -f "$out.part"
+  rm -f "$out.part" "$out.list.part"
   STREAM_FAIL="$changed attempt(s) saw the source change, $errors attempt(s) failed for another reason"
   return 1
 }
@@ -180,10 +221,21 @@ info_fields() {
 }
 src_info() { src_run docker exec "$SRC_CONTAINER" curl -fsS http://127.0.0.1:8096/System/Info/Public | info_fields; }
 
+dump_info() {
+  # shellcheck disable=SC2016  # expanded by the remote shell
+  src_framed sh -c 'docker exec "$1" curl -fsS "$2" && printf "\n%s\n" .complete' _ "$SRC_CONTAINER" http://127.0.0.1:8096/System/Info/Public | info_fields
+}
+
+dump_inspect() {
+  # shellcheck disable=SC2016  # expanded by the remote shell
+  src_framed sh -c 'docker inspect "$1" --format "$2" && printf "%s\n" .complete' _ "$SRC_CONTAINER" "$1"
+}
+
 # Rebuild the public-info fields from the cold snapshot (DeviceId.cs and ApplicationHost.cs).
 cold_info() {
-  local version fields name_hash
-  version=$(source_image_tag "$(source_image "$SRC_CONTAINER")")
+  local image version fields hostname name_hash
+  image=$(dump_inspect '{{.Config.Image}}') || die 'cannot inspect Jellyfin image'
+  version=$(source_image_tag "$image")
   if [[ $version =~ ^[0-9]+\.[0-9]+$ ]]; then version=$version.0; fi
   [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die 'cold dump requires a numeric Jellyfin version tag'
   fields=$(python3 -I -c '
@@ -208,13 +260,15 @@ if name:
     print("name.sha=" + digest(name))
 ' "$1" 2>/dev/null) || die 'cannot read persisted Jellyfin identity in the cold dump'
   if ! grep -q '^name.sha=' <<<"$fields"; then
-    name_hash=$(src_run docker inspect "$SRC_CONTAINER" --format '{{.Config.Hostname}}' | tr -d '\n' | h16)
+    hostname=$(dump_inspect '{{.Config.Hostname}}') || die 'cannot inspect Jellyfin hostname'
+    [ -n "$hostname" ] || die 'empty Jellyfin hostname'
+    name_hash=$(printf '%s' "$hostname" | h16)
     printf 'name.sha=%s\n' "$name_hash"
   fi
   printf 'version=%s\n%s\n' "$version" "$fields"
 }
 
-# tar_list <tar> <list-out>: read a tar as a stream (nothing is extracted: the laptop's
+# tar_list <tar> <list-out> [required member...]: read a tar as a stream (nothing is extracted: the laptop's
 # filesystem is case-insensitive and the source has directories that differ only in case,
 # so an extraction merges them). Writes "sha256  path" for every regular file, sorted
 # bytewise (like LC_ALL=C sort), to <list-out>, and prints the SHA-256 of the sorted
@@ -224,7 +278,9 @@ tar_list() {
 import hashlib, sys, tarfile
 tf = tarfile.open(sys.argv[1], mode="r|", encoding="utf-8", errors="surrogateescape")
 shas, stats = [], []
+required = set(sys.argv[3:])
 for m in tf:
+    required.discard(m.name)
     if not m.isreg():
         continue
     h = hashlib.sha256()
@@ -237,12 +293,14 @@ for m in tf:
     p = m.name.encode("utf-8", "surrogateescape")
     shas.append(h.hexdigest().encode() + b"  " + p)
     stats.append(p + b" %d %d" % (m.size, int(m.mtime)))
+if required:
+    sys.exit(1)
 shas.sort()
 stats.sort()
 with open(sys.argv[2], "wb") as out:
     out.write(b"".join(l + b"\n" for l in shas))
 print(hashlib.sha256(b"".join(l + b"\n" for l in stats)).hexdigest())
-' "$1" "$2"
+' "$@"
 }
 
 # analyze_dbs <dir> <out>: file.<path>=sha256 of the files as extracted (before SQLite
@@ -278,10 +336,9 @@ dump_cleanup() {
 
 
 cmd_dump() {
-  local dir=${1:-} d t0 f sha n a_me a_st a_ca a_db names before_db after_meta after_cache s_me s_ca e
+  local dir=${1:-} d t0 f sha n a_me a_st a_ca a_db names details before_db after_meta after_cache s_me s_ca e
   [ -n "$dir" ] || usage
-  need ssh sqlite3 shasum tar jq awk find xargs
-  if [ "$SOURCE_STOPPED" = 1 ]; then need python3; fi
+  need ssh sqlite3 shasum tar jq awk find xargs python3
   # Dump files hold personal data: mode 600 from creation, not chmod-ed at the end.
   umask 077
   mkdir -p "$dir"
@@ -290,14 +347,18 @@ cmd_dump() {
   DUMP_DIR=$dir
   trap dump_cleanup EXIT
   t0=$(now)
-  : >"$dir/summary.txt"
+  : >"$dir/summary.txt.part"
 
   log "the source container and the names on its data volume"
   if [ "$SOURCE_STOPPED" = 0 ]; then
-    echo "container=$(src_run docker inspect "$SRC_CONTAINER" --format '{{.Name}} {{.State.StartedAt}} {{.State.Health.Status}}')"
+    details=$(dump_inspect '{{.Name}} {{.State.StartedAt}} {{.State.Health.Status}}') || die 'cannot inspect Jellyfin container'
+    [ -n "$details" ] || die 'empty Jellyfin container inspection'
+    echo "container=$details"
   fi
   # shellcheck disable=SC2016  # expanded by the remote shell
-  names=$(src_run sudo -n sh -c 'cd "$1" && ls -A . | tr "\n" " "; echo; ls -A data | tr "\n" " "' _ "$SRC_DATA")
+  names=$(src_framed sudo -n bash -o pipefail -c 'cd "$1" && ls -A . | tr "\n" " " &&
+    printf "\n" && ls -A data | tr "\n" " " && printf "\n%s\n" .complete' _ "$SRC_DATA") || die 'cannot read Jellyfin volume listing'
+  [[ $names == ?*$'\n'?* && $names != *$'\n'*$'\n'* ]] || die 'incomplete Jellyfin volume listing'
   for n in $(head -1 <<<"$names"); do
     case " $KNOWN_TOP " in *" $n "*) ;; *) die "new top-level entry on the data volume: $n; decide whether it is state" ;; esac
   done
@@ -307,10 +368,16 @@ cmd_dump() {
   if [ "$SOURCE_STOPPED" = 1 ]; then
     echo 'No live process: open database files not inspected.' >"$dir/open-files.txt"
   else
-    log "database files the server has open right now (names only, from /proc/<pid>/fd; jellyfin.db is opened per operation, so absence here proves nothing)"
+    log 'counting open database descriptors (Jellyfin opens the database per operation, so zero is valid)'
     # shellcheck disable=SC2016
-    src_run sh -c 'P=$(docker inspect jellyfin --format "{{.State.Pid}}"); sudo -n ls -l /proc/$P/fd | awk "{print \$NF}" | grep -E "^/config/.*\.db" | sort | uniq -c' | tee "$dir/open-files.txt"
-    src_info >>"$dir/summary.txt"
+    src_framed bash -o pipefail -c 'p=$(docker inspect "$1" --format "{{.State.Pid}}") && [[ $p =~ ^[1-9][0-9]*$ ]] || exit 1
+      sudo -n ls -l "/proc/$p/fd" | awk '\''$NF ~ /^\/config\/.*\.db/ { n++ } END { print n+0 }'\'' &&
+        printf "%s\n" .complete' _ "$SRC_CONTAINER" >"$dir/open-files.txt.part" || die 'cannot count open Jellyfin database descriptors'
+    [[ $(<"$dir/open-files.txt.part") =~ ^[0-9]+$ ]] || die 'invalid open Jellyfin descriptor count'
+    mv "$dir/open-files.txt.part" "$dir/open-files.txt"
+    dump_info >>"$dir/summary.txt.part" || die 'cannot read Jellyfin public info'
+    if ! grep -Eq '^version=[0-9]+\.[0-9]+\.[0-9]+' "$dir/summary.txt.part" ||
+      ! grep -Eq '^wizard=(true|false)$' "$dir/summary.txt.part"; then die 'invalid Jellyfin public info'; fi
   fi
 
   # Order, and why it is acceptable: the big, slow-moving tree first, the cache next, the
@@ -334,15 +401,15 @@ cmd_dump() {
     echo "tree.metadata.source=$s_me"
     echo "tree.cache.source=$s_ca"
     echo "tree.state.source=$STATE"
-  } >>"$dir/summary.txt"
+  } >>"$dir/summary.txt.part"
   # shellcheck disable=SC2086
   stream_consistent "$dir/db.tar" 12 src_dbstate src_dbtar "$SRC_DATA" $DB_FILES || die "the databases could not be copied consistently: $STREAM_FAIL"
   a_db=$ATTEMPTS
   before_db=$STATE
   # shellcheck disable=SC2086
-  after_meta=$(src_treestate "$SRC_DATA" $META_TREE)
+  after_meta=$(src_treestate "$SRC_DATA" $META_TREE) || die 'cannot reread Jellyfin metadata state'
   # shellcheck disable=SC2086
-  after_cache=$(src_treestate "$SRC_CACHE" $CACHE_TREE)
+  after_cache=$(src_treestate "$SRC_CACHE" $CACHE_TREE) || die 'cannot reread Jellyfin cache state'
   [ "$after_meta" = "$s_me" ] || die "the metadata tree changed while the rest was copied; run dump again"
   [ "$after_cache" = "$s_ca" ] || die "the cache tree changed while the rest was copied; run dump again"
 
@@ -363,16 +430,14 @@ cmd_dump() {
     [ "$(kv "file.$f" "$dir/dbsummary.txt")" = "$sha" ] || die "the file $f in the stream differs from the checksum the source reported"
   done <<<"$before_db"
   printf '%s\n' "$before_db" | awk '{ if ($2 == "missing") print $1 " missing"; else if ($1 == "journal") print "journal-present " $2; else print $1 " size=" $2 " mtime=" $3 " sha256=" $4 }' >"$dir/source-files.txt"
-  cat "$dir/dbsummary.txt" >>"$dir/summary.txt"
+  cat "$dir/dbsummary.txt" >>"$dir/summary.txt.part"
 
-  log "reading the three tars as streams to record content hashes and to check them against the source's (path, size, mtime) lists"
+  log "recording the tree member lists verified during the streams"
   tar -C "$d/state" -xf "$dir/state.tar"
-  if [ "$SOURCE_STOPPED" = 1 ]; then cold_info "$d/state" >>"$dir/summary.txt"; fi
+  if [ "$SOURCE_STOPPED" = 1 ]; then cold_info "$d/state" >>"$dir/summary.txt.part"; fi
   for n in state:tree.state.source meta:tree.metadata.source cache:tree.cache.source; do
     case ${n%%:*} in meta) f=$dir/list-metadata.txt ;; *) f=$dir/list-${n%%:*}.txt ;; esac
-    sha=$(tar_list "$dir/${n%%:*}.tar" "$f")
-    s_me=$(kv "${n#*:}" "$dir/summary.txt")
-    [ "$sha" = "${s_me%% *}" ] || die "the ${n%%:*} tar differs from the source's (path, size, mtime) list"
+    mv "$dir/${n%%:*}.tar.list.part" "$f"
   done
   {
     echo "tree.state.files=$(wc -l <"$dir/list-state.txt" | tr -d ' ')"
@@ -393,12 +458,13 @@ cmd_dump() {
       echo "libraries.$n.true=$(grep -l "<$n>true<" "$d"/state/root/default/*/options.xml 2>/dev/null | wc -l | tr -d ' ')"
     done
     echo "dump.seconds=$(($(now) - t0))"
-  } >>"$dir/summary.txt"
+  } >>"$dir/summary.txt.part"
+  if grep '^integrity\.' "$dir/summary.txt.part" | grep -qv '=ok$'; then die "integrity_check on a copy did not say ok"; fi
+  mv "$dir/summary.txt.part" "$dir/summary.txt"
   date -u +%Y-%m-%dT%H:%M:%SZ >"$dir/dumped-at.txt"
   log "dump finished in $(($(now) - t0)) s. Attempts needed: metadata $a_me, cache $a_ca, state $a_st, databases $a_db. Recorded:"
   cat "$dir/source-files.txt"
   grep -v '^file\.' "$dir/summary.txt" | grep -v '^name.sha\|^id.sha'
-  if grep '^integrity\.' "$dir/summary.txt" | grep -qv '=ok$'; then die "integrity_check on a copy did not say ok"; fi
 }
 
 # --------------------------------------------------------------------- restore
@@ -1248,7 +1314,7 @@ cmd_verify() {
     done
     rm -f "$d/r1.txt" "$d/r2.txt"
   elif [ "$SOURCE_STOPPED" = 0 ]; then
-    echo "  INFO could not get a consistent copy of the original: $STREAM_FAIL"
+    die "could not get a consistent copy of the original: $STREAM_FAIL"
   fi
   echo "# verify took $(($(now) - VERIFY_T0)) s"
   # Prove the in-pod probe works locally before interpreting a blocked connection.

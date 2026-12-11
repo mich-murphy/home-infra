@@ -6,6 +6,8 @@ Owner: W2. Read-only survey of the docker-host on 2026-12-03. Compose in Git is 
 
 **Count: 34 running containers in 14 Compose projects** (`docker ps -q | wc -l` = 34; `docker compose ls` = 14 projects). All 34 are in Git. 33 distinct pinned image digests (`nextcloud` and `nextcloud-cron` share one).
 
+The versions and image pins below record the survey on 2026-12-03. Use the current Compose and Kubernetes manifests for deployment pins.
+
 ## Findings that apply to every service
 
 | Topic | Fact | Evidence |

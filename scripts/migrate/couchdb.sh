@@ -52,20 +52,33 @@ dst_api() { kubectl exec -n "$NS" "$POD" -c couchdb -- sh -c 'exec curl -fsS -u 
 # shellcheck disable=SC2016
 dst_req() { kubectl exec -n "$NS" "$POD" -c couchdb -- sh -c 'exec curl -fsS -X "$1" -u "admin:$COUCHDB_PASSWORD" "http://127.0.0.1:5984$2"' _ "$1" "$2"; }
 
-# snapshot <api-fn> <outdir>: record version, database list and, per database,
-# info, every id with its winning revision (_all_docs) and every leaf revision
-# including conflicts and tombstones (_changes?style=all_docs).
+# snapshot <api-fn> <outdir> [require-complete-docs]: record version, database
+# list, info, winning revisions (_all_docs) and leaf revisions including
+# conflicts/tombstones (_changes?style=all_docs). Require total_rows parity for
+# dumps only; verify keeps its existing source and destination shape checks.
 snapshot() {
-  local api=$1 out=$2 db
-  rm -rf "$out"
-  mkdir -p "$out"
-  "$api" / >"$out/root.json"
-  "$api" /_all_dbs | jq -r '.[]' | sort >"$out/dbs.txt"
+  local api=$1 out=$2 complete=${3:-0} db
+  rm -rf "$out" && mkdir -p "$out" || return 1
+  "$api" / >"$out/root.json" &&
+    jq -es 'length == 1 and (.[0].version | type == "string" and length > 0)' "$out/root.json" >/dev/null || return 1
+  "$api" /_all_dbs | jq -jes '
+    if length == 1 and (.[0] | type == "array" and all(.[]; type == "string" and length > 0))
+    then .[0] | map(. + "\n") | join("") else error("invalid database list") end' | sort >"$out/dbs.txt" || return 1
   while IFS= read -r db; do
-    "$api" "/$db" | jq -r '"\(.doc_count) \(.doc_del_count) \(.update_seq | split("-")[0])"' >"$out/info-$db.txt"
-    "$api" "/$db/_all_docs" | jq -r '.rows[] | "\(.id)\t\(.value.rev)"' >"$out/docs-$db.tsv"
-    "$api" "/$db/_changes?style=all_docs" |
-      jq -r '.results | sort_by(.id)[] | "\(.id)\t\([.changes[].rev] | sort | join(","))\(if .deleted then "\tdeleted" else "" end)"' >"$out/leaves-$db.tsv"
+    "$api" "/$db" | jq -ers '
+      if length == 1 and (.[0] | (.doc_count | type == "number") and (.doc_del_count | type == "number") and (.update_seq | type == "string"))
+      then .[0] | "\(.doc_count) \(.doc_del_count) \(.update_seq | split("-")[0])" else error("invalid database metadata") end' >"$out/info-$db.txt" || return 1
+    "$api" "/$db/_all_docs" | jq -jes --arg complete "$complete" '
+      if length == 1 and (.[0].rows | type == "array") and
+        ($complete == "0" or (.[0] | .total_rows == (.rows | length) and
+          all(.rows[]; (.id | type == "string" and length > 0) and
+                       (.value.rev | type == "string" and length > 0)) and
+          ([.rows[].id] | unique | length) == .total_rows))
+      then .[0].rows | map("\(.id)\t\(.value.rev)\n") | join("") else error("incomplete document listing") end' >"$out/docs-$db.tsv" || return 1
+    "$api" "/$db/_changes?style=all_docs" | jq -jes '
+      if length == 1 and (.[0].results | type == "array") then .[0].results | sort_by(.id) |
+        map("\(.id)\t\([.changes[].rev] | sort | join(","))\(if .deleted then "\tdeleted" else "" end)\n") | join("")
+      else error("invalid changes listing") end' >"$out/leaves-$db.tsv" || return 1
   done <"$out/dbs.txt"
 }
 
@@ -119,50 +132,92 @@ cold_reader_start() {
   die 'offline CouchDB reader did not become ready'
 }
 
-cmd_dump() {
-  local dir=${1:-} attempt rc
-  [ -n "$dir" ] || usage
-  need ssh jq shasum awk
-  mkdir -p "$dir"
-  chmod 700 "$dir"
+# Enumerate the source separately from tar, preserving arbitrary path bytes.
+# One manifest and one tar per consistency attempt, including in cold mode.
+read_couch_archive() {
+  local dir=$1
+  # shellcheck disable=SC2016 # expanded on the source host
+  SOURCE_STOPPED=1 src_capture "$dir/manifest" sudo -n sh -c '
+    cd "$1" && find .shards shards _dbs.couch _nodes.couch -printf "%y\0%p\0%s\0" && printf ".complete\0"' _ "$SRC_DATA" &&
+    SOURCE_STOPPED=1 src_capture "$dir/data.tar" sudo -n tar -C "$SRC_DATA" -cf - .shards shards _dbs.couch _nodes.couch &&
+    tar_complete "$dir/data.tar" 2>/dev/null &&
+    couch_archive_matches "$dir/data.tar" "$dir/manifest" || return 1
+  rm -f "$dir/manifest"
+}
+
+couch_archive_matches() {
+  python3 -I -c 'import os, sys, tarfile
+with open(sys.argv[2], "rb") as f:
+    fields = f.read().split(b"\0")
+if fields[-2:] != [b".complete", b""] or (len(fields) - 2) % 3:
+    sys.exit(1)
+del fields[-2:]
+source = {}
+for kind, path, size in zip(fields[::3], fields[1::3], fields[2::3]):
+    if kind not in (b"f", b"d") or path in source or not size.isdigit():
+        sys.exit(1)
+    source[path] = (kind, int(size) if kind == b"f" else 0)
+roots = {b".shards": b"d", b"shards": b"d", b"_dbs.couch": b"f", b"_nodes.couch": b"f"}
+if any(source.get(path, (None,))[0] != kind for path, kind in roots.items()):
+    sys.exit(1)
+archived = {}
+with tarfile.open(sys.argv[1], "r:") as archive:
+    for member in archive:
+        path = os.fsencode(member.name)
+        if path in archived or not (member.isfile() or member.isdir()):
+            sys.exit(1)
+        archived[path] = (b"d", 0) if member.isdir() else (b"f", member.size)
+sys.exit(source != archived)' "$1" "$2" 2>/dev/null
+}
+
+cmd_dump() (
+  local dest=${1:-} dir attempt
+  [ -n "$dest" ] || usage
+  need ssh jq shasum awk python3
+  umask 077
+  mkdir -p "$dest"
+  chmod 700 "$dest"
+  dir=$(mktemp -d "$dest/.couchdb.XXXXXX")
+  trap 'cold_reader_stop; rm -rf -- "$dir"' EXIT
   if [ "$SOURCE_STOPPED" = 1 ]; then
-    trap cold_reader_stop EXIT
-    src_run sudo -n tar -C "$SRC_DATA" -cf - .shards shards _dbs.couch _nodes.couch >"$dir/data.tar" 2>/dev/null
+    read_couch_archive "$dir" || die 'source archive is incomplete or differs from its file inventory'
     cold_reader_start "$dir/data.tar"
-    snapshot cold_api "$dir/snapshot"
+    snapshot cold_api "$dir/snapshot" 1 || die 'cannot read snapshot from archived CouchDB data'
     summary "$dir/snapshot" >"$dir/summary.txt"
     date -u +%Y-%m-%dT%H:%M:%SZ >"$dir/dumped-at.txt"
     shasum -a 256 "$dir/data.tar" | cut -c1-16 >"$dir/data.tar.sha256"
     echo 'attempts=1' >"$dir/record.txt"
     log 'cold CouchDB archive read in one attempt; snapshot recorded from offline reader'
-    return 0
+    mv -- "$dir"/* "$dest/"
+    exit 0
   fi
   for attempt in 1 2 3; do
     log "attempt $attempt: reading the source's document list (GET only)"
-    snapshot src_api "$dir/snapshot"
-    log "reading the .couch files with sudo tar (indexes first, as the backup guide advises)"
-    rc=0
-    src_run sudo -n tar -C "$SRC_DATA" -cf - .shards shards _dbs.couch _nodes.couch >"$dir/data.tar.part" || rc=$?
-    # tar exits 1 when a file grew while it was read; that is expected for an
-    # append-only file and is judged by the before/after comparison below.
-    [ "$rc" -le 1 ] || die "tar on the source failed with exit $rc"
-    snapshot src_api "$dir/after"
-    if [ "$(summary "$dir/snapshot")" = "$(summary "$dir/after")" ]; then
-      mv "$dir/data.tar.part" "$dir/data.tar"
-      chmod 600 "$dir/data.tar"
+    if snapshot src_api "$dir/snapshot" 1; then
+      log "reading the .couch files with sudo tar (indexes first, as the backup guide advises)"
+      if ! read_couch_archive "$dir"; then
+        log 'source archive is incomplete or differs from its file inventory; retrying'
+        continue
+      fi
+    else
+      log 'initial source snapshot failed; retrying'
+      continue
+    fi
+    if snapshot src_api "$dir/after" 1 && [ "$(summary "$dir/snapshot")" = "$(summary "$dir/after")" ]; then
       summary "$dir/snapshot" >"$dir/summary.txt"
       date -u +%Y-%m-%dT%H:%M:%SZ >"$dir/dumped-at.txt"
       shasum -a 256 "$dir/data.tar" | cut -c1-16 >"$dir/data.tar.sha256"
       rm -rf "$dir/after"
       log "dump consistent; the source did not change while it was copied. Recorded state:"
       cat "$dir/summary.txt"
-      return 0
+      rm -rf -- "$dest/snapshot"
+      mv -- "$dir"/* "$dest/"
+      exit 0
     fi
-    log "the source changed during the copy; retrying"
+    log "final snapshot failed or the source changed during the copy; retrying"
   done
-  rm -f "$dir/data.tar.part"
-  die "the source kept changing during the copy; run dump again when the user's devices are quiet"
-}
+  die "could not read a consistent source archive; run dump again when the user's devices are quiet"
+)
 
 restore_state() {
   log "removing the helper pod, resuming Flux and scaling CouchDB to $RESTORE_REPLICAS"
@@ -292,7 +347,7 @@ cmd_verify() {
   need kubectl ssh jq shasum awk curl base64
   gw_setup "$FQDN"
   trap 'if [ "$VERIFY_REPORTED" = 0 ]; then echo "RESULT: verify aborted"; fi; verify_cleanup' EXIT
-  snapshot dst_api "$WORK/copy"
+  snapshot dst_api "$WORK/copy" || die 'cannot read destination snapshot'
   summary "$WORK/copy" >"$WORK/copy-summary.txt"
 
   echo "# version, server identity, databases, counts and content hashes: copy against the record made at dump time ($(cat "$dir/dumped-at.txt"))"
@@ -310,7 +365,7 @@ cmd_verify() {
     check "version.live-source" "$(src_api / | jq -r .version)" "$(jq -r .version <"$WORK/copy/root.json")"
     echo "# the original's live values, for context only (the user's devices keep editing it)"
     src_api /obsidian | jq -r '"live source obsidian: doc_count=\(.doc_count) doc_del_count=\(.doc_del_count) update_seq=\(.update_seq | split("-")[0])"'
-    snapshot src_api "$WORK/live"
+    snapshot src_api "$WORK/live" || die 'cannot read source snapshot'
     if [ "$(awk -F= '$1 ~ /docs-sha256$/' "$dir/summary.txt")" = "$(summary "$WORK/live" | awk -F= '$1 ~ /docs-sha256$/')" ]; then
       echo "live source document list is identical to the dump-time record"
     else

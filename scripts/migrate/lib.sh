@@ -111,17 +111,93 @@ SOURCE_STOPPED=${SOURCE_STOPPED:-0}
 source_validate_mode() {
   case $SOURCE_STOPPED in 0|1) ;; *) die 'SOURCE_STOPPED must be 0 or 1' ;; esac
 }
+# Source reads for dumps. A read that fails, or ends early with status 0, must
+# never be published, and bytes from a failed attempt must never reach the caller.
+# Cold mode (the original is stopped) makes one attempt; default mode up to three.
+src_tries() { if [ "$SOURCE_STOPPED" = 1 ]; then echo 1; else echo 3; fi; }
+
+# src_capture <file> <word>...: run the words on the source with stdout to
+# <file>.part; move it to <file> only when the read succeeded and wrote bytes.
+src_capture() {
+  local out=$1 tries i
+  shift
+  tries=$(src_tries)
+  for ((i = 1; i <= tries; i++)); do
+    if src_run "$@" >"$out.part" 2>/dev/null && [ -s "$out.part" ]; then
+      mv -f "$out.part" "$out" || { rm -f "$out.part"; return 1; }
+      return 0
+    fi
+    rm -f "$out.part"
+    if [ "$i" -lt "$tries" ]; then sleep 2; fi
+  done
+  return 1
+}
+
+# src_framed <word>...: run the words on the source and print their text output
+# without the last line, which must be exactly `.complete` (the remote command
+# prints it after everything else has succeeded). Text only: no NUL bytes.
+# Empty content before the marker is valid; a missing marker is not.
+src_framed() {
+  local tries i text
+  tries=$(src_tries)
+  for ((i = 1; i <= tries; i++)); do
+    if text=$(src_run "$@" 2>/dev/null); then
+      if [ "$text" = .complete ]; then return 0; fi
+      if [[ "$text" == *$'\n'.complete ]]; then
+        printf '%s\n' "${text%$'\n'.complete}"
+        return 0
+      fi
+    fi
+    if [ "$i" -lt "$tries" ]; then sleep 2; fi
+  done
+  return 1
+}
+
+# tar_complete <file>: every member header and its data are present and the
+# archive ends with two zero blocks followed only by zero padding. `tar -t`
+# accepts an archive cut at a member boundary; this does not.
+tar_complete() {
+  python3 -I -c '
+import sys, tarfile
+path = sys.argv[1]
+try:
+    with tarfile.open(path, "r:") as archive:
+        for _ in archive:
+            pass
+        end = archive.offset
+except (tarfile.TarError, OSError, EOFError):
+    sys.exit(1)
+with open(path, "rb") as f:
+    f.seek(end)
+    rest = f.read()
+sys.exit(0 if len(rest) >= 1024 and rest.count(0) == len(rest) else 1)
+' "$1"
+}
+
+# One complete inspect line: status, id, two timestamps, restart count. A reply cut
+# short must not count as a state: two equal cut replies would compare equal.
+source_state_complete() {
+  local ts='[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?Z'
+  local line="^[a-z]+ [0-9a-f]{64} $ts $ts [0-9]+\$"
+  [[ "$1" =~ $line ]]
+}
+# One read of the original's state. The format ends with a literal marker so a
+# reply cut inside the restart count (`1` of `10`) is refused.
 source_state() {
-  local format='{{.State.Status}} {{.Id}} {{.State.StartedAt}} {{.State.FinishedAt}} {{.RestartCount}}'
-  src_run docker inspect --format "$format" "$1" 2>/dev/null ||
-    src_run docker inspect --format "$format" "$1" 2>/dev/null
+  local format='{{.State.Status}} {{.Id}} {{.State.StartedAt}} {{.State.FinishedAt}} {{.RestartCount}} .complete'
+  local state
+  state=$(src_run docker inspect --format "$format" "$1" 2>/dev/null) || return 1
+  [[ "$state" == *' .complete' ]] || return 1
+  state=${state% .complete}
+  source_state_complete "$state" || return 1
+  printf '%s\n' "$state"
 }
 source_guard() {
   local spec state name want
   for spec; do
     name=${spec#*:}
     want=${spec%%:*}
-    state=$(source_state "$name") || die "$name: cannot inspect original; refusing cold dump"
+    state=$(source_state "$name") || die "$name: no complete state from the original; refusing cold dump"
     [[ "$state" == "$want "* ]] || die "$name: original must be $want; refusing cold dump"
     printf '%s\n' "$state"
   done
@@ -129,7 +205,7 @@ source_guard() {
 source_check_exited() {
   local name state actual
   for name; do
-    state=$(source_state "$name") || state=unavailable
+    state=$(source_state "$name" || source_state "$name") || state=unavailable
     actual=${state%% *}
     check "$name.original-is-exited" exited "$actual"
   done

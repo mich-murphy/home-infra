@@ -32,12 +32,19 @@ SQL_CMD='exec mariadb -uroot -p"$MYSQL_ROOT_PASSWORD" -N -B wallabag -e "$1"'
 src_sql() { src_run docker exec wallabag-mariadb sh -c "$SQL_CMD" _ "$1"; }
 dst_sql() { kubectl exec -n "$NS" "$DB_POD" -- sh -c "$SQL_CMD" _ "$1"; }
 
+# Let SQL itself emit the marker, after all rows have been printed.
+dump_sql() { src_framed docker exec wallabag-mariadb sh -c "$SQL_CMD" _ "$1; select '.complete';"; }
+
 counts() { # <sql-fn>
-  local fn=$1 t
-  for t in $("$fn" "select table_name from information_schema.tables where table_schema='wallabag' order by 1"); do
-    echo "$t=$("$fn" "select count(*) from $t")"
-  done
-  echo "max_entry_id=$("$fn" "select coalesce(max(id),0) from wallabag_entry")"
+  local fn=$1 t tables n
+  tables=$("$fn" "select table_name from information_schema.tables where table_schema='wallabag' order by 1") && [ -n "$tables" ] || return 1
+  while IFS= read -r t; do
+    [[ $t =~ ^[a-zA-Z0-9_]+$ ]] || return 1
+    n=$("$fn" "select count(*) from $t") && [[ $n =~ ^[0-9]+$ ]] || return 1
+    printf '%s=%s\n' "$t" "$n"
+  done <<<"$tables"
+  n=$("$fn" "select coalesce(max(id),0) from wallabag_entry") && [[ $n =~ ^[0-9]+$ ]] || return 1
+  printf 'max_entry_id=%s\n' "$n"
 }
 
 GC="set session group_concat_max_len=100000000;"
@@ -48,44 +55,71 @@ user_hash_sql="$GC select md5(coalesce(group_concat(concat_ws('|',id,username,em
 tag_hash_sql="$GC select md5(coalesce(group_concat(concat_ws('|',id,label,slug) order by id separator '\n'),'')) from wallabag_tag"
 migr_hash_sql="$GC select md5(coalesce(group_concat(concat_ws('|',version,executed_at) order by version separator '\n'),'')) from migration_versions"
 
-cmd_dump() {
-  local dir=${1:-} n
-  [ -n "$dir" ] || usage
-  need ssh
-  mkdir -p "$dir"
-  chmod 700 "$dir"
-  log "dumping wallabag database (read-only mariadb-dump --single-transaction) to $dir/wallabag.sql"
-  # shellcheck disable=SC2016  # expands inside the container
-  src_run docker exec wallabag-mariadb sh -c \
-    'exec mariadb-dump -uroot -p"$MYSQL_ROOT_PASSWORD" --single-transaction --routines --databases wallabag' \
-    >"$dir/wallabag.sql.part"
-  mv "$dir/wallabag.sql.part" "$dir/wallabag.sql"
-  chmod 600 "$dir/wallabag.sql"
-  tail -n 1 "$dir/wallabag.sql" | grep -q '^-- Dump completed' || die "dump looks truncated"
-  counts src_sql | sort >"$dir/counts-before.txt"
-  src_sql "select version()" >"$dir/server-version.txt"
+dump_images() {
+  local dir=$1 listing n attempt tries
+  local read_cmd tar_cmd
+  # GNU bash on the source host, BusyBox sh inside the Wallabag container.
+  # NUL-delimited names count correctly even when a name contains a newline.
+  # shellcheck disable=SC2016 # expanded on the source side
+  local count_cmd='set -o pipefail || exit 1
+    cd "$1" || exit 1
+    find . -mindepth 1 -maxdepth 1 ! -name .gitkeep -print0 | tr -cd "\000" | wc -c || exit 1
+    printf "%s\n" .complete'
   if [ "$SOURCE_STOPPED" = 1 ]; then
-    # shellcheck disable=SC2016 # expanded on the source host
-    n=$(src_run sudo -n sh -c 'cd "$1" && find . -mindepth 1 -maxdepth 1 ! -name .gitkeep -printf x | wc -c' _ "$SRC_IMAGES" 2>/dev/null)
+    read_cmd=(sudo -n bash -c "$count_cmd" _ "$SRC_IMAGES")
+    tar_cmd=(sudo -n tar -C "$SRC_IMAGES" -cf - .)
   else
-    n=$(src_run docker exec wallabag sh -c "ls -A $IMAGES_DIR | grep -v '^.gitkeep\$' | wc -l")
+    read_cmd=(docker exec wallabag sh -c "$count_cmd" _ "$IMAGES_DIR")
+    tar_cmd=(docker exec wallabag tar -C "$IMAGES_DIR" -cf - .)
   fi
-  rm -f "$dir/images.tar"
-  if [ "$n" -gt 0 ]; then
-    log "images volume has $n entries; archiving"
-    if [ "$SOURCE_STOPPED" = 1 ]; then
-      src_run sudo -n tar -C "$SRC_IMAGES" -cf - . >"$dir/images.tar.part" 2>/dev/null
-    else
-      src_run docker exec wallabag tar -C "$IMAGES_DIR" -cf - . >"$dir/images.tar.part"
+  tries=$(src_tries)
+  for ((attempt = 1; attempt <= tries; attempt++)); do
+    if listing=$(SOURCE_STOPPED=1 src_framed "${read_cmd[@]}") && [[ $listing =~ ^[[:blank:]]*([0-9]+)[[:blank:]]*$ ]]; then
+      n=${BASH_REMATCH[1]}
+      if [ "$n" -eq 0 ]; then
+        rm -f -- "$dir/images.tar" || return 1
+        log 'images volume is empty; nothing to archive'
+        return 0
+      fi
+      log "images volume has $n entries; archiving"
+      if SOURCE_STOPPED=1 src_capture "$dir/images.tar" "${tar_cmd[@]}" &&
+        tar_complete "$dir/images.tar" 2>/dev/null &&
+        python3 -I -c 'import sys, tarfile
+with tarfile.open(sys.argv[1], "r:") as archive:
+    roots = {m.name.removeprefix("./").split("/", 1)[0] for m in archive}
+    sys.exit(len(roots - {"", ".", ".gitkeep"}) != int(sys.argv[2]))' "$dir/images.tar" "$n" 2>/dev/null; then
+        return 0
+      fi
     fi
-    mv "$dir/images.tar.part" "$dir/images.tar"
-    chmod 600 "$dir/images.tar"
-  else
-    log "images volume is empty; nothing to archive"
-  fi
+    if [ "$attempt" -lt "$tries" ]; then sleep 2; fi
+  done
+  return 1
+}
+
+cmd_dump() (
+  local dest=${1:-} dir version
+  [ -n "$dest" ] || usage
+  need ssh python3
+  umask 077
+  mkdir -p "$dest"
+  chmod 700 "$dest"
+  dir=$(mktemp -d "$dest/.wallabag.XXXXXX")
+  trap 'rm -rf -- "$dir"' EXIT
+  log 'dumping wallabag database (read-only mariadb-dump --single-transaction)'
+  # shellcheck disable=SC2016  # expands inside the container
+  src_capture "$dir/wallabag.sql" docker exec wallabag-mariadb sh -c \
+    'exec mariadb-dump -uroot -p"$MYSQL_ROOT_PASSWORD" --single-transaction --routines --databases wallabag' ||
+    die 'could not read source SQL dump'
+  tail -n 1 "$dir/wallabag.sql" | grep -q '^-- Dump completed' || die "dump looks truncated"
+  counts dump_sql | sort >"$dir/counts-before.txt" || die 'could not read source counts'
+  version=$(dump_sql 'select version()') && [ -n "$version" ] || die 'could not read source server version'
+  printf '%s\n' "$version" >"$dir/server-version.txt"
+  dump_images "$dir" || die 'could not read source images listing or matching archive'
   log "counts written:"
   cat "$dir/counts-before.txt"
-}
+  [ -f "$dir/images.tar" ] || rm -f "$dest/images.tar"
+  mv -- "$dir"/* "$dest/"
+)
 
 RESTORE_DONE=0
 restore_state() {
@@ -176,7 +210,9 @@ cmd_verify() {
     check "count.$t" "$exp" "$act"
   done <"$dir/counts-before.txt"
   echo "# original's live counts, for context only"
-  counts src_sql | tr '\n' ' '; echo
+  local live_counts
+  live_counts=$(counts src_sql 2>/dev/null) || die 'could not read live source counts'
+  printf '%s\n' "$live_counts" | tr '\n' ' '; echo
 
   echo "# content hashes (copy against the live original)"
   maxid=$(awk -F= '$1=="max_entry_id"{print $2}' "$dir/counts-before.txt")

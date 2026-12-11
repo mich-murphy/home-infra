@@ -66,33 +66,40 @@ db_files() { echo "$1.db $1.db-wal $1.db-shm"; }
 src_get() { src_run "$@" || { sleep 3; src_run "$@"; }; }
 
 # ---------------------------------------------------------------- dump
+# Frame short Docker queries on the source host, even when the command emits no newline.
+dump_docker() {
+  # shellcheck disable=SC2016
+  src_framed sh -c 'text=$(docker "$@") && printf "%s\n" "$text" .complete' _ "$@"
+}
+
 # src_state <app>: size, mtime and SHA-256 of the database files and config.xml. Reads only.
 src_state() {
-  if [ "$SOURCE_STOPPED" = 1 ]; then
-    source_sqlite_files state "$(src_dir "$1")" "$1.db" "$1.db-wal" "$1.db-shm" config.xml
-    return
-  fi
-  # shellcheck disable=SC2016,SC2046  # expanded by the remote shell; db_files is a word list
-  src_run sudo -n sh -c 'cd "$1" && shift && for f in "$@"; do if [ -e "$f" ]; then printf "%s %s %s %s\n" "$f" "$(stat -c %s "$f")" "$(stat -c %Y "$f")" "$(sha256sum < "$f" | cut -c1-64)"; else echo "$f absent"; fi; done' _ "$(src_dir "$1")" $(db_files "$1") config.xml
+  source_sqlite_files state "$(src_dir "$1")" "$1.db" "$1.db-wal" "$1.db-shm" config.xml
 }
 # src_dbtar <app>: the same files as one tar stream on stdout (read-only sudo tar).
 src_dbtar() {
-  if [ "$SOURCE_STOPPED" = 1 ]; then
-    source_sqlite_files tar "$(src_dir "$1")" "$1.db" "$1.db-wal" "$1.db-shm" config.xml
-    return
-  fi
-  # shellcheck disable=SC2016,SC2046
-  src_run sudo -n sh -c 'cd "$1" && shift && l= && for f in "$@"; do [ -e "$f" ] && l="$l $f"; done; tar -cf - $l' _ "$(src_dir "$1")" $(db_files "$1") config.xml
+  source_sqlite_files tar "$(src_dir "$1")" "$1.db" "$1.db-wal" "$1.db-shm" config.xml
 }
 # src_filestar <app>: the carried directories that exist, as one tar stream.
 src_filestar() {
   # shellcheck disable=SC2016,SC2086
-  src_run sudo -n sh -c 'cd "$1" && shift && l= && for d in "$@"; do [ -d "$d" ] && l="$l $d"; done; tar -cf - $l' _ "$(src_dir "$1")" $CARRY_DIRS 2>/dev/null
+  src_run sudo -n sh -c 'cd "$1" || exit 1; shift; l=; for d in "$@"; do [ -d "$d" ] && l="$l $d"; done; exec tar -cf - -T /dev/null $l' _ "$(src_dir "$1")" $CARRY_DIRS 2>/dev/null
 }
-# src_fileshashes <app>: "sha256  path" of every file in the carried directories.
+# src_fileshashes <app>: regular file hashes and the required directory roots.
 src_fileshashes() {
+  # One read per consistency attempt; retry only the whole attempt.
   # shellcheck disable=SC2016,SC2086
-  src_run sudo -n sh -c 'cd "$1" && shift && for d in "$@"; do [ -d "$d" ] && find "$d" -type f -exec sha256sum {} +; done; true' _ "$(src_dir "$1")" $CARRY_DIRS 2>/dev/null | LC_ALL=C sort
+  SOURCE_STOPPED=1 src_framed sudo -n sh -c 'cd "$1" || exit 1; shift
+    for d in "$@"; do
+      if [ -d "$d" ]; then
+        printf "dir %s\n" "$d" && find "$d" -type f -exec sha256sum {} + || exit 1
+      fi
+    done
+    printf "%s\n" .complete' _ "$(src_dir "$1")" $CARRY_DIRS | LC_ALL=C sort
+}
+
+tar_roots() {
+  tar -tf "$1" | awk -v roots="$CARRY_DIRS" 'BEGIN {n=split(roots, a, " ")} {for (i=1; i<=n; i++) if ($0 == a[i] "/") print "dir " a[i]}' | LC_ALL=C sort
 }
 # tar_hashes <tar>: "sha256  path" of every regular file in a tar, without extracting it
 # (the macOS filesystem is case-insensitive).
@@ -113,20 +120,24 @@ tar_hashes() { python3 -I -c "$TAR_HASH_PY" "$1" | LC_ALL=C sort; }
 # fetch_db <app> <tar>: stream the database files until the state before and after is
 # identical. Sets ATTEMPTS and STATE.
 fetch_db() {
-  local app=$1 out=$2 before after
+  local app=$1 out=$2 before after members expected
   ATTEMPTS=0
   for _ in 1 2 3 4 5 6 7 8 9 10; do
     ATTEMPTS=$((ATTEMPTS + 1))
-    before=$(src_state "$app")
-    src_dbtar "$app" >"$out.part"
-    after=$(src_state "$app")
-    if [ "$before" = "$after" ]; then
-      mv "$out.part" "$out"
-      chmod 600 "$out"
+    # Called in a conditional; check each read and compare the archive to the source hashes.
+    if before=$(src_state "$app") && [ -n "$before" ] &&
+      src_dbtar "$app" >"$out.part" && tar_complete "$out.part" &&
+      after=$(src_state "$app") && [ "$before" = "$after" ] &&
+      awk -v db="$app.db" '$1 == db && $2+0 > 0 {d=1} $1 == "config.xml" && $2+0 > 0 {c=1} END {exit !(d && c)}' <<<"$before" &&
+      members=$(tar_hashes "$out.part" 2>/dev/null) &&
+      expected=$(awk 'NF == 4 {print $4 "  " $1}' <<<"$before" | LC_ALL=C sort) &&
+      [ "$members" = "$expected" ]; then
+      if ! chmod 600 "$out.part" || ! mv "$out.part" "$out"; then break; fi
       STATE=$before
       return 0
     fi
-    log "$app: a database file changed during the copy (attempt $ATTEMPTS); retrying"
+    [ "$SOURCE_STOPPED" = 0 ] || break
+    log "$app: a database read failed or changed during the copy (attempt $ATTEMPTS); retrying"
     sleep 2
   done
   rm -f "$out.part"
@@ -159,12 +170,14 @@ analyze() (
 )
 
 dump_app() {
-  local app=$1 d=$2/$1 t0 n ok image pkg
+  local app=$1 d=$2/$1 t0 n ok image pkg ping list roots omitted
   t0=$(now)
   mkdir -p "$d"
   chmod 700 "$d"
+  rm -f -- "$d/record.txt" || die "$app: cannot invalidate the previous dump record"
   if [ "$SOURCE_STOPPED" = 0 ]; then
-    [ "$(src_get docker exec "$app" curl -fsS "http://127.0.0.1:$(port_of "$app")/ping" | tr -d ' \n')" = '{"status":"OK"}' ] || die "$app: the original does not answer /ping"
+    ping=$(dump_docker exec "$app" curl -fsS "http://127.0.0.1:$(port_of "$app")/ping" | tr -d ' \n') &&
+      [ "$ping" = '{"status":"OK"}' ] || die "$app: the original does not answer /ping"
   fi
   log "$app: database files and config.xml (read-only sudo tar, state compared before and after)"
   fetch_db "$app" "$d/db.tar" || die "$app: no consistent database copy after $ATTEMPTS attempts; run dump again"
@@ -174,33 +187,53 @@ dump_app() {
   log "$app: carried directories (read-only sudo tar, member hashes compared with a hash list taken after it)"
   ok=0
   for n in 1 2 3 4; do
-    src_filestar "$app" >"$d/files.tar.part"
-    tar_hashes "$d/files.tar.part" >"$d/files.sha.part"
-    if [ "$(sha <"$d/files.sha.part")" = "$(src_fileshashes "$app" | sha)" ]; then
+    if src_filestar "$app" >"$d/files.tar.part" && tar_complete "$d/files.tar.part" &&
+      tar_hashes "$d/files.tar.part" >"$d/files.sha.part" 2>/dev/null &&
+      roots=$(tar_roots "$d/files.tar.part" 2>/dev/null) &&
+      list=$(src_fileshashes "$app") &&
+      [ "$roots" = "$(sed -n '/^dir /p' <<<"$list")" ] &&
+      [ "$(<"$d/files.sha.part")" = "$(sed '/^dir /d' <<<"$list")" ]; then
       ok=1
       break
     fi
-    log "$app: a carried file changed during the copy (attempt $n); retrying"
+    [ "$SOURCE_STOPPED" = 0 ] || break
+    log "$app: a carried file read failed or changed during the copy (attempt $n); retrying"
   done
-  [ "$ok" = 1 ] || die "$app: the carried directories kept changing; run dump again"
+  if [ "$ok" != 1 ]; then
+    rm -f "$d/files.tar.part" "$d/files.sha.part"
+    die "$app: no consistent carried directories; run dump again"
+  fi
   mv "$d/files.tar.part" "$d/files.tar"
   mv "$d/files.sha.part" "$d/files.sha"
   # What stays behind on docker-host, as counts.
   # shellcheck disable=SC2016
-  src_get sudo -n sh -c 'cd "$1" && for e in logs Backups Sentry; do [ -d "$e" ] && printf "%s files=%s mib=%s\n" "$e" "$(find "$e" -type f | wc -l)" "$(du -sm "$e" | cut -f1)"; done; printf "logs.db bytes=%s\n" "$(stat -c %s logs.db 2>/dev/null || echo 0)"' _ "$(src_dir "$app")" >"$d/not-carried.txt"
+  omitted=$(src_framed sudo -n bash -o pipefail -c 'cd "$1" || exit 1
+    for e in logs Backups Sentry; do
+      if [ -d "$e" ]; then
+        files=$(find "$e" -type f | wc -l) && mib=$(du -sm "$e" | cut -f1) || exit 1
+        printf "%s files=%s mib=%s\n" "$e" "$files" "$mib" || exit 1
+      else
+        printf "%s absent\n" "$e" || exit 1
+      fi
+    done
+    bytes=0; if [ -e logs.db ]; then bytes=$(stat -c %s logs.db) || exit 1; fi
+    printf "logs.db bytes=%s\n" "$bytes" && printf "%s\n" .complete' _ "$(src_dir "$app")") || die "$app: cannot read omitted-file counts"
+  awk 'BEGIN {split("logs Backups Sentry", names)}
+      NR <= 3 && $1 == names[NR] && ($0 ~ /^[^ ]+ absent$/ || $0 ~ /^[^ ]+ files=[0-9]+ mib=[0-9]+$/) {next}
+      NR == 4 && /^logs\.db bytes=[0-9]+$/ {next}
+      {bad=1} END {exit (bad || NR != 4)}' <<<"$omitted" || die "$app: cannot read omitted-file counts"
+  sed '/ absent$/d' <<<"$omitted" >"$d/not-carried.txt"
+  image=$(dump_docker inspect "$app" --format '{{.Config.Image}}') && [ -n "$image" ] || die "$app: cannot read the source image"
   if [ "$SOURCE_STOPPED" = 1 ]; then
-    image=$(source_image "$app")
     pkg=$(source_image_tag "$image")
+  else
+    pkg=$(dump_docker exec "$app" sed -n 's/^PackageVersion=//p' "/app/$app/package_info" | tr -d '\r') &&
+      [ -n "$pkg" ] || die "$app: cannot read the source package version"
   fi
   {
     echo "dumped_at=$(date -u +%FT%TZ)"
-    if [ "$SOURCE_STOPPED" = 1 ]; then
-      echo "image=$image"
-      echo "package_version=$pkg"
-    else
-      echo "image=$(src_get docker inspect "$app" --format '{{.Config.Image}}')"
-      echo "package_version=$(src_get docker exec "$app" sed -n 's/^PackageVersion=//p' "/app/$app/package_info" | tr -d '\r')"
-    fi
+    echo "image=$image"
+    echo "package_version=$pkg"
     echo "attempts=$ATTEMPTS"
     echo "db.tar.sha256=$(sha <"$d/db.tar")"
     echo "files.tar.sha256=$(sha <"$d/files.tar")"
@@ -219,6 +252,8 @@ cmd_dump() {
   need ssh sqlite3 shasum tar python3
   mkdir -p "$dir"
   chmod 700 "$dir"
+  # A default rerun must not leave the marker from an earlier cold dump.
+  rm -f -- "$dir/record.txt" || die 'cannot invalidate the previous dump record'
   for app in $APPS; do dump_app "$app" "$dir"; done
 }
 

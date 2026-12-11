@@ -403,53 +403,80 @@ summarize() {
 ini_subsections() { tar -xOf "$1" sabnzbd.ini | awk -v s="[$2]" '/^\[[^[]/ { on = ($0 == s) } on && /^[[:space:]]*\[\[/ { n++ } END { print n + 0 }'; }
 
 # ---------------------------------------------------------------- dump
+# Frame short Docker queries on the source host, even when the command emits no newline.
+dump_docker() {
+  # shellcheck disable=SC2016
+  src_framed sh -c 'text=$(docker "$@") && printf "%s\n" "$text" .complete' _ "$@"
+}
+
 # src_hashes <app>: "sha256  path" of every carried file, sorted. Reads only.
 src_hashes() {
   sel "$1"
   # shellcheck disable=SC2016  # expanded by the remote shell
-  src_run sudo -n sh -c 'cd "$1" && shift && find "$@" -type f -printf "%P\0" | LC_ALL=C sort -z | xargs -0 -r sha256sum' _ "$(src_dir "$1")" "${SEL[@]}" 2>/dev/null | LC_ALL=C sort
+  SOURCE_STOPPED=1 src_framed sudo -n bash -o pipefail -c 'cd "$1" && shift &&
+    find "$@" -type f -printf "%P\0" | LC_ALL=C sort -z | xargs -0 -r sha256sum &&
+    printf "%s\n" .complete' _ "$(src_dir "$1")" "${SEL[@]}" | LC_ALL=C sort
 }
 # src_stats <app>: one hash over "size mtime path" of every carried file.
 src_stats() {
   sel "$1"
   # shellcheck disable=SC2016
-  src_run sudo -n sh -c 'cd "$1" && shift && find "$@" -type f -printf "%s %T@ %P\n" | LC_ALL=C sort | sha256sum | cut -c1-64' _ "$(src_dir "$1")" "${SEL[@]}" 2>/dev/null
+  SOURCE_STOPPED=1 src_framed sudo -n bash -o pipefail -c 'cd "$1" && shift &&
+    find "$@" -type f -printf "%s %T@ %P\n" | LC_ALL=C sort | sha256sum | cut -c1-64 &&
+    printf "%s\n" .complete' _ "$(src_dir "$1")" "${SEL[@]}"
 }
 # src_tar <app>: the carried files as one tar stream on stdout (read-only sudo tar).
 src_tar() {
   sel "$1"
   # shellcheck disable=SC2016
-  src_run sudo -n sh -c 'cd "$1" && shift && find "$@" -type f -printf "%P\0" | LC_ALL=C sort -z | tar --null --no-recursion -T - -cf -' _ "$(src_dir "$1")" "${SEL[@]}" 2>/dev/null
+  src_run sudo -n bash -o pipefail -c 'cd "$1" && shift && find "$@" -type f -printf "%P\0" | LC_ALL=C sort -z | tar --null --no-recursion -T - -cf -' _ "$(src_dir "$1")" "${SEL[@]}" 2>/dev/null
+}
+
+# Check the required regular members in the hash list matched to the archive.
+dump_has_required_files() {
+  local required
+  case $1 in
+    qbittorrent) required='qBittorrent/qBittorrent.conf' ;;
+    sabnzbd) required='sabnzbd.ini admin/history1.db' ;;
+    qbitwebui) required='qbitwebui.db .salt' ;;
+    *) return 1 ;;
+  esac
+  awk -v required="$required" 'BEGIN {n=split(required, a)} {seen[substr($0, 67)]++}
+    END {for (i=1; i<=n; i++) if (seen[a[i]] != 1) exit 1}' <<<"$2"
 }
 
 # fetch_files <app> <tar>: stream the carried files until the source's hash list and its
 # size-and-mtime list are the same before and after the stream and the tar's members equal the
 # list. Leaves <tar> and <tar minus .tar>.sha. Sets ATTEMPTS.
 fetch_files() {
-  local app=$1 out=$2 before after list
+  local app=$1 out=$2 before after before_list list
   ATTEMPTS=0
   for _ in 1 2 3 4 5 6 7 8; do
     ATTEMPTS=$((ATTEMPTS + 1))
-    if ! before="$(src_stats "$app") $(src_hashes "$app" | sha)"; then sleep 3; continue; fi
-    if ! src_tar "$app" >"$out.part"; then sleep 3; continue; fi
-    if ! list=$(src_hashes "$app"); then sleep 3; continue; fi
-    if ! after="$(src_stats "$app") $(sha <<<"$list")"; then sleep 3; continue; fi
-    tar_hashes "$out.part" >"${out%.tar}.sha.part"
-    if [ "$before" != "$after" ] || [ "$(sha <"${out%.tar}.sha.part")" != "$(sha <<<"$list")" ]; then
-      log "$app: a carried file changed during the copy (attempt $ATTEMPTS); retrying"
-      sleep 2
-      continue
+    # Separate the assignments: Bash otherwise returns only the last substitution's status.
+    if before=$(src_stats "$app") && [ -n "$before" ] &&
+      before_list=$(src_hashes "$app") && [ -n "$before_list" ] &&
+      src_tar "$app" >"$out.part" && tar_complete "$out.part" &&
+      list=$(src_hashes "$app") && [ -n "$list" ] &&
+      after=$(src_stats "$app") && [ "$before" = "$after" ] && [ "$before_list" = "$list" ] &&
+      tar_hashes "$out.part" >"${out%.tar}.sha.part" 2>/dev/null &&
+      [ "$(sha <"${out%.tar}.sha.part")" = "$(sha <<<"$list")" ] &&
+      dump_has_required_files "$app" "$list"; then
+      if grep -q -E '  admin/history1\.db-journal$' <<<"$list"; then
+        log "$app: the history database had an open transaction (attempt $ATTEMPTS)"
+      else
+        if ! chmod 600 "$out.part" "${out%.tar}.sha.part" ||
+          ! mv "${out%.tar}.sha.part" "${out%.tar}.sha"; then break; fi
+        if ! mv "$out.part" "$out"; then
+          rm -f "${out%.tar}.sha"
+          break
+        fi
+        return 0
+      fi
     fi
-    if grep -q -E '  admin/history1\.db-journal$' <<<"$list"; then
-      log "$app: the history database had an open transaction (attempt $ATTEMPTS); retrying"
-      sleep 2
-      continue
-    fi
-    [ -n "$list" ] || continue
-    mv "$out.part" "$out"
-    mv "${out%.tar}.sha.part" "${out%.tar}.sha"
-    chmod 600 "$out" "${out%.tar}.sha"
-    return 0
+    [ "$SOURCE_STOPPED" = 0 ] || break
+    log "$app: a carried file read failed or changed during the copy (attempt $ATTEMPTS); retrying"
+    sleep 3
   done
   rm -f "$out.part" "${out%.tar}.sha.part"
   return 1
@@ -469,12 +496,18 @@ safety_flags() {
 }
 
 dump_app() {
-  local app=$1 d=$2/$1 t0
+  local app=$1 d=$2/$1 t0 image omitted health
   t0=$(now)
   mkdir -p "$d"
   chmod 700 "$d"
+  rm -f -- "$d/record.txt" || die "$app: cannot invalidate the previous dump record"
   if [ "$SOURCE_STOPPED" = 0 ]; then
-    src_healthy "$app" || die "$app: the original does not answer its healthcheck request"
+    if [ "$app" = qbitwebui ]; then
+      dump_docker exec qbitwebui wget -q --spider http://127.0.0.1:3000/ >/dev/null || die "$app: the original does not answer its healthcheck request"
+    else
+      health=$(dump_docker exec "$app" curl -fsS -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/) &&
+        [ "$health" = 200 ] || die "$app: the original does not answer its healthcheck request"
+    fi
   fi
   log "$app: carried files (read-only sudo tar; hash and size-and-mtime lists compared before and after)"
   fetch_files "$app" "$d/files.tar" || die "$app: no unchanged copy after $ATTEMPTS attempts; run dump again"
@@ -490,10 +523,25 @@ dump_app() {
   sel "$app"
   # What stays behind on docker-host, as counts.
   # shellcheck disable=SC2016
-  src_get sudo -n sh -c 'cd "$1" && shift && printf "volume files=%s mib=%s\n" "$(find . -type f | wc -l)" "$(du -sm . | cut -f1)" && for e in "$@"; do if [ -e "$e" ]; then printf "%s files=%s mib=%s\n" "$e" "$(find "$e" -type f | wc -l)" "$(du -sm "$e" | cut -f1)"; else printf "%s absent\n" "$e"; fi; done' _ "$(src_dir "$app")" "${NOT[@]}" >"$d/not-carried.txt"
+  omitted=$(src_framed sudo -n bash -o pipefail -c 'cd "$1" || exit 1; shift
+    counts() {
+      local files mib
+      files=$(find "$1" -type f | wc -l) && mib=$(du -sm "$1" | cut -f1) || return 1
+      printf "%s files=%s mib=%s\n" "$2" "$files" "$mib"
+    }
+    counts . volume || exit 1
+    for e in "$@"; do
+      if [ -e "$e" ]; then counts "$e" "$e" || exit 1; else printf "%s absent\n" "$e" || exit 1; fi
+    done
+    printf "%s\n" .complete' _ "$(src_dir "$app")" "${NOT[@]}") || die "$app: cannot read omitted-file counts"
+  awk -v paths="volume ${NOT[*]}" 'BEGIN {n=split(paths, names)}
+      NR <= n && $1 == names[NR] && ($0 ~ /^[^ ]+ files=[0-9]+ mib=[0-9]+$/ || (NR > 1 && $0 ~ /^[^ ]+ absent$/)) {next}
+      {bad=1} END {exit (bad || NR != n)}' <<<"$omitted" || die "$app: cannot read omitted-file counts"
+  printf '%s\n' "$omitted" >"$d/not-carried.txt"
+  image=$(dump_docker inspect "$app" --format '{{.Config.Image}}') && [ -n "$image" ] || die "$app: cannot read the source image"
   {
     echo "dumped_at=$(date -u +%FT%TZ)"
-    echo "image=$(src_get docker inspect "$app" --format '{{.Config.Image}}')"
+    echo "image=$image"
     echo "attempts=$ATTEMPTS"
     echo "files.tar.sha256=$(sha <"$d/files.tar")"
     echo "files.sha.sha256=$(sha <"$d/files.sha")"
@@ -512,6 +560,8 @@ cmd_dump() {
   safety_flags
   mkdir -p "$dir"
   chmod 700 "$dir"
+  # A default rerun must not leave the marker from an earlier cold dump.
+  rm -f -- "$dir/record.txt" || die 'cannot invalidate the previous dump record'
   for app in $APPS; do dump_app "$app" "$dir"; done
 }
 

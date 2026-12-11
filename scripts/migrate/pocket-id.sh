@@ -118,12 +118,24 @@ pocket_dump() (
 # shellcheck disable=SC2016  # expanded by the remote shell
 # Size, mtime and checksum of the three database files. Reads only.
 src_state() {
-  if [ "$SOURCE_STOPPED" = 1 ]; then
-    # shellcheck disable=SC2086 # fixed member list
-    source_sqlite_files state "$SRC_DATA" $DB_FILES
-    return
-  fi
-  src_run sudo -n sh -c 'cd "$1" && for f in pocket-id.db pocket-id.db-wal pocket-id.db-shm; do printf "%s %s %s %s\n" "$f" "$(stat -c %s "$f")" "$(stat -c %Y "$f")" "$(sha256sum < "$f" | cut -c1-16)"; done' _ "$SRC_DATA"
+  local stopped=$SOURCE_STOPPED
+  # Always retry the whole state/tar/state sequence, not this read alone.
+  # shellcheck disable=SC2086 # fixed member list
+  SOURCE_STOPPED=1 src_framed sudo -n sh -c 'cd "$1" || exit; stopped=$2; shift 2
+    for f do
+      if [ "$stopped" = 1 ] && [ ! -e "$f" ]; then
+        case "$f" in *-wal|*-shm) continue;; esac
+      fi
+      size=$(stat -c %s "$f") && sum=$(sha256sum <"$f") || exit 1
+      if [ "$stopped" = 1 ]; then
+        mtime=$(stat -c %.9Y "$f") || exit 1
+        sha=${sum%% *}
+      else
+        mtime=$(stat -c %Y "$f") && sha=$(printf "%.16s" "$sum") || exit 1
+      fi
+      printf "%s %s %s %s\n" "$f" "$size" "$mtime" "$sha" || exit 1
+    done
+    printf "%s\n" .complete' _ "$SRC_DATA" "$stopped" $DB_FILES
 }
 
 # src_tar: the volume as one tar stream on stdout (read-only sudo tar).
@@ -157,21 +169,28 @@ analyze() {
   rm -rf "$d"
 }
 
-cmd_dump() {
-  local dir=${1:-} attempt before after
-  [ -n "$dir" ] || usage
-  need ssh sqlite3 shasum tar
-  mkdir -p "$dir"
-  chmod 700 "$dir"
+cmd_dump() (
+  local dest=${1:-} dir attempt before after f size mtime sha actual
+  [ -n "$dest" ] || usage
+  need ssh sqlite3 shasum tar awk python3
+  umask 077
+  mkdir -p "$dest"
+  chmod 700 "$dest"
+  dir=$(mktemp -d "$dest/.pocket-id.XXXXXX")
+  trap 'rm -rf -- "$dir"' EXIT
   for attempt in 1 2 3 4 5; do
     log "attempt $attempt: recording size, mtime and checksum of the database, -wal and -shm"
-    before=$(src_state)
-    log "streaming the volume with sudo tar (read-only)"
-    src_tar >"$dir/data.tar.part"
-    after=$(src_state)
-    if [ "$before" = "$after" ]; then
-      mv "$dir/data.tar.part" "$dir/data.tar"
-      chmod 600 "$dir/data.tar"
+    if before=$(src_state) && [ -n "$before" ] &&
+      src_tar >"$dir/data.tar" 2>/dev/null && tar_complete "$dir/data.tar" 2>/dev/null &&
+      tar -tf "$dir/data.tar" keys uploads .config .local >/dev/null 2>&1 &&
+      after=$(src_state) && [ -n "$after" ] && [ "$before" = "$after" ]; then
+      awk '$1 == "pocket-id.db" && $2 > 0 && NF == 4 { ok++ } END { exit ok != 1 }' <<<"$before" ||
+        die 'incomplete source database state'
+      while read -r f size mtime sha; do
+        actual=$(tar -xOf "$dir/data.tar" "$f" 2>/dev/null | shasum -a 256) || die 'cannot read archived database member'
+        [[ $size =~ ^[0-9]+$ && $mtime =~ ^[0-9]+([.][0-9]+)?$ && $sha =~ ^([0-9a-f]{16}|[0-9a-f]{64})$ && $actual == "$sha"* ]] ||
+          die 'archived database member differs from source state'
+      done <<<"$before"
       analyze "$dir/data.tar" "$dir/summary.txt"
       printf '%s\n' "$before" | awk '{ print $1 " size=" $2 " mtime=" $3 " sha256=" $4 }' >"$dir/source-files.txt"
       date -u +%Y-%m-%dT%H:%M:%SZ >"$dir/dumped-at.txt"
@@ -179,13 +198,14 @@ cmd_dump() {
       log "dump consistent: the three files were identical before and after the stream. Recorded:"
       cat "$dir/source-files.txt" "$dir/summary.txt"
       grep -qx 'integrity=ok' "$dir/summary.txt" || die "integrity_check on the copy did not say ok"
-      return 0
+      mv -- "$dir"/* "$dest/"
+      exit 0
     fi
-    log "the source database changed during the copy; retrying"
+    [ "$SOURCE_STOPPED" = 0 ] || break
+    log "a source read failed or the database changed during the copy; retrying"
   done
-  rm -f "$dir/data.tar.part"
-  die "the source kept changing during the copy; run dump again"
-}
+  die "could not read a consistent source archive; run dump again"
+)
 
 restore_state() {
   log "removing the helper pod, resuming Flux and scaling Pocket-ID to $RESTORE_REPLICAS"

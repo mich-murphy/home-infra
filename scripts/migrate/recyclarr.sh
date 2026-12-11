@@ -60,29 +60,37 @@ src_get() { src_run "$@" || { sleep 3; src_run "$@"; }; }
 # src_state: size, mtime and SHA-256 of every file under state/ but the lock. Reads only.
 src_state() {
   # shellcheck disable=SC2016  # expanded by the remote shell
-  src_run sudo -n sh -c 'cd "$1" && find state -type f ! -name "*.lock" | LC_ALL=C sort | while read -r f; do printf "%s %s %s %s\n" "$f" "$(stat -c %s "$f")" "$(stat -c %Y "$f")" "$(sha256sum < "$f" | cut -c1-64)"; done' _ "$SRC_DIR"
+  SOURCE_STOPPED=1 src_framed sudo -n bash -o pipefail -c 'cd "$1" && find state -type f ! -name "*.lock" | LC_ALL=C sort | while IFS= read -r f; do
+    size=$(stat -c %s "$f") && mtime=$(stat -c %Y "$f") && sum=$(sha256sum <"$f") || exit 1
+    printf "%s %s %s %s\n" "$f" "$size" "$mtime" "${sum%% *}" || exit 1
+  done && printf "%s\n" .complete' _ "$SRC_DIR"
 }
 src_statetar() { src_run sudo -n tar -C "$SRC_DIR" --exclude='*.lock' -cf - state; }
 src_restar() { src_run sudo -n tar -C "$SRC_DIR" -cf - resources 2>/dev/null; }
 src_reshashes() {
   # shellcheck disable=SC2016
-  src_run sudo -n sh -c 'cd "$1" && find resources -type f -exec sha256sum {} + ; true' _ "$SRC_DIR" 2>/dev/null | LC_ALL=C sort
+  SOURCE_STOPPED=1 src_framed sudo -n sh -c 'cd "$1" && find resources -type f -exec sha256sum {} + && printf "%s\n" .complete' _ "$SRC_DIR" | LC_ALL=C sort
 }
-# tar_hashes <tar>: "sha256  path" of every regular file in a tar, without extracting it
+# tar_hashes <tar> <required root>: "sha256  path" of every regular file in a tar, without extracting it
 # (the macOS filesystem is case-insensitive).
 TAR_HASH_PY=$(cat <<'PY'
 import hashlib, sys, tarfile
 with tarfile.open(sys.argv[1]) as t:
+    root_found = False
     for m in t:
+        if m.isdir() and m.name == sys.argv[2]:
+            root_found = True
         if m.isfile():
             h = hashlib.sha256()
             f = t.extractfile(m)
             for b in iter(lambda: f.read(1 << 20), b""):
                 h.update(b)
             print(h.hexdigest() + "  " + m.name)
+    if not root_found:
+        sys.exit(1)
 PY
 )
-tar_hashes() { python3 -I -c "$TAR_HASH_PY" "$1" | LC_ALL=C sort; }
+tar_hashes() { python3 -I -c "$TAR_HASH_PY" "$@" | LC_ALL=C sort; }
 
 tables() { sqlite3 "$1" "select name from sqlite_master where type='table' and name not like 'sqlite_%' order by 1"; }
 
@@ -112,28 +120,36 @@ analyze() (
   chmod 600 "$out"
 )
 
-cmd_dump() {
-  local dir=${1:-} t0 before after n ok attempts=0 day
+cmd_dump() (
+  local dir=${1:-} t0 before after n ok attempts=0 day hashes expected health image
+  local counts_pattern=$'^logs files=[0-9]+ mib=[0-9]+\nother top-level entries=[0-9]+$'
   [ -n "$dir" ] || usage
   need ssh sqlite3 shasum tar python3
   t0=$(now)
   mkdir -p "$dir"
   chmod 700 "$dir"
+  trap 'rm -f "$dir"/*.part' EXIT
+  rm -f -- "$dir/record.txt"
   if [ "$SOURCE_STOPPED" = 0 ]; then
-    [ "$(src_get docker exec "$APP" wget -q -O - http://127.0.0.1:7983/livez | tr -d ' \n')" = Healthy ] || die "the original does not answer /livez"
+    # shellcheck disable=SC2016
+    health=$(src_framed sh -c 'docker exec "$1" wget -q -O - "$2" && printf "\n%s\n" .complete' _ "$APP" http://127.0.0.1:7983/livez | tr -d ' \n') || die 'cannot read original health'
+    [ "$health" = Healthy ] || die "the original does not answer /livez"
   fi
   log "state/ (read-only sudo tar, state compared before and after)"
   ok=0
   for n in 1 2 3 4 5 6 7 8; do
     attempts=$n
-    before=$(src_state)
-    src_statetar >"$dir/state.tar.part"
-    after=$(src_state)
-    if [ -n "$before" ] && [ "$before" = "$after" ]; then
+    if before=$(src_state) && [[ $before == 'state/server.db '* || $before == *$'\nstate/server.db '* ]] &&
+      src_statetar >"$dir/state.tar.part" 2>/dev/null && tar_complete "$dir/state.tar.part" 2>/dev/null &&
+      after=$(src_state) && [ "$before" = "$after" ] &&
+      hashes=$(tar_hashes "$dir/state.tar.part" state 2>/dev/null) &&
+      expected=$(awk '{ h=$NF; sub(/ [^ ]+ [^ ]+ [^ ]+$/, ""); print h "  " $0 }' <<<"$before" | LC_ALL=C sort) &&
+      [ "$hashes" = "$expected" ]; then
       ok=1
       break
     fi
-    log "a state file changed during the copy (attempt $n); retrying"
+    [ "$SOURCE_STOPPED" = 0 ] || break
+    log "state read failed or a file changed (attempt $n); retrying"
     sleep 2
   done
   [ "$ok" = 1 ] || die "no consistent copy of state/ after $attempts attempts; run dump again"
@@ -144,32 +160,52 @@ cmd_dump() {
   log "resources/ (read-only sudo tar, member hashes compared with a hash list taken after it)"
   ok=0
   for n in 1 2 3 4; do
-    src_restar >"$dir/resources.tar.part"
-    tar_hashes "$dir/resources.tar.part" >"$dir/resources.sha.part"
-    if [ -s "$dir/resources.sha.part" ] && [ "$(sha <"$dir/resources.sha.part")" = "$(src_reshashes | sha)" ]; then
+    if src_restar >"$dir/resources.tar.part" && tar_complete "$dir/resources.tar.part" 2>/dev/null &&
+      tar_hashes "$dir/resources.tar.part" resources >"$dir/resources.sha.part" 2>/dev/null &&
+      hashes=$(src_reshashes) &&
+      [ "$(<"$dir/resources.sha.part")" = "$hashes" ]; then
       ok=1
       break
     fi
-    log "a file under resources/ changed during the copy (attempt $n); retrying"
+    [ "$SOURCE_STOPPED" = 0 ] || break
+    log "resources read failed or a file changed (attempt $n); retrying"
   done
   [ "$ok" = 1 ] || die "resources/ kept changing; run dump again"
   mv "$dir/resources.tar.part" "$dir/resources.tar"
   mv "$dir/resources.sha.part" "$dir/resources.sha"
   # The configuration the original reads, as hashes.
   # shellcheck disable=SC2016,SC2086  # expanded by the remote shell; CONFIG_FILES is a word list
-  src_get sudo -n sh -c 'cd "$1" && shift && sha256sum "$@"' _ "$SRC_CONFIG_DIR" $CONFIG_FILES | LC_ALL=C sort -k2 >"$dir/config.sha"
+  src_framed sudo -n sh -c 'cd "$1" && shift && sha256sum "$@" && printf "%s\n" .complete' _ "$SRC_CONFIG_DIR" $CONFIG_FILES |
+    LC_ALL=C sort -k2 >"$dir/config.sha.part" || die 'cannot read original config hashes'
+  # shellcheck disable=SC2086  # a fixed word list of required paths
+  expected=$(printf '%s\n' $CONFIG_FILES | LC_ALL=C sort)
+  [ "$(awk '$1 ~ /^[0-9a-f]+$/ && length($1) == 64 { print $2 }' "$dir/config.sha.part" | LC_ALL=C sort)" = "$expected" ] || die 'incomplete config hashes'
+  mv "$dir/config.sha.part" "$dir/config.sha"
   # The original's last scheduled sync, from its server log: the per-instance result lines
   # without their time stamps and job id (counts and fixed texts, no item names).
   # shellcheck disable=SC2016
-  src_get sudo -n sh -c 'f=$(ls -t "$1"/logs/server/*.debug.log | head -1); d=$(grep -E "INF\] Scheduled sync at " "$f" | tail -1 | cut -c2-11); echo "day=$d"; grep -E "^\[$d [0-9:]+ INF\] ((radarr|sonarr): |Sync (job|instance) )" "$f" | tail -40' _ "$SRC_DIR" |
-    sed -E 's/^\[[0-9-]+ [0-9:]+ INF\] //; s/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/<job>/g; s/ at [0-9/]+ [0-9:]+( [+-][0-9:]+)?//' >"$dir/last-sync.txt"
+  src_framed sudo -n bash -o pipefail -c 'f=$(ls -t "$1"/logs/server/*.debug.log | sed -n "1p") || exit 1
+    d=$({ grep -E "INF\] Scheduled sync at " "$f" || [ "$?" = 1 ]; } | tail -1 | cut -c2-11) || exit 1
+    printf "day=%s\n" "$d" || exit 1
+    { grep -E "^\[$d [0-9:]+ INF\] ((radarr|sonarr): |Sync (job|instance) )" "$f" || [ "$?" = 1 ]; } | tail -40 &&
+      printf "%s\n" .complete' _ "$SRC_DIR" |
+    sed -E 's/^\[[0-9-]+ [0-9:]+ INF\] //; s/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/<job>/g; s/ at [0-9/]+ [0-9:]+( [+-][0-9:]+)?//' >"$dir/last-sync.txt.part" || die 'cannot read original sync summary'
+  grep -Eq '^day=([0-9]{4}-[0-9]{2}-[0-9]{2})?$' "$dir/last-sync.txt.part" || die 'incomplete last scheduled sync read'
+  mv "$dir/last-sync.txt.part" "$dir/last-sync.txt"
   day=$(sed -n 's/^day=//p' "$dir/last-sync.txt")
   # What stays behind on docker-host, as counts.
   # shellcheck disable=SC2016
-  src_get sudo -n sh -c 'cd "$1" && printf "logs files=%s mib=%s\n" "$(find logs -type f | wc -l)" "$(du -sm logs | cut -f1)"; printf "other top-level entries=%s\n" "$(ls -A | grep -c -v -E "^(state|resources|logs)$")"' _ "$SRC_DIR" >"$dir/not-carried.txt"
+  src_framed sudo -n bash -o pipefail -c 'cd "$1" || exit; files=$(find logs -type f | wc -l) && mib=$(du -sm logs | cut -f1) &&
+    count=$(ls -A | awk '\''!/^(state|resources|logs)$/ { n++ } END { print n+0 }'\'') &&
+    printf "logs files=%s mib=%s\nother top-level entries=%s\n%s\n" "$files" "$mib" "$count" .complete' _ "$SRC_DIR" >"$dir/not-carried.txt.part" || die 'cannot read excluded-file counts'
+  [[ $(<"$dir/not-carried.txt.part") =~ $counts_pattern ]] || die 'incomplete excluded-file counts'
+  mv "$dir/not-carried.txt.part" "$dir/not-carried.txt"
+  # shellcheck disable=SC2016
+  image=$(src_framed sh -c 'docker inspect "$1" --format "$2" && printf "%s\n" .complete' _ "$APP" '{{.Config.Image}}') || die 'cannot inspect Recyclarr image'
+  [[ $image =~ ^[^[:space:]]+$ ]] || die 'invalid Recyclarr image inspection'
   {
     echo "dumped_at=$(date -u +%FT%TZ)"
-    echo "image=$(src_get docker inspect "$APP" --format '{{.Config.Image}}')"
+    echo "image=$image"
     echo "attempts=$attempts"
     echo "state.tar.sha256=$(sha <"$dir/state.tar")"
     echo "resources.tar.sha256=$(sha <"$dir/resources.tar")"
@@ -181,7 +217,7 @@ cmd_dump() {
   } >"$dir/record.txt"
   chmod 600 "$dir"/*
   log "dumped in $(($(now) - t0)) s ($attempts state attempt(s)); $(grep -E '^(image|resources.count|tables|last_scheduled_sync_day)=' "$dir/record.txt" | sed -E 's/@sha256:([0-9a-f]{12})[0-9a-f]*/@\1/' | tr '\n' ' ')"
-}
+)
 
 # ---------------------------------------------------------------- restore
 PREP=

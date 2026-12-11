@@ -69,76 +69,120 @@ summarize() {
 # src_dbstate: size, mtime and the number of journal/wal/shm files beside the live database.
 src_dbstate() {
   # shellcheck disable=SC2016  # expanded by the remote shell
-  src_run sudo -n sh -c 'stat -c "%s %Y" "$1"; ls "$1-journal" "$1-wal" "$1-shm" 2>/dev/null | wc -l' _ "$SRC_DATA/$DB" | tr '\n' ' ' | sed 's/ *$//'
+  SOURCE_STOPPED=1 src_framed sudo -n sh -c 'state=$(stat -c "%s %Y" "$1") || exit 1
+    count=0; for f in "$1-journal" "$1-wal" "$1-shm"; do
+      if [ -e "$f" ]; then count=$((count+1)); fi
+    done
+    printf "%s %s\n%s\n" "$state" "$count" .complete' _ "$SRC_DATA/$DB"
 }
 
-# fetch_live_db <out>: consistent copy of the live database, or die.
+# fetch_live_db <out>: consistent copy of the live database, or return failure.
 fetch_live_db() {
   local out=$1 a b n sz ic
   for n in 1 2 3 4 5 6; do
-    a=$(src_dbstate)
-    src_run sudo -n cat "$SRC_DATA/$DB" >"$out.part"
-    b=$(src_dbstate)
-    sz=$(wc -c <"$out.part" | tr -d ' ')
-    log "attempt $n: before='$a' after='$b' copied-bytes=$sz"
-    if [ "$a" = "$b" ] && [ "${a##* }" = 0 ] && [ "${a%% *}" = "$sz" ]; then
-      ic=$(sq "$out.part" 'pragma integrity_check')
-      if [ "$ic" = ok ]; then
-        mv "$out.part" "$out"
-        chmod 600 "$out"
-        log "database copy is consistent (size and mtime unchanged, no journal file, integrity_check=ok)"
-        return 0
-      fi
-      log "integrity_check said: $ic"
+    if a=$(src_dbstate) && [[ $a =~ ^[1-9][0-9]*\ -?[0-9]+\ 0$ ]] &&
+      src_run sudo -n cat "$SRC_DATA/$DB" >"$out.part" 2>/dev/null &&
+      b=$(src_dbstate) && [ "$a" = "$b" ] &&
+      sz=$(wc -c <"$out.part" | tr -d ' ') && [ "${a%% *}" = "$sz" ] &&
+      ic=$(sq "$out.part" 'pragma integrity_check' 2>/dev/null) && [ "$ic" = ok ] &&
+      chmod 600 "$out.part" && mv "$out.part" "$out"; then
+      log "database copy is consistent (size and mtime unchanged, no journal file, integrity_check=ok)"
+      return 0
     fi
+    [ "$SOURCE_STOPPED" = 0 ] || break
+    log "attempt $n: database read failed, changed, or did not pass integrity_check"
     sleep 2
   done
   rm -f "$out.part"
-  die "could not get a consistent copy of the live database"
+  return 1
 }
 
-cmd_dump() {
-  local dir=${1:-} n before after status
+# Trailing marker distinguishes an empty tree from a missing or short source response.
+source_tree_hashes() {
+  # shellcheck disable=SC2016  # expanded by the remote shell
+  {
+    SOURCE_STOPPED=1 src_framed sudo -n sh -c 'cd "$1" && shift && find "$@" -type f -exec sha256sum {} + && printf "%s\n" .complete' _ "$@" || return 1
+    # Keep the marker in the sorted manifest for compatibility with the recorded hash.
+    printf '%s\n' .complete
+  } | LC_ALL=C sort
+}
+
+archive_tree_hashes() {
+  python3 -I -c '
+import hashlib, sys, tarfile
+with tarfile.open(sys.argv[1], "r|") as tar:
+    roots = set(sys.argv[2:])
+    for member in tar:
+        if member.isdir():
+            roots.discard(member.name)
+        elif member.isreg():
+            h = hashlib.sha256()
+            with tar.extractfile(member) as f:
+                for block in iter(lambda: f.read(1 << 20), b""):
+                    h.update(block)
+            print(h.hexdigest(), "", member.name)
+    if roots:
+        sys.exit(1)
+print(".complete")
+' "$@" 2>/dev/null | LC_ALL=C sort
+}
+
+fetch_tree() {
+  local out=$1 root=$2 n before after actual
+  shift 2
+  for n in 1 2 3; do
+    if before=$(source_tree_hashes "$root" "$@") &&
+      src_run sudo -n tar -C "$root" -cf - "$@" >"$out.part" 2>/dev/null && tar_complete "$out.part" 2>/dev/null &&
+      after=$(source_tree_hashes "$root" "$@") && [ "$before" = "$after" ] &&
+      actual=$(archive_tree_hashes "$out.part" "$@") && [ "$before" = "$actual" ]; then
+      chmod 600 "$out.part"
+      mv "$out.part" "$out"
+      TREE_FILES=$(awk '$0 != ".complete" { n++ } END { print n+0 }' <<<"$actual")
+      TREE_HASH=$(printf '%s\n' "$actual" | h16)
+      return 0
+    fi
+    [ "$SOURCE_STOPPED" = 0 ] || break
+    log "archive read failed or a file changed (attempt $n); retrying"
+  done
+  die 'could not read a consistent source archive'
+}
+
+cmd_dump() (
+  local dir=${1:-} image status config_files
   [ -n "$dir" ] || usage
-  need ssh sqlite3 jq shasum
+  need ssh sqlite3 jq shasum tar python3
   mkdir -p "$dir"
   chmod 700 "$dir"
+  trap 'rm -f "$dir"/*.part' EXIT
+  rm -f -- "$dir/dumped-at.txt"
   if [ "$SOURCE_STOPPED" = 1 ]; then
-    status=$(source_image_tag "$(source_image audiobookshelf)")
+    # shellcheck disable=SC2016
+    image=$(src_framed sh -c 'docker inspect "$1" --format "$2" && printf "%s\n" .complete' _ audiobookshelf '{{.Config.Image}}') || die 'cannot inspect Audiobookshelf image'
+    status=$(source_image_tag "$image")
     echo "server.version=${status#v}" >"$dir/summary.txt"
   else
-    status=$(src_run docker exec audiobookshelf wget -qO- http://127.0.0.1/status)
-    echo "server.version=$(jq -r .serverVersion <<<"$status")" >"$dir/summary.txt"
+    # shellcheck disable=SC2016
+    status=$(src_framed sh -c 'docker exec "$1" wget -qO- "$2" && printf "\n%s\n" .complete' _ audiobookshelf http://127.0.0.1/status) || die 'cannot read Audiobookshelf status'
+    status=$(jq -er '.serverVersion | strings | select(length > 0)' <<<"$status") || die 'missing server version'
+    echo "server.version=$status" >"$dir/summary.txt"
   fi
-  fetch_live_db "$dir/$DB"
+  fetch_live_db "$dir/$DB" || die 'could not get a consistent copy of the live database'
   summarize "$dir/$DB" >>"$dir/summary.txt"
 
   log "copying /config/migrations and /metadata/{items,authors,backups} (excluded: /metadata/cache, a regenerable image cache; logs, streams and tmp, which are not state)"
-  src_run sudo -n tar -C "$SRC_DATA" -cf - migrations >"$dir/config.tar"
-  for n in 1 2 3; do
-    # shellcheck disable=SC2016  # expanded by the remote shell
-    before=$(src_run sudo -n sh -c 'cd "$1" && find items authors backups -type f -printf "%p %s %T@\n" | sort | sha256sum | cut -c1-16' _ "$SRC_META")
-    src_run sudo -n tar -C "$SRC_META" -cf - items authors backups >"$dir/metadata.tar.part"
-    # shellcheck disable=SC2016
-    after=$(src_run sudo -n sh -c 'cd "$1" && find items authors backups -type f -printf "%p %s %T@\n" | sort | sha256sum | cut -c1-16' _ "$SRC_META")
-    if [ "$before" = "$after" ]; then
-      mv "$dir/metadata.tar.part" "$dir/metadata.tar"
-      {
-        echo "metadata.files-before-after=$before"
-        echo "metadata.tar.sha256=$(h16 <"$dir/metadata.tar")"
-        echo "metadata.files=$(tar -tf "$dir/metadata.tar" | grep -vc '/$' || true)"
-        echo "config.files=$(tar -tf "$dir/config.tar" | grep -vc '/$' || true)"
-      } >>"$dir/summary.txt"
-      chmod 600 "$dir"/*.tar
-      date -u +%Y-%m-%dT%H:%M:%SZ >"$dir/dumped-at.txt"
-      log "dump consistent. Recorded state:"
-      cat "$dir/summary.txt"
-      return 0
-    fi
-    log "the metadata tree changed during the copy; retrying"
-  done
-  die "the metadata tree kept changing during the copy"
-}
+  fetch_tree "$dir/config.tar" "$SRC_DATA" migrations
+  config_files=$TREE_FILES
+  fetch_tree "$dir/metadata.tar" "$SRC_META" items authors backups
+  {
+    echo "metadata.files-before-after=$TREE_HASH"
+    echo "metadata.tar.sha256=$(h16 <"$dir/metadata.tar")"
+    echo "metadata.files=$TREE_FILES"
+    echo "config.files=$config_files"
+  } >>"$dir/summary.txt"
+  date -u +%Y-%m-%dT%H:%M:%SZ >"$dir/dumped-at.txt"
+  log "dump consistent. Recorded state:"
+  cat "$dir/summary.txt"
+)
 
 # put_tar <tar-file> <dest-dir> <path>...: unpack a tar into the helper pod through
 # `kubectl exec -i ... tar -xf -`, then compare one hash over the content hash and
@@ -472,7 +516,7 @@ cmd_verify() {
   check "copy.isMissing-items" "0" "$(sq "$WORK/copy.sqlite" 'select count(*) from libraryItems where isMissing=1')"
 
   echo "# the original's live database (fresh consistent copy), restricted to what was dumped; informational because the user keeps listening"
-  fetch_live_db "$WORK/live.sqlite" 2>&1 | sed 's/^/  /'
+  fetch_live_db "$WORK/live.sqlite" 2>&1 | sed 's/^/  /' || die 'could not get a consistent copy of the live database'
   for t in libraries libraryFolders libraryItems books authors series bookSeries bookAuthors users mediaProgresses playbackSessions; do
     n=$(comm -23 <(rows "$dir/$DB" "$t" | sort) <(rows "$WORK/live.sqlite" "$t" | sort) | wc -l | tr -d ' ')
     live=$(sq "$WORK/live.sqlite" "select count(*) from \"$t\"")

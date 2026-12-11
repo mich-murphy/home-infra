@@ -30,30 +30,47 @@ usage() { die "usage: $0 dump <dir> | restore <dir> | verify <dir>"; }
 src_sql() { src_run docker exec -e 'PGOPTIONS=-c default_transaction_read_only=on' miniflux-db psql -U miniflux -d miniflux -At -c "$1"; }
 dst_sql() { kubectl exec -n "$NS" "$DB_POD" -- psql -U miniflux -d miniflux -At -c "$1"; }
 
+# Let SQL itself emit the marker, after all rows have been printed.
+dump_sql() {
+  src_framed docker exec -e 'PGOPTIONS=-c default_transaction_read_only=on' miniflux-db \
+    psql -X -v ON_ERROR_STOP=1 -U miniflux -d miniflux -At -c "$1; select '.complete';"
+}
+
 counts() { # <sql-fn>
-  local fn=$1 t
-  for t in $COUNT_TABLES; do echo "$t=$("$fn" "select count(*) from $t")"; done
-  echo "max_entry_id=$("$fn" "select coalesce(max(id),0) from entries")"
+  local fn=$1 t n
+  for t in $COUNT_TABLES; do
+    n=$("$fn" "select count(*) from $t") && [[ $n =~ ^[0-9]+$ ]] || return 1
+    printf '%s=%s\n' "$t" "$n"
+  done
+  n=$("$fn" "select coalesce(max(id),0) from entries") && [[ $n =~ ^[0-9]+$ ]] || return 1
+  printf 'max_entry_id=%s\n' "$n"
 }
 
 feeds_hash_sql="select md5(coalesce(string_agg(f.feed_url||chr(124)||f.title||chr(124)||c.title, chr(10) order by f.feed_url, f.title, c.title), '')) from feeds f join categories c on c.id=f.category_id"
 entries_hash_sql() { echo "select md5(coalesce(string_agg(id||chr(124)||hash, chr(10) order by id), '')) from entries where id <= $1"; }
 
-cmd_dump() {
-  local dir=${1:-}
-  [ -n "$dir" ] || usage
-  need ssh
-  mkdir -p "$dir"
-  chmod 700 "$dir"
-  log "dumping miniflux-db (read-only pg_dump) to $dir/miniflux.dump"
-  src_run docker exec -e 'PGOPTIONS=-c default_transaction_read_only=on' miniflux-db pg_dump -U miniflux -Fc miniflux >"$dir/miniflux.dump.part"
-  mv "$dir/miniflux.dump.part" "$dir/miniflux.dump"
-  chmod 600 "$dir/miniflux.dump"
-  counts src_sql | sort >"$dir/counts-before.txt"
-  src_sql "show server_version" >"$dir/server-version.txt"
-  log "counts written:"
+cmd_dump() (
+  local dest=${1:-} dir version
+  [ -n "$dest" ] || usage
+  need ssh pg_restore
+  umask 077
+  mkdir -p "$dest"
+  chmod 700 "$dest"
+  dir=$(mktemp -d "$dest/.miniflux.XXXXXX")
+  trap 'rm -rf -- "$dir"' EXIT
+  log 'dumping miniflux-db (read-only pg_dump)'
+  src_capture "$dir/miniflux.dump" docker exec -e 'PGOPTIONS=-c default_transaction_read_only=on' \
+    miniflux-db pg_dump -U miniflux -Fc miniflux || die 'could not read source PostgreSQL dump'
+  # Read the whole archive without connecting to a database; --list only reads the TOC.
+  pg_restore --file=/dev/null "$dir/miniflux.dump" 2>/dev/null ||
+    die 'dump is unreadable by pg_restore (use PostgreSQL 19 tools for this source)'
+  counts dump_sql | sort >"$dir/counts-before.txt" || die 'could not read source counts'
+  version=$(dump_sql 'show server_version') && [ -n "$version" ] || die 'could not read source server version'
+  printf '%s\n' "$version" >"$dir/server-version.txt"
+  log 'counts written:'
   grep -v '^max_entry_id=' "$dir/counts-before.txt"
-}
+  mv -- "$dir"/* "$dest/"
+)
 
 # Always put the normal state back, including on failure.
 restore_state() {
@@ -168,7 +185,9 @@ cmd_verify() (
     fi
   done <"$dir/counts-before.txt"
   echo "# original's live counts, for context only (it keeps fetching)"
-  counts src_sql | awk '!/^max_entry_id=/' | tr '\n' ' '; echo
+  local live_counts
+  live_counts=$(counts src_sql 2>/dev/null) || die 'could not read live source counts'
+  printf '%s\n' "$live_counts" | awk '!/^max_entry_id=/' | tr '\n' ' '; echo
 
   echo "# content hashes"
   maxid=$(awk -F= '$1=="max_entry_id"{print $2}' "$dir/counts-before.txt")

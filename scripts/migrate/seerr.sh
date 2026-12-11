@@ -84,11 +84,16 @@ held_settings() {
 # Size, mtime and SHA-256 of the four files on the source. Reads only.
 # shellcheck disable=SC2016  # expanded by the remote shell
 src_state() {
-  if [ "$SOURCE_STOPPED" = 1 ]; then
-    source_sqlite_files state "$SRC_DATA" settings.json db/db.sqlite3 db/db.sqlite3-wal db/db.sqlite3-shm
-    return
-  fi
-  src_run sudo -n sh -c 'cd "$1" && for f in settings.json db/db.sqlite3 db/db.sqlite3-wal db/db.sqlite3-shm; do printf "%s %s %s %s\n" "$f" "$(stat -c %s "$f")" "$(stat -c %.9Y "$f")" "$(sha256sum < "$f" | cut -c1-64)"; done' _ "$SRC_DATA"
+  local stopped=$SOURCE_STOPPED
+  # The surrounding consistency loop retries the entire state/tar/state read.
+  SOURCE_STOPPED=1 src_framed sudo -n sh -c 'cd "$1" || exit; for f in settings.json db/db.sqlite3 db/db.sqlite3-wal db/db.sqlite3-shm; do
+    if [ "$2" = 1 ] && [ ! -e "$f" ]; then
+      case "$f" in *-wal|*-shm) continue;; esac
+    fi
+    size=$(stat -c %s "$f") && mtime=$(stat -c %.9Y "$f") && sum=$(sha256sum <"$f") || exit 1
+    printf "%s %s %s %s\n" "$f" "$size" "$mtime" "${sum%% *}" || exit 1
+  done
+  printf "%s\n" .complete' _ "$SRC_DATA" "$stopped"
 }
 
 # The four files as one tar stream on stdout (read-only sudo tar).
@@ -109,19 +114,18 @@ stream_consistent() {
   while [ "$ATTEMPTS" -lt "$max" ]; do
     ATTEMPTS=$((ATTEMPTS + 1))
     log "attempt $ATTEMPTS: recording size, mtime and checksum of settings.json, the database, -wal and -shm"
-    before=$(src_state)
-    log "streaming with sudo tar (read-only)"
-    if src_tar >"$out.part"; then
-      after=$(src_state)
-      if [ "$before" = "$after" ]; then
-        mv "$out.part" "$out"
+    # A conditional caller disables errexit in this function.
+    if before=$(src_state) && [ -n "$before" ]; then
+      log "streaming with sudo tar (read-only)"
+      if src_tar >"$out.part" 2>/dev/null && tar_complete "$out.part" 2>/dev/null &&
+        after=$(src_state) && [ -n "$after" ] && [ "$before" = "$after" ]; then
+        mv "$out.part" "$out" || break
         STATE=$before
         return 0
       fi
-      log "a source file changed during the copy; retrying"
-    else
-      log "tar on the source reported a problem (a file changed while read?); retrying"
     fi
+    [ "$SOURCE_STOPPED" = 0 ] || break
+    log "a source read failed or a file changed during the copy; retrying"
     sleep 2
   done
   rm -f "$out.part"
@@ -152,31 +156,26 @@ analyze_dir() {
 # kv <key> <file>: the value of key=value, without echoing anything else.
 kv() { awk -F= -v k="$1" '$1 == k { print substr($0, length(k) + 2) }' "$2"; }
 
-# Globals, because the exit trap runs after cmd_dump has returned.
-DUMP_DIR=
-DUMP_TMP=
-dump_cleanup() {
-  [ -z "$DUMP_DIR" ] || rm -f "$DUMP_DIR/data.tar.part"
-  [ -z "$DUMP_TMP" ] || rm -rf "$DUMP_TMP"
-}
-
-cmd_dump() {
-  local dir=${1:-} d f
-  [ -n "$dir" ] || usage
-  need ssh sqlite3 shasum tar jq awk
-  mkdir -p "$dir"
-  chmod 700 "$dir"
-  rm -f "$dir"/data.tar "$dir"/data.tar.part
-  DUMP_DIR=$dir
-  trap dump_cleanup EXIT
-  stream_consistent "$dir/data.tar" 10 || die "the source kept changing during the copy (10 attempts); run dump again"
-  chmod 600 "$dir/data.tar"
-  d=$(mktemp -d)
-  DUMP_TMP=$d
-  chmod 700 "$d"
+cmd_dump() (
+  local dest=${1:-} dir d f sha max=10
+  [ -n "$dest" ] || usage
+  need ssh sqlite3 shasum tar jq awk python3
+  umask 077
+  mkdir -p "$dest"
+  chmod 700 "$dest"
+  dir=$(mktemp -d "$dest/.seerr.XXXXXX")
+  trap 'rm -rf -- "$dir"' EXIT
+  [ "$SOURCE_STOPPED" = 0 ] || max=1
+  stream_consistent "$dir/data.tar" "$max" || die "could not read a consistent source archive ($ATTEMPTS attempts)"
+  d=$(mktemp -d "$dir/.files.XXXXXX")
   tar -C "$d" -xf "$dir/data.tar"
+  [ -s "$d/settings.json" ] && [ -s "$d/db/db.sqlite3" ] || die 'archive is missing required Seerr data'
   analyze_dir "$d" "$dir/summary.txt"
-  # The stream must hold exactly what the source reported before and after.
+  # The stream must hold the mandatory source state and match its checksums.
+  for f in settings.json db/db.sqlite3; do
+    awk -v f="$f" '$1 == f && NF == 4 && length($4) == 64 { ok++ } END { exit ok != 1 }' <<<"$STATE" ||
+      die 'incomplete source state'
+  done
   while read -r f _ _ sha; do
     [ "$(kv "file.$f" "$dir/summary.txt")" = "$sha" ] || die "the file $f in the stream differs from the checksum the source reported"
   done <<<"$STATE"
@@ -198,7 +197,8 @@ cmd_dump() {
   fi
   grep -E '^(integrity|count\.|settings\.)' "$dir/summary.txt"
   grep -qx 'integrity=ok' "$dir/summary.txt" || die "integrity_check on the copy did not say ok"
-}
+  mv -- "$dir"/* "$dest/"
+)
 
 RESTORE_REPLICAS=1
 # PREP: the extracted copy restore works on (personal data); removed by every exit path.
@@ -431,8 +431,7 @@ cmd_verify() (
   validate_hold
   [ -f "$dir/summary.txt" ] || die "no $dir/summary.txt (run dump first)"
   [ -f "$dir/data.tar" ] || die "no $dir/data.tar (run dump first)"
-  need kubectl ssh jq shasum curl base64 sqlite3 awk tar
-  [ "$HOLD_AVAILABILITY" = 0 ] || need python3
+  need kubectl ssh jq shasum curl base64 sqlite3 awk tar python3
   gw_setup "$FQDN"
   SPID=
 
@@ -525,7 +524,7 @@ cmd_verify() (
     done < <(awk -F= '$1 ~ /^sha\./ { print $1 }' "$WORK/expected.txt")
     [ "$(jq -S -c . "$WORK/live/settings.json" | h16)" = "$(jq -S -c . "$WORK/dump/settings.json" | h16)" ] || echo "INFO the original's settings.json differs from the dump (the original rewrites it every five minutes)"
   else
-    echo "INFO could not get a consistent live copy of the original; skipped"
+    check seerr.live-copy consistent unavailable
   fi
 
   echo "# through the Gateway (verified TLS, mode=$MODE)"

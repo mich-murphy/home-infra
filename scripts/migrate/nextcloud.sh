@@ -101,15 +101,27 @@ status_fields() {
   jq -r '"installed=\(.installed) maintenance=\(.maintenance) needsDbUpgrade=\(.needsDbUpgrade) version=\(.version)"' 2>/dev/null || echo unreadable
 }
 
-# tar_list <tar|-> <list-out>: read a tar as a stream (nothing is extracted: the laptop's
+# tar_list <tar> <list-out> <state> <required-root>...: read a validated tar as a stream
+# (nothing is extracted: the laptop's
 # filesystem is case-insensitive). Writes "sha256  path" for every regular file, sorted
 # bytewise, to <list-out>; prints "files dirs bytes".
 tar_list() {
   python3 -I -c '
-import hashlib, sys, tarfile
-tf = tarfile.open(fileobj=sys.stdin.buffer, mode="r|", encoding="utf-8", errors="surrogateescape") if sys.argv[1] == "-" else tarfile.open(sys.argv[1], mode="r|", encoding="utf-8", errors="surrogateescape")
+import hashlib, os, sys, tarfile
+tf = tarfile.open(sys.argv[1], mode="r|", encoding="utf-8", errors="surrogateescape")
 shas, files, dirs, total = [], 0, 0, 0
+members = []
+required = set(map(os.fsencode, sys.argv[4:]))
 for m in tf:
+    required.discard(m.name.encode("utf-8", "surrogateescape").rstrip(b"/"))
+    if m.isdir() and m.name in (".", "./"):
+        continue
+    if len(sys.argv) > 3:
+        p = m.name.encode("utf-8", "surrogateescape")
+        kind = b"d" if m.isdir() else b"l" if m.issym() else b"f" if m.isreg() or m.islnk() else None
+        if kind is not None:
+            # GNU tar long-name records can retain a directory separator.
+            members.append((kind, str(m.size).encode() if m.isreg() else b"0", p.rstrip(b"/") if m.isdir() else p))
     if m.isdir():
         if m.name not in (".", "./"):
             dirs += 1
@@ -127,189 +139,238 @@ for m in tf:
     shas.append(h.hexdigest().encode() + b"  " + p)
     files += 1
     total += m.size
+if required:
+    sys.exit("tar is missing a required root")
+if len(sys.argv) > 3:
+    with open(sys.argv[3], "rb") as state:
+        expected = []
+        for line in state:
+            kind, size, _, path = line.rstrip(b"\n").split(b" ", 3)
+            expected.append((kind, size if kind == b"f" else b"0", path))
+    # A tar hardlink carries a name but no bytes of its own.
+    sizes = {path: size for kind, size, path in expected if kind == b"f"}
+    for m in tf.getmembers():
+        if m.islnk():
+            path = m.name.encode("utf-8", "surrogateescape")
+            members.remove((b"f", b"0", path))
+            members.append((b"f", sizes.get(m.linkname.encode("utf-8", "surrogateescape"), b"-"), path))
+    if sorted(expected) != sorted(members):
+        sys.exit("tar does not match the source member list")
 shas.sort()
 with open(sys.argv[2], "wb") as out:
     out.write(b"".join(l + b"\n" for l in shas))
 print(files, dirs, total)
-' "$1" "$2"
+' "$@"
 }
 
 # ---------------------------------------------------------------- source reads (read-only)
 # src_treestate <root> <path>...: "<type> <size> <mtime> <path>" of every file, link and directory.
 # shellcheck disable=SC2016  # expanded by the remote shell
 src_treestate() {
-  src_run sudo -n sh -c 'cd "$1" && shift && find "$@" \( -type f -o -type l -o -type d \) -printf "%y %s %Ts %p\n" 2>/dev/null | LC_ALL=C sort' _ "$@"
+  src_run sudo -n bash -o pipefail -c 'cd "$1" && shift && find "$@" \( -type f -o -type l -o -type d \) -printf "%y %s %Ts %p\n" | LC_ALL=C sort | gzip -1' _ "$@" 2>/dev/null | gzip -dc
 }
 # The data directory without the three log files (see the header).
 # shellcheck disable=SC2016
 src_datastate() {
-  src_run sudo -n sh -c 'cd "$1" && find . -mindepth 1 \( -path ./nextcloud.log -o -path "./nextcloud.log.*" \) -prune -o \( -type f -o -type d \) -printf "%y %s %Ts %p\n" 2>/dev/null | LC_ALL=C sort' _ "$SRC_DATA"
+  src_run sudo -n bash -o pipefail -c 'cd "$1" && find . -mindepth 1 \( -path ./nextcloud.log -o -path "./nextcloud.log.*" \) -prune -o \( -type f -o -type d \) -printf "%y %s %Ts %p\n" | LC_ALL=C sort | gzip -1' _ "$SRC_DATA" 2>/dev/null | gzip -dc
 }
 src_datatar() { src_run sudo -n tar -C "$SRC_DATA" --exclude=./nextcloud.log --exclude='./nextcloud.log.*' -cf - .; }
 # The whole html tree but data/ and the lock: content hashes, then modes and owners.
 # shellcheck disable=SC2016
 src_htmlhashes() {
-  src_run sudo -n sh -c 'cd "$1" && find . -path ./data -prune -o -path ./nextcloud-init-sync.lock -prune -o \( -type f -o -type l \) -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum 2>/dev/null'  _ "$SRC_HTML"
+  src_run sudo -n bash -o pipefail -c 'cd "$1" && find . -path ./data -prune -o -path ./nextcloud-init-sync.lock -prune -o \( -type f -o -type l \) -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum | gzip -1' _ "$SRC_HTML" 2>/dev/null | gzip -dc
 }
 # shellcheck disable=SC2016
 src_htmlmodes() {
-  src_run sudo -n sh -c 'cd "$1" && find . -path ./data -prune -o -path ./nextcloud-init-sync.lock -prune -o -printf "%p %y %m %U:%G\n" 2>/dev/null | LC_ALL=C sort' _ "$SRC_HTML"
+  src_run sudo -n bash -o pipefail -c 'cd "$1" && find . -path ./data -prune -o -path ./nextcloud-init-sync.lock -prune -o -printf "%p %y %m %U:%G\n" | LC_ALL=C sort | gzip -1' _ "$SRC_HTML" 2>/dev/null | gzip -dc
 }
 
-# Stream the html state tar and accept it only when the (type, size, mtime, path) list of the
-# carried trees was identical before and after.
+# The whole HTML observation is one attempt: a retry restarts at the first hash list.
 html_state() { # <out.tar>
-  local out=$1 n before after
+  local out=$1 n dir bad
+  dir=${out%/*}
   for n in 1 2 3 4; do
-    before=$(src_treestate "$SRC_HTML" "${HTML_STATE_PATHS[@]}" | shasum -a 256 | cut -c1-64)
-    src_run sudo -n tar -C "$SRC_HTML" -cf - "${HTML_STATE_PATHS[@]}" >"$out.part" 2>/dev/null || { log "html state: tar failed (attempt $n)"; continue; }
-    after=$(src_treestate "$SRC_HTML" "${HTML_STATE_PATHS[@]}" | shasum -a 256 | cut -c1-64)
-    if [ "$before" = "$after" ]; then mv "$out.part" "$out"; HTML_STATE_HASH=$before; HTML_ATTEMPTS=$n; return 0; fi
-    log "html state: the source changed during the stream (attempt $n)"
+    if src_htmlhashes >"$WORK/html-tree.sha" && [ -s "$WORK/html-tree.sha" ] &&
+      src_htmlmodes >"$WORK/html-modes.txt" && [ -s "$WORK/html-modes.txt" ] &&
+      src_treestate "$SRC_HTML" "${HTML_STATE_PATHS[@]}" >"$WORK/html.before" && [ -s "$WORK/html.before" ] &&
+      SOURCE_STOPPED=1 src_capture "$out" sudo -n tar -C "$SRC_HTML" -cf - "${HTML_STATE_PATHS[@]}" &&
+      tar_complete "$out" &&
+      src_treestate "$SRC_HTML" "${HTML_STATE_PATHS[@]}" >"$WORK/html.after" && cmp -s "$WORK/html.before" "$WORK/html.after" &&
+      tar_list "$out" "$WORK/html-state.sha.part" "$WORK/html.before" "${HTML_STATE_PATHS[@]}" >"$WORK/hs.out" 2>/dev/null &&
+      src_htmlhashes >"$WORK/html-tree.after" && cmp -s "$WORK/html-tree.sha" "$WORK/html-tree.after"; then
+      # Every file in the state tar must equal the tree hash list's entry for that path.
+      bad=$(awk 'FILENAME == ARGV[1] { a[substr($0, 67)] = substr($0, 1, 64); next } { p = "./" substr($0, 67); if (!(p in a) || a[p] != substr($0, 1, 64)) bad++ } END { print bad + 0 }' "$WORK/html-tree.sha" "$WORK/html-state.sha.part") || break
+      if [ "$bad" = 0 ]; then
+        HTML_STATE_HASH=$(shasum -a 256 <"$WORK/html.before" | cut -c1-64) || break
+        mv "$WORK/html-state.sha.part" "$dir/html-state.sha" || break
+        HTML_ATTEMPTS=$n
+        return 0
+      fi
+    fi
+    log "html state: failed to read a consistent archive (attempt $n)"
+    [ "$SOURCE_STOPPED" = 0 ] || break
   done
+  rm -f "$out" "$WORK/html-state.sha.part"
   return 1
 }
 
-# data_manifest <dir>: stream the data directory (logs left out) through tar_list, accepted only
-# when the state list was identical before and after. Nothing is stored but the hash list.
+# data_manifest <dir>: stage the tar to check its EOF and member list, then discard it.
+# Only the hash list is kept, and only when the state list was identical before and after.
 data_manifest() {
-  local dir=$1 n before after rc out
+  local dir=$1 n out expected
   for n in 1 2 3 4; do
-    before=$(src_datastate) || { log "data: could not read the source state (attempt $n)"; continue; }
-    set +e
-    src_datatar | tar_list - "$dir/data-manifest.sha.part" >"$WORK/tl.out"
-    rc=("${PIPESTATUS[@]}")
-    set -e
-    if [ "${rc[0]}" != 0 ] || [ "${rc[1]}" != 0 ]; then log "data: stream failed (tar ${rc[0]}, hash ${rc[1]}; attempt $n)"; continue; fi
-    after=$(src_datastate) || after=
-    if [ "$before" = "$after" ]; then
-      out=$(cat "$WORK/tl.out")
-      mv "$dir/data-manifest.sha.part" "$dir/data-manifest.sha"
-      DATA_STATE_HASH=$(shasum -a 256 <<<"$before" | cut -c1-16)
-      DATA_FILES=$(awk '{ print $1 }' <<<"$out"); DATA_DIRS=$(awk '{ print $2 }' <<<"$out"); DATA_BYTES=$(awk '{ print $3 }' <<<"$out")
-      local sf sb sd
-      sf=$(awk '$1 == "f"' <<<"$before" | wc -l | tr -d ' '); sd=$(awk '$1 == "d"' <<<"$before" | wc -l | tr -d ' ')
-      sb=$(awk '$1 == "f" { s += $2 } END { print s + 0 }' <<<"$before")
-      [ "$sf $sd $sb" = "$DATA_FILES $DATA_DIRS $DATA_BYTES" ] || { log "data: the stream does not match the state list ($sf/$sd/$sb vs $out)"; continue; }
-      DATA_ATTEMPTS=$n
-      return 0
+    if src_datastate >"$WORK/data.before" &&
+      src_datatar >"$WORK/data.tar" 2>/dev/null && tar_complete "$WORK/data.tar" &&
+      out=$(tar_list "$WORK/data.tar" "$dir/data-manifest.sha.part" "$WORK/data.before" . 2>/dev/null) &&
+      src_datastate >"$WORK/data.after" && cmp -s "$WORK/data.before" "$WORK/data.after"; then
+      expected=$(awk '$1 == "f" { f++; s += $2 } $1 == "d" { d++ } END { print f + 0, d + 0, s + 0 }' "$WORK/data.before") || break
+      if [ "$expected" = "$out" ]; then
+        DATA_STATE_HASH=$(shasum -a 256 <"$WORK/data.before" | cut -c1-16) || break
+        read -r DATA_FILES DATA_DIRS DATA_BYTES <<<"$out" || break
+        rm -f "$WORK/data.tar" || break
+        mv "$dir/data-manifest.sha.part" "$dir/data-manifest.sha" || break
+        DATA_ATTEMPTS=$n
+        return 0
+      fi
     fi
-    log "data: the source changed during the stream (attempt $n)"
+    log "data: failed to read a consistent manifest (attempt $n)"
+    [ "$SOURCE_STOPPED" = 0 ] || break
   done
+  rm -f "$dir/data-manifest.sha.part" "$WORK/data.tar"
   return 1
 }
 
 # ---------------------------------------------------------------- dump
-DUMP_WORK=
-SNAP_PID=
-dump_cleanup() {
-  trap - EXIT
-  exec 8>&- 2>/dev/null || true
-  [ -z "$SNAP_PID" ] || kill "$SNAP_PID" 2>/dev/null || true
-  [ -z "$DUMP_WORK" ] || rm -rf "$DUMP_WORK"
-}
-
-cmd_dump() {
-  local dir=${1:-} t0 snap n role
-  [ -n "$dir" ] || usage
-  need ssh python3 jq shasum
-  mkdir -p "$dir"
-  chmod 700 "$dir"
-  t0=$(now)
-  WORK=$(mktemp -d)
-  DUMP_WORK=$WORK
-  trap dump_cleanup EXIT
-  local rec="$dir/record.txt"
-  : >"$rec"
-  chmod 600 "$rec"
-
-  if [ "$SOURCE_STOPPED" = 1 ]; then
-    local version version_string
-    # Read the literal version from the installed tree without executing PHP.
-    # The release tarball uses array(...); the source tag uses [...].
-    # shellcheck disable=SC2016 # sed matches a literal PHP variable name
-    version=$(src_run sudo -n cat "$SRC_HTML/version.php" 2>/dev/null | sed -nE \
-      -e 's/^(\$OC_Version[[:space:]]*=[[:space:]]*)array\(([^()]*)\);$/\1[\2];/' \
-      -e 's/^\$OC_Version[[:space:]]*=[[:space:]]*\[([0-9]+),[[:space:]]*([0-9]+),[[:space:]]*([0-9]+),[[:space:]]*([0-9]+)\];$/\1.\2.\3.\4/p')
-    [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || die 'no version in the installed Nextcloud tree'
-    version_string=$(source_image_tag "$(source_image nextcloud)")
-    printf '%s\n' "${version_string%-apache}" >"$dir/version-string-source.txt"
-    printf 'installed=true maintenance=false needsDbUpgrade=false version=%s\n' "$version" >"$dir/status-source.txt"
-  else
-    log "status.php of the original (curl inside its container)"
-    src_run docker exec nextcloud curl -fsS http://localhost/status.php | status_fields >"$dir/status-source.txt"
-  fi
-  cat "$dir/status-source.txt"
-
-  # ---- database: one exported snapshot, held open while pg_dump and the per-table hashes use it
+# Each attempt owns its snapshot connection. A failed consumer discards the snapshot
+# before another attempt starts; never retry pg_dump against a previous snapshot.
+dump_snapshot() (
+  local dir=$1 n snap role SNAP_PID=
+  trap 'exec 8>&-; if [ -n "$SNAP_PID" ]; then kill "$SNAP_PID" 2>/dev/null || true; wait "$SNAP_PID" 2>/dev/null || true; fi' EXIT
   log "database: exporting a snapshot (read-only transaction held open over SSH)"
-  mkfifo "$WORK/in"
+  rm -f "$WORK/in" "$WORK/out" "$WORK/err" || return 1
+  mkfifo "$WORK/in" || return 1
   src_ssh_in "docker exec -i -e 'PGOPTIONS=-c default_transaction_read_only=on' $SRC_PG psql -U nextcloud -d nextcloud -At -q -v ON_ERROR_STOP=1" <"$WORK/in" >"$WORK/out" 2>"$WORK/err" &
   SNAP_PID=$!
-  exec 8>"$WORK/in"
-  echo "begin isolation level repeatable read read only;" >&8
-  echo "select pg_export_snapshot();" >&8
-  for n in $(seq 1 30); do [ -s "$WORK/out" ] && break; sleep 1; done
-  snap=$(head -1 "$WORK/out")
-  [ -n "$snap" ] || die "no snapshot id from the source database"
+  exec 8>"$WORK/in" || return 1
+  echo "begin isolation level repeatable read read only;" >&8 || return 1
+  echo "select pg_export_snapshot();" >&8 || return 1
+  for n in $(seq 1 30); do
+    if [ -f "$WORK/out" ] && IFS= read -r snap <"$WORK/out"; then break; fi
+    kill -0 "$SNAP_PID" 2>/dev/null || break
+    sleep 1
+  done
+  IFS= read -r snap <"$WORK/out" || return 1
+  [[ "$snap" =~ ^[0-9A-Fa-f]+-[0-9A-Fa-f]+-[0-9]+$ ]] || return 1
   log "pg_dump --snapshot (custom format, streamed)"
-  src_run docker exec -e 'PGOPTIONS=-c default_transaction_read_only=on' "$SRC_PG" pg_dump -U nextcloud -Fc --snapshot="$snap" nextcloud >"$dir/nextcloud.dump.part"
-  mv "$dir/nextcloud.dump.part" "$dir/nextcloud.dump"
-  chmod 600 "$dir/nextcloud.dump"
+  # The gzip trailer detects a short SSH stream even when SSH reports success.
+  # shellcheck disable=SC2016 # expanded in the database container
+  src_run docker exec -e 'PGOPTIONS=-c default_transaction_read_only=on' "$SRC_PG" bash -o pipefail -c 'pg_dump "$@" | gzip -1' _ -U nextcloud -Fc --snapshot="$snap" nextcloud 2>/dev/null |
+    gzip -dc >"$WORK/nextcloud.dump" || return 1
+  [ -s "$WORK/nextcloud.dump" ] || return 1
   log "per-table counts and row hashes, and facts, in the same snapshot"
-  { echo "$HASH_SQL"; echo "$FACTS_SQL"; echo "select 'fact.role_name|'||tableowner from pg_tables where tablename='oc_users';"; echo "select 'END';"; } >&8
+  { echo "$HASH_SQL"; echo "$FACTS_SQL"; echo "select 'fact.role_name|'||tableowner from pg_tables where tablename='oc_users';"; echo "select 'END';"; } >&8 || return 1
   for n in $(seq 1 300); do grep -q '^END$' "$WORK/out" && break; kill -0 "$SNAP_PID" 2>/dev/null || break; sleep 1; done
-  grep -q '^END$' "$WORK/out" || die "the snapshot session did not finish (stderr $(wc -c <"$WORK/err" | tr -d ' ') bytes, not printed: it can name the role)"
-  exec 8>&-
-  wait "$SNAP_PID" || die "the snapshot session failed (stderr $(wc -c <"$WORK/err" | tr -d ' ') bytes, not printed)"
-  SNAP_PID=
+  grep -q '^END$' "$WORK/out" || return 1
+  exec 8>&- || return 1
+  if wait "$SNAP_PID"; then SNAP_PID=; else SNAP_PID=; return 1; fi
   # Table lines are "<table>|<rows>|<md5>"; every other line starts with "fact.".
-  grep -E '^[a-z_0-9]+\|[0-9]+\|' "$WORK/out" | LC_ALL=C sort >"$dir/table-hashes.txt"
-  grep -E '^fact\.' "$WORK/out" | grep -v '^fact\.role_name|' >"$dir/db-facts.txt"
-  role=$(awk -F'|' '$1 == "fact.role_name" { print $2 }' "$WORK/out")
-  [ -n "$role" ] || die "could not find the application's database role"
+  grep -E '^[a-z_0-9]+\|[0-9]+\|' "$WORK/out" | LC_ALL=C sort >"$dir/table-hashes.txt" || return 1
+  grep -E '^fact\.' "$WORK/out" | grep -v '^fact\.role_name|' >"$dir/db-facts.txt" || return 1
+  role=$(awk -F'|' '$1 == "fact.role_name" { print $2 }' "$WORK/out") || return 1
+  [ -n "$role" ] || return 1
   log "database: $(wc -l <"$dir/table-hashes.txt" | tr -d ' ') tables hashed; facts:"
   cat "$dir/db-facts.txt"
 
   # ---- roles: only the application's role (its name is personal data and is never printed)
   log "roles: pg_dumpall --roles-only, filtered to the application's role (the superuser nextcloud is created by the Secret, not carried)"
-  src_run docker exec -e 'PGOPTIONS=-c default_transaction_read_only=on' "$SRC_PG" pg_dumpall -U nextcloud --roles-only | ROLE=$role awk '
+  # Role selection depends on this snapshot; do not retry the role stream on its own.
+  # shellcheck disable=SC2016  # expanded by the source host shell
+  SOURCE_STOPPED=1 src_framed sh -c 'docker exec "$@" && printf "\n%s\n" .complete' _ \
+    -e 'PGOPTIONS=-c default_transaction_read_only=on' "$SRC_PG" pg_dumpall -U nextcloud --roles-only \
+    >"$WORK/roles.raw" || return 1
+  ROLE=$role awk '
     { n = $3; sub(/;.*/, "", n); gsub(/"/, "", n) }
     ($1 == "CREATE" || $1 == "ALTER") && $2 == "ROLE" { if (n == ENVIRON["ROLE"]) print; else other++ }
-    END { print "# other role statements left out: " other + 0 > "/dev/stderr" }' >"$dir/roles.sql.part"
-  mv "$dir/roles.sql.part" "$dir/roles.sql"
-  chmod 600 "$dir/roles.sql"
-  log "roles.sql: $(grep -c '^CREATE ROLE' "$dir/roles.sql") CREATE and $(grep -c '^ALTER ROLE' "$dir/roles.sql") ALTER statement(s), $(wc -c <"$dir/roles.sql" | tr -d ' ') bytes"
-  [ "$(grep -c '^CREATE ROLE' "$dir/roles.sql")" = 1 ] || die "roles.sql does not hold exactly one CREATE ROLE"
+    END { print "# other role statements left out: " other + 0 > "/dev/stderr" }' <"$WORK/roles.raw" >"$WORK/roles.sql" || return 1
+  if [ "$(grep -c '^CREATE ROLE .*;$' "$WORK/roles.sql")" != 1 ] ||
+    [ "$(grep -c '^ALTER ROLE .*;$' "$WORK/roles.sql")" != 1 ]; then
+    return 1
+  fi
+  printf '%s\n' "${#role}" >"$WORK/role.len" || return 1
+  mv "$WORK/roles.sql" "$WORK/nextcloud.dump" "$dir/" || return 1
+)
+
+cmd_dump() {
+  local dest=${1:-} dir t0 n tries artifact
+  [ -n "$dest" ] || usage
+  need ssh python3 jq shasum gzip
+  mkdir -p "$dest"
+  chmod 700 "$dest"
+  t0=$(now)
+  WORK=$(mktemp -d)
+  trap 'rm -rf -- "$WORK"' EXIT
+  dir=$WORK/dump
+  mkdir "$dir"
+  local rec="$dir/record.txt"
+  # Invalidate an earlier record, then stage all new artifacts until the reads succeed.
+  rm -f -- "$dest/record.txt"
+
+  if [ "$SOURCE_STOPPED" = 1 ]; then
+    local version version_string image
+    # Read the literal version from the installed tree without executing PHP.
+    # The release tarball uses array(...); the source tag uses [...].
+    # shellcheck disable=SC2016 # sed matches a literal PHP variable name
+    version=$(src_framed sh -c 'sudo -n cat "$1" && printf "\n%s\n" .complete' _ "$SRC_HTML/version.php" | sed -nE \
+      -e 's/^(\$OC_Version[[:space:]]*=[[:space:]]*)array\(([^()]*)\);$/\1[\2];/' \
+      -e 's/^\$OC_Version[[:space:]]*=[[:space:]]*\[([0-9]+),[[:space:]]*([0-9]+),[[:space:]]*([0-9]+),[[:space:]]*([0-9]+)\];$/\1.\2.\3.\4/p') || die 'could not read the installed Nextcloud version'
+    [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || die 'no version in the installed Nextcloud tree'
+    # shellcheck disable=SC2016  # expanded by the source host shell
+    image=$(src_framed sh -c 'docker inspect --format "$1" "$2" && printf "%s\n" .complete' _ '{{.Config.Image}}' nextcloud) || die 'could not read the source image'
+    version_string=$(source_image_tag "$image")
+    [ -n "${version_string%-apache}" ] || die 'no version in the source image'
+    printf '%s\n' "${version_string%-apache}" >"$dir/version-string-source.txt"
+    printf 'installed=true maintenance=false needsDbUpgrade=false version=%s\n' "$version" >"$dir/status-source.txt"
+  else
+    log "status.php of the original (curl inside its container)"
+    local status
+    # shellcheck disable=SC2016  # expanded by the source host shell
+    status=$(src_framed sh -c 'docker exec "$@" && printf "\n%s\n" .complete' _ \
+      nextcloud curl -fsS http://localhost/status.php | status_fields) || die 'could not read source status.php'
+    [[ "$status" =~ ^installed=(true|false)\ maintenance=(true|false)\ needsDbUpgrade=(true|false)\ version=[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || die 'invalid source status.php'
+    printf '%s\n' "$status" >"$dir/status-source.txt"
+  fi
+  cat "$dir/status-source.txt"
+
+  tries=$(src_tries)
+  for ((n = 1; n <= tries; n++)); do
+    if dump_snapshot "$dir"; then break; fi
+    [ "$n" -lt "$tries" ] || die 'could not read a coherent source database snapshot'
+    log "database: retrying with a fresh snapshot (attempt $((n + 1)))"
+    sleep 2
+  done
 
   # ---- html state
   log "html volume: whole-tree hash list (minus data/ and the lock), then the state tar (${HTML_STATE_PATHS[*]})"
-  src_htmlhashes >"$dir/html-tree.sha"
-  src_htmlmodes >"$dir/html-modes.txt"
-  html_state "$dir/html-state.tar" || die "the html state kept changing"
-  local h2
-  h2=$(src_htmlhashes | shasum -a 256 | cut -c1-64)
-  [ "$h2" = "$(shasum -a 256 <"$dir/html-tree.sha" | cut -c1-64)" ] || die "the html tree changed while it was read; run dump again"
-  tar_list "$dir/html-state.tar" "$dir/html-state.sha" >"$WORK/hs.out"
-  # every file in the state tar must equal the tree hash list's entry for that path
-  local bad
-  bad=$(awk 'NR == FNR { a[substr($0, 67)] = substr($0, 1, 64); next } { p = "./" substr($0, 67); if (!(p in a) || a[p] != substr($0, 1, 64)) bad++ } END { print bad + 0 }' "$dir/html-tree.sha" "$dir/html-state.sha")
-  [ "$bad" = 0 ] || die "$bad file(s) in the html state tar differ from the tree hash list"
+  html_state "$WORK/html-state.tar" || die "could not read a consistent html state archive"
+  mv "$WORK"/html-*.sha "$WORK/html-modes.txt" "$WORK/html-state.tar" "$dir/"
   chmod 600 "$dir"/html-*.sha "$dir"/html-modes.txt "$dir/html-state.tar"
   log "html: $(wc -l <"$dir/html-tree.sha" | tr -d ' ') files and links in the tree list; state tar $(cut -d' ' -f1 "$WORK/hs.out") files (after $HTML_ATTEMPTS attempt(s), state hash $(cut -c1-16 <<<"$HTML_STATE_HASH"))"
 
   # ---- data directory manifest
-  log "data directory: manifest of every file by SHA-256 (streamed, nothing stored but the list; the three log files are left out)"
+  log "data directory: manifest of every file by SHA-256 (only the list kept; the three log files are left out)"
   data_manifest "$dir" || die "the data directory kept changing"
   chmod 600 "$dir/data-manifest.sha"
   local logs
   # shellcheck disable=SC2016  # expanded by the remote shell
-  logs=$(src_run sudo -n sh -c 'cd "$1" && for f in nextcloud.log nextcloud.log.*; do [ -f "$f" ] && stat -c %s "$f"; done | awk "{ n++; s += \$1 } END { print n + 0, s + 0 }"' _ "$SRC_DATA")
+  logs=$(src_framed sudo -n bash -o pipefail -c 'cd "$1" && for f in nextcloud.log nextcloud.log.*; do
+    if [ -f "$f" ]; then stat -c %s "$f" || exit; fi
+  done | awk "{ n++; s += \$1 } END { print n + 0, s + 0 }" && printf "%s\n" .complete' _ "$SRC_DATA") || die 'could not read the excluded log counts'
+  [[ "$logs" =~ ^[0-9]+\ [0-9]+$ ]] || die 'invalid excluded log counts'
   log "data: $DATA_FILES files, $DATA_DIRS directories, $DATA_BYTES bytes (after $DATA_ATTEMPTS attempt(s), state $DATA_STATE_HASH); log files left out (count bytes): $logs"
 
   {
     echo "dumped_at=$(date -u +%FT%TZ)"
-    echo "role_len=${#role}"
+    echo "role_len=$(cat "$WORK/role.len")"
     echo "dump.sha256=$(shasum -a 256 <"$dir/nextcloud.dump" | cut -c1-64)"
     echo "roles.sha256=$(shasum -a 256 <"$dir/roles.sql" | cut -c1-64)"
     echo "html-state.sha256=$(shasum -a 256 <"$dir/html-state.tar" | cut -c1-64)"
@@ -319,7 +380,11 @@ cmd_dump() {
     echo "data.dirs=$DATA_DIRS"
     echo "data.bytes=$DATA_BYTES"
     echo "data.logs=$logs"
-  } >>"$rec"
+  } >"$rec"
+  for artifact in "$dir"/*; do
+    [ "$artifact" = "$rec" ] || mv -f -- "$artifact" "$dest/"
+  done
+  mv -f -- "$rec" "$dest/"
   log "dump finished in $(($(now) - t0)) s"
 }
 
