@@ -123,6 +123,7 @@ jobs:
           # shape to load the complete play composition.
           printf '%s\n' '---' > group_vars/secrets.yaml
           ansible-playbook --syntax-check run.yaml
+          ./tests/check-assert-expressions.py
           ansible-playbook tests/routeros-firewall-policy.yaml
           ansible-playbook tests/docker-host-startup.yaml
           ./tests/docker-host-storage.sh
