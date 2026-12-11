@@ -73,11 +73,8 @@ check_compose_file() {
     done < <(
       yq -r '
         explode(.) | .services[strenv(MOUNT_SERVICE)].volumes // [] | .[] |
-        (if tag == "!!str" then
-          "short\t" + .
-        else
-          "long\t" + (.type // "") + "\t" + (.source // "") + "\t" + (.bind.propagation // "")
-        end)
+        ((select(tag == "!!str") | "short\t" + .),
+         (select(tag == "!!map") | "long\t" + (.type // "") + "\t" + (.source // "") + "\t" + (.bind.propagation // "")))
       ' "${compose_file}"
     )
   done
