@@ -156,8 +156,7 @@ check_compose_routers() {
     mapfile -t label_lines < <(
       yq -r '
         explode(.) | .services[strenv(TRAEFIK_SERVICE)].labels // []
-        | (if type == "!!map" then to_entries | map(.key + "=" + (.value | to_string)) else . end)
-        | .[]?
+        | ((select(tag == "!!map") | to_entries | .[] | .key + "=" + (.value | to_string)), (select(tag == "!!seq") | .[]))
       ' "${compose_file}"
     )
 
