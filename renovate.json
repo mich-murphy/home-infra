@@ -113,10 +113,35 @@
       "automerge": true
     },
     {
+      "description": "Group routine Docker digest updates into one automerged PR",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchUpdateTypes": [
+        "digest"
+      ],
+      "groupName": "docker digests"
+    },
+    {
+      "description": "Group LinuxServer.io patch and rebuild updates into one automerged PR",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "/^(gh|ls)cr\\.io\\/linuxserver\\//"
+      ],
+      "matchUpdateTypes": [
+        "patch",
+        "digest"
+      ],
+      "groupName": "linuxserver images"
+    },
+    {
       "description": "Private trackers whitelist exact qBittorrent client versions. Manually approve image updates, including digest-only updates, after checking each tracker's allowed-client list",
       "matchPackageNames": [
         "/^(gh|ls)cr\\.io\\/linuxserver\\/qbittorrent/"
       ],
+      "groupName": null,
       "automerge": false,
       "dependencyDashboardApproval": true
     }
