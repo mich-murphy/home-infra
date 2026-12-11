@@ -5,6 +5,7 @@ on:
     branches:
       - main
     paths:
+      - "ansible/group_vars/docker.yaml"
       - "docker/**"
       - "network/**"
       - "scripts/check-portainer-drift.sh"
@@ -12,6 +13,7 @@ on:
       - "tests/traefik-policy.sh"
       - "tests/docker-image-and-isolation.sh"
       - "tests/docker-mounts.sh"
+      - "tests/docker-firewall-contract.sh"
       - "tests/fixtures/**"
       - "docs/docker-hardening.md"
       - "docs/docker-deployment.md"

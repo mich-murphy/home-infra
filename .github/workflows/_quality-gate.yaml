@@ -97,6 +97,7 @@ jobs:
             tests/traefik-policy.sh
             tests/docker-image-and-isolation.sh
             tests/docker-mounts.sh
+            tests/docker-firewall-contract.sh
           nix shell .#docker-compose .#portainer-drift-tools --command bash -euo pipefail <<'SCRIPT'
           scripts/check-portainer-drift.sh --source-only
           # The hardening check renders and validates every Compose file once.
@@ -104,6 +105,7 @@ jobs:
           tests/traefik-policy.sh
           tests/docker-image-and-isolation.sh
           tests/docker-mounts.sh
+          tests/docker-firewall-contract.sh
           SCRIPT
       - name: Run Ansible helper tests
         if: inputs.check == 'ansible'
