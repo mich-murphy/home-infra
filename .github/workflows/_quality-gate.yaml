@@ -93,11 +93,13 @@ jobs:
         run: |
           nix shell .#shellcheck --command shellcheck \
             scripts/check-portainer-drift.sh \
-            tests/docker-hardening.sh
+            tests/docker-hardening.sh \
+            tests/traefik-policy.sh
           nix shell .#docker-compose .#portainer-drift-tools --command bash -euo pipefail <<'SCRIPT'
           scripts/check-portainer-drift.sh --source-only
           # The hardening check renders and validates every Compose file once.
           tests/docker-hardening.sh
+          tests/traefik-policy.sh
           SCRIPT
       - name: Run Ansible helper tests
         if: inputs.check == 'ansible'

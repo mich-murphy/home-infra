@@ -9,6 +9,7 @@ on:
       - "network/**"
       - "scripts/check-portainer-drift.sh"
       - "tests/docker-hardening.sh"
+      - "tests/traefik-policy.sh"
       - "tests/fixtures/**"
       - "docs/docker-hardening.md"
       - "docs/docker-deployment.md"
