@@ -37,7 +37,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: redis
-          image: redis:8.12.0@sha256:56a1737794e36c3ebe8a4544a8ab421af3ab1a6488fb2238aec228c404933fed
+          image: redis:8.12.2@sha256:ff2d5c1a874e9405c678240a9ba675906e78947d50cd564d34bcf6ba4c6125da
           # Compose runs --appendonly yes on a volume. Here nothing is persisted:
           # the keys are cache, locks and sessions, all with a TTL. With persistence off no /data
           # volume is needed: the pod ran with a read-only root and no volume there (tested on dev).

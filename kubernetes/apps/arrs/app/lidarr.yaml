@@ -53,7 +53,7 @@ spec:
       containers:
         - name: lidarr
           # The running original and `main` are at ls51; this branch's Compose file still says ls50.
-          image: ghcr.io/linuxserver/lidarr:3.1.6.5079-ls51@sha256:3f8b3852b29be71c5cc3d070350d9993931323c96d0fadfbc64235794b3fc1af
+          image: ghcr.io/linuxserver/lidarr:3.1.6.5079-ls52@sha256:d5d36bde027db0f0a220998405133b91f2e0bb72126a581677457c05a251d6e4
           # The image's s6 init needs root and capabilities. This is the command its service
           # script ends in (the process seen on the original), started directly as 1215.
           command: [/app/lidarr/bin/Lidarr, -nobrowser, -data=/config]

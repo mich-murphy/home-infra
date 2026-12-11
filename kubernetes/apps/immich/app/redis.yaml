@@ -37,7 +37,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: redis
-          image: docker.io/valkey/valkey:9.0.1@sha256:546304417feac0874c3dd576e0952c6bb8f06bb4093ea0c9ca303c73cf458f63
+          image: docker.io/valkey/valkey:9.2.2@sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91
           # Job queues and cache only. Compose has no volume either (its snapshots land in the
           # container layer and are lost with it), so nothing is persisted here.
           command: [valkey-server, --save, "", --appendonly, "no"]

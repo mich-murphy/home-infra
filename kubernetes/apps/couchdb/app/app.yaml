@@ -9,7 +9,7 @@ data:
   # Mounted in default.d because local.d must stay writable (see StatefulSet).
   10-identity.ini: |
     [couchdb]
-    uuid = 0485a02a451182dd559cc89702cef510
+    uuid = 0d50138a5db0a5ee7f4c9383e0a68e07
 
     # Same CORS policy as the Traefik middleware obsidiancors in Compose.
     [chttpd]
@@ -60,7 +60,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: couchdb
-          image: couchdb:3.5.3@sha256:0ba6b4b8dd823232185fa2c7de04634b925be62f97c9b7cbece7dd9119470e17
+          image: apache/couchdb:3.5.4@sha256:6cb63898552342c82e4d15f2cd9a567bb79f6c45c12154959aad881766c71dc5
           env:
             - name: COUCHDB_USER
               value: admin
