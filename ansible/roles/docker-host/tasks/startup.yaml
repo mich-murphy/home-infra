@@ -23,8 +23,6 @@
   loop_control:
     label: "{{ item.local_path }}"
 
-# Do not use Requires= or RequiresMountsFor=: idle-expiring automounts can
-# deactivate their .mount units and propagate the stop to Docker.
 - name: Request and wait for workload NFS mount jobs before Docker starts
   ansible.builtin.copy:
     dest: /etc/systemd/system/docker.service.d/20-nfs-mounts.conf
