@@ -72,11 +72,8 @@ collect_compose_ports() {
       done < <(
         yq -r '
           explode(.) | .services[strenv(CONTRACT_SERVICE)].ports // [] | .[] |
-          (if tag == "!!str" or tag == "!!int" then
-            "short\t" + (. | to_string) + "\t\t"
-          else
-            "long\t" + ((.published // "") | to_string) + "\t" + (.host_ip // "") + "\t" + (.protocol // "tcp")
-          end)
+          ((select(tag == "!!str" or tag == "!!int") | "short\t" + (. | to_string) + "\t\t"),
+           (select(tag == "!!map") | "long\t" + ((.published // "") | to_string) + "\t" + (.host_ip // "") + "\t" + (.protocol // "tcp")))
         ' "${compose_file}"
       )
     done
