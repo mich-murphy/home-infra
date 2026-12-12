@@ -107,7 +107,6 @@ stack to `/srv/init`. Portainer deploys the stacks in
 | `miniflux` | Miniflux, PostgreSQL |
 | `couchdb` | CouchDB for Obsidian sync |
 | `audiobookshelf` | Audiobookshelf |
-| `wallabag` | Wallabag, MariaDB, Redis |
 | `pinchflat` | Pinchflat |
 | `beszel` | Beszel monitoring hub |
 

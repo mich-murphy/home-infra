@@ -27,7 +27,6 @@
         "/^ghcr\\.io\\/immich-app\\//",
         "/^hashicorp\\/terraform$/",
         "/^local$/",
-        "/^mariadb$/",
         "/^miniflux\\/miniflux$/",
         "/^onepassword$/",
         "/^postgres$/",
