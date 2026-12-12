@@ -1,0 +1,12 @@
+---
+# Nothing on the network uses IPv6 through the router: Tailscale paths are
+# IPv4, no node advertises IPv6 routes, and the router hands out no prefix.
+# Turning it off removes the IPv6 attack surface (for example CVE-2026-139281).
+# RouterOS keeps an existing SLAAC configuration until the next reboot:
+# https://help.mikrotik.com/docs/spaces/ROS/pages/103841817/IP+Settings
+- name: Disable IPv6 system-wide
+  community.routeros.api_modify:
+    path: ipv6 settings
+    handle_absent_entries: ignore
+    data:
+      - disable-ipv6: true
