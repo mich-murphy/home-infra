@@ -8,6 +8,10 @@
   ansible.builtin.import_tasks: services.yaml
   tags: [services]
 
+- name: Disable IPv6 (unused on this network)
+  ansible.builtin.import_tasks: ipv6.yaml
+  tags: [ipv6]
+
 - name: Out-of-band management port (off the bridge, own /30)
   ansible.builtin.import_tasks: oob.yaml
   tags: [oob]

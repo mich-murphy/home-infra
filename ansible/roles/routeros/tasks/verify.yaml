@@ -388,6 +388,7 @@
     - tool mac-server
     - tool mac-server mac-winbox
     - ip neighbor discovery-settings
+    - ipv6 settings
   register: _routeros_verify_hardening
   check_mode: false
 
@@ -443,7 +444,8 @@
       - (_routeros_verify_hardening.results[3].msg | first)['allowed-interface-list'] == routeros_mgmt_interface_list
       - (_routeros_verify_hardening.results[4].msg | first)['allowed-interface-list'] == routeros_mgmt_interface_list
       - (_routeros_verify_hardening.results[5].msg | first)['discover-interface-list'] == routeros_mgmt_interface_list
-    fail_msg: LAN DNS record or MGMT-only MAC server / discovery settings are wrong.
+      - (_routeros_verify_hardening.results[6].msg | first)['disable-ipv6'] | bool
+    fail_msg: LAN DNS record, MGMT-only MAC server / discovery settings, or disabled IPv6 are wrong.
   vars:
     _dns: >-
       {{
