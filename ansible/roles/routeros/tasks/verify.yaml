@@ -1,4 +1,13 @@
 ---
+- name: Verify RouterOS meets the minimum safe version
+  ansible.builtin.assert:
+    that:
+      - routeros_version_is_patched | bool
+    fail_msg: >-
+      RouterOS {{ routeros_version }} is older than {{ routeros_min_version_long_term }}
+      (long-term) or {{ routeros_min_version_stable }} (stable), which fix
+      CVE-2026-139281, CVE-2026-99362 and CVE-2026-99744.
+
 - name: Verify OOB address exists
   community.routeros.api:
     path: ip address

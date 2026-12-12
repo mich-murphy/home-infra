@@ -41,7 +41,8 @@ ansible-playbook run.yaml --vault-password-file .vaultpass --limit routeros
 
 The run ends with read-only checks. To run only those checks, add
 `--tags verify`. To test the firewall rule derivation without the router, run
-`ansible-playbook tests/routeros-firewall-policy.yaml`.
+`ansible-playbook tests/routeros-firewall-policy.yaml`. To test the version
+check, run `ansible-playbook tests/routeros-version.yaml`.
 
 The strict configuration enforces these rules:
 
@@ -58,6 +59,8 @@ The strict configuration enforces these rules:
 - `*.local.elmurphy.com` resolves to docker-host's SRV address on the LAN.
   MGMT, DFLT, and KDS can reach it on TCP 443.
 - `tasks/baseline.yaml` fails the run if a required default rule is missing.
+- The checks fail if RouterOS is older than `routeros_min_version_long_term`
+  on the long-term channel or `routeros_min_version_stable` otherwise.
 
 `ether6` is the untagged DFLT access port, not a MGMT fallback. After you
 change it, connect a client and confirm a DFLT lease, internet access, the

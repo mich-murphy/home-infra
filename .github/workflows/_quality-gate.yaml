@@ -126,6 +126,7 @@ jobs:
           ./tests/check-assert-expressions.py
           ansible-playbook tests/routeros-firewall-policy.yaml
           ansible-playbook tests/docker-host-startup.yaml
+          ansible-playbook tests/routeros-version.yaml
           ./tests/docker-host-storage.sh
           ansible-lint
           SCRIPT
