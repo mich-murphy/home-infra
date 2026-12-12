@@ -28,11 +28,10 @@ and `KILL` for root-run entrypoints:
 - `miniflux`: `miniflux-db`
 - `nextcloud`: `nextcloud`, `nextcloud-cron`, `nextcloud-postgres`, `nextcloud-redis`
 - `plex`: `plex`, `tautulli`
-- `wallabag`: `wallabag`, `db`, `redis`
 
 Other additions:
 
-- `NET_BIND_SERVICE`: `audiobookshelf`, `wallabag`
+- `NET_BIND_SERVICE`: `audiobookshelf`
 - `SETPCAP`: `nextcloud-redis`
 
 ## Exceptions
