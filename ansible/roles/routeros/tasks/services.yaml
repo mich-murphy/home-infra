@@ -26,15 +26,14 @@
   community.routeros.api_modify:
     path: ip service
     handle_absent_entries: ignore
-    data:
-      - name: ssh
-        address: "{{ routeros_mgmt_admin_sources }}"
-      - name: winbox
-        address: "{{ routeros_mgmt_admin_sources }}"
-      - name: api-ssl
-        address: "{{ routeros_mgmt_admin_sources }}"
-      - name: www-ssl
-        address: "{{ routeros_mgmt_admin_sources }}"
+    data: "{{ _routeros_mgmt_services | from_yaml }}"
+  vars:
+    # The source field is address before RouterOS 7.24 and available-from after.
+    _routeros_mgmt_services: |
+      {% for name in ['ssh', 'winbox', 'api-ssl', 'www-ssl'] %}
+      - name: {{ name }}
+        {{ routeros_ip_service_source_key }}: "{{ routeros_mgmt_admin_sources }}"
+      {% endfor %}
 
 # Layer-2 management (MAC-Winbox, MAC ping/telnet) and neighbour discovery
 # answer only on MGMT (raw bridge, untagged VLAN 1) and OOB, not on the routed

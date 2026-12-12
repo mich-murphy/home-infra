@@ -1,0 +1,18 @@
+---
+# Runs first and on every tag: services.yaml picks the ip service field name
+# from the version, and verify.yaml checks it against the minimum safe release.
+- name: Read the RouterOS version
+  community.routeros.api:
+    path: system resource
+  register: _routeros_system_resource
+  check_mode: false
+
+- name: Record the RouterOS version
+  ansible.builtin.set_fact:
+    routeros_version: "{{ (_routeros_system_resource.msg | select('mapping') | first).version }}"
+
+- name: Assert the RouterOS version string is recognised
+  ansible.builtin.assert:
+    that:
+      - routeros_version is match('[0-9]+[.][0-9]+')
+    fail_msg: "Unrecognised RouterOS version string: {{ routeros_version }}"

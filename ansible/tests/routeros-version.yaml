@@ -1,0 +1,32 @@
+---
+- name: Test the RouterOS version gate and ip service field name
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../../network/inventory.yaml
+    - ../group_vars/routeros.yaml
+  tasks:
+    - name: Classify RouterOS version strings
+      vars:
+        routeros_version: "{{ item.version }}"
+      ansible.builtin.assert:
+        that:
+          - (routeros_version_is_patched | bool) == item.patched
+          - routeros_ip_service_source_key == item.key
+        fail_msg: >-
+          {{ item.version }}: patched={{ routeros_version_is_patched }},
+          key={{ routeros_ip_service_source_key }}
+      loop:
+        - { version: "7.23.1 (stable)", patched: false, key: address }
+        - { version: "7.24 (stable)", patched: false, key: available-from }
+        - { version: "7.24.7 (long-term)", patched: false, key: available-from }
+        - { version: "7.24.8 (long-term)", patched: true, key: available-from }
+        - { version: "7.25 (stable)", patched: false, key: available-from }
+        - { version: "7.25.2 (stable)", patched: false, key: available-from }
+        - { version: "7.25rc1 (testing)", patched: false, key: available-from }
+        - { version: "7.25.3 (stable)", patched: true, key: available-from }
+        - { version: "7.26rc2 (testing)", patched: true, key: available-from }
+        - { version: "7.26", patched: true, key: available-from }
+      loop_control:
+        label: "{{ item.version }}"

@@ -61,6 +61,33 @@ routeros_router_admin_sources:
   - "{{ routeros_oob_subnet }}" # out-of-band port can always manage the router
 routeros_mgmt_admin_sources: "{{ routeros_router_admin_sources | join(',') }}"
 
+# Oldest RouterOS releases that fix CVE-2026-139281 (IPv6 conntrack firewall
+# bypass), CVE-2026-99362 and CVE-2026-99744, released 2026-12-07:
+# https://forum.mikrotik.com/t/7-25-3-stable-is-released/274980
+# https://forum.mikrotik.com/t/7-24-8-long-term-is-released/274979
+routeros_min_version_long_term: "7.24.8"
+routeros_min_version_stable: "7.25.3"
+
+# tasks/version.yaml sets routeros_version from /system resource. RouterOS
+# reports strings such as "7.25.3 (stable)" and "7.26rc2 (testing)", which the
+# version test can't compare, so keep only the leading numeric part.
+routeros_version_number: "{{ routeros_version | regex_search('^[0-9]+([.][0-9]+)*') }}"
+# Patched means at least the stable fix, or at least the long-term fix within
+# the long-term minor series (7.25.0 to 7.25.2 are not patched).
+routeros_version_is_patched: >-
+  {{
+    routeros_version_number is version(routeros_min_version_stable, '>=')
+    or (
+      routeros_version_number is version(routeros_min_version_long_term, '>=')
+      and routeros_version_number is version(
+        routeros_min_version_long_term.split('.')[0] ~ '.' ~ ((routeros_min_version_long_term.split('.')[1] | int) + 1),
+        '<')
+    )
+  }}
+# community.routeros 3.22.0 renamed the ip service field address to
+# available-from for RouterOS 7.24 and later, and rejects the old name there.
+routeros_ip_service_source_key: "{{ 'available-from' if routeros_version_number is version('7.24', '>=') else 'address' }}"
+
 # Routed management access stays explicit; this is not a blanket bypass.
 routeros_admin_sources:
   - "{{ routeros_mgmt_subnet }}"
