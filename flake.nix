@@ -3,11 +3,13 @@
 
   inputs = {
     nixpkgs.url = "https://flakehub.com/f/NixOS/nixpkgs/0.2605.1005841";
+    skills.url = "github:mich-murphy/skills/80a99886cb511e73741d576b12b6256df31e6c41";
   };
 
   outputs = {
     self,
     nixpkgs,
+    skills,
   }: let
     allSystems = [
       "x86_64-linux"
@@ -58,7 +60,10 @@
         ];
       };
   in {
-    packages = forAllSystems ({pkgs, ...}: {
+    packages = forAllSystems ({
+      pkgs,
+      system,
+    }: {
       actionlint = pkgs.actionlint;
       ansible-lint = ansibleToolingFor pkgs;
       ast-grep = pkgs.ast-grep;
@@ -66,17 +71,7 @@
       portainer-drift-tools = pkgs.yq-go;
       shellcheck = pkgs.shellcheck;
       terraform-ci = terraformCiFor pkgs;
-      vale = pkgs.vale.withStyles (s: [
-        (s.google.overrideAttrs {
-          version = "0.7.2";
-          src = pkgs.fetchFromGitHub {
-            owner = "vale-cli";
-            repo = "Google";
-            rev = "v0.7.2";
-            hash = "sha256-KYnVm9LthNrcPBRUYzIAptyBPP4FXbeAIYiajdBUB6Y=";
-          };
-        })
-      ]);
+      vale = skills.packages.${system}.vale;
       terraform-config-tools = pkgs.buildEnv {
         name = "terraform-config-tools";
         paths = [
