@@ -3,13 +3,11 @@
 
   inputs = {
     nixpkgs.url = "https://flakehub.com/f/NixOS/nixpkgs/0.2605.1005841";
-    skills.url = "github:mich-murphy/skills/17db6fc28aee1b6ce5715f2cab8a5d0a06b12237";
   };
 
   outputs = {
     self,
     nixpkgs,
-    skills,
   }: let
     allSystems = [
       "x86_64-linux"
@@ -71,7 +69,6 @@
       portainer-drift-tools = pkgs.yq-go;
       shellcheck = pkgs.shellcheck;
       terraform-ci = terraformCiFor pkgs;
-      vale = skills.packages.${system}.vale;
       terraform-config-tools = pkgs.buildEnv {
         name = "terraform-config-tools";
         paths = [
@@ -97,7 +94,6 @@
           self.packages.${system}.ast-grep
           self.packages.${system}.docker-compose
           self.packages.${system}.shellcheck
-          self.packages.${system}.vale
         ];
       };
     });

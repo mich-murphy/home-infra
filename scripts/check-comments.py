@@ -19,7 +19,6 @@ AST_GREP_SUPPRESSION = "ast-grep-" + "ignore"
 
 NON_AST_EXACT = {
     ".gitignore",
-    ".vale.ini",
     "prek.toml",
     "ansible/.ansible-lint",
     "ansible/roles/common/files/redact-cloud-init-tailscale-keys",
@@ -344,9 +343,9 @@ def run_self_tests() -> list[str]:
     expect_pass("tftpl-valid", check_non_ast_file("a.tftpl", "#cloud-config\n# https://example.com\nhostname: x\n"))
 
     expect_fail("toml-comment", check_non_ast_file("prek.toml", "# prose\na = 1\n"), "TOML")
-    expect_pass("toml-hash-in-string", check_non_ast_file("prek.toml", 'entry = "nix shell .#vale"\n'))
+    expect_pass("toml-hash-in-string", check_non_ast_file("prek.toml", 'entry = "nix shell .#actionlint"\n'))
 
-    expect_fail("ini-hash", check_non_ast_file(".vale.ini", "# prose\nVocab = X\n"), "comment rejected")
+    expect_fail("ini-hash", check_non_ast_file("a.ini", "# prose\nVocab = X\n"), "comment rejected")
     expect_fail("ini-semi", check_non_ast_file("ansible/ansible.cfg", "; prose\n[defaults]\n"), "comment rejected")
     expect_fail("gitignore-comment", check_non_ast_file(".gitignore", "# macOS\n.DS_Store\n"), "comment rejected")
     expect_fail("jsonc-comment", check_non_ast_file(".vscode/settings.json", '{\n  // note\n  "a": 1\n}\n'), "JSONC")
