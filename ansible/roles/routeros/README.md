@@ -39,6 +39,11 @@ cd ansible
 ansible-playbook run.yaml --vault-password-file .vaultpass --limit routeros
 ```
 
+Before you turn on the default-drop firewall rule, reserve a DHCP lease for
+`routeros_admin_station`, this Mac on MGMT. Without a reserved lease, the
+station can get a different address and lose management access, which
+locks you out of the router.
+
 The run ends with read-only checks. To run only those checks, add
 `--tags verify`. To test the firewall rule derivation without the router, run
 `ansible-playbook tests/routeros-firewall-policy.yaml`. To test the version
