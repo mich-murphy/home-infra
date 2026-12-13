@@ -30,7 +30,7 @@ jobs:
       - name: Check flake
         if: inputs.check == 'nix'
         run: nix flake check
-      - name: Lint docs
+      - name: Vale (Google developer documentation style)
         if: inputs.check == 'docs'
         run: git ls-files -z '*.md' | xargs -0 nix shell .#vale --command vale
       - name: Lint workflows
