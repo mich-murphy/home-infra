@@ -1,5 +1,4 @@
 ---
-# Order matters: reconcile reachability before hardening flips.
 - name: Read the RouterOS version (later tasks depend on it)
   ansible.builtin.import_tasks: version.yaml
   tags: [always]

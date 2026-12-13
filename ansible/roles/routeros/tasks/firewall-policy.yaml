@@ -7,9 +7,6 @@
     _routeros_qbittorrent_dstnat_policy: "{{ _routeros_qbittorrent_dstnat_policy_yaml | from_yaml }}"
   vars:
     _net: "{{ routeros_vlans | items2dict(key_name='name', value_name='subnet') }}"
-    # The defconf baseline (est/rel/untracked accept, invalid drop, ICMP, loopback,
-    # drop !LAN) sits above these rules and verify.yaml asserts it is present; the
-    # role does not duplicate it.
     _routeros_input_policy_yaml: |
       {% for interface in routeros_lan_input_interfaces %}
       - chain: input
@@ -66,8 +63,6 @@
       - chain: input
         action: drop
         comment: "INPUT DROP (managed: routeros role)"
-    # defconf fasttrack, est/rel/untracked accept, invalid drop and WAN-not-dstnat
-    # drop sit above these rules (asserted in verify.yaml).
     _routeros_forward_policy_yaml: |
       - chain: forward
         src-address: "{{ routeros_oob_subnet }}"
@@ -116,8 +111,6 @@
         dst-port: 443
         action: accept
         comment: "KDS -> Docker host media HTTPS (managed: routeros role)"
-      # *.local names resolve to the SRV address on the LAN (dns.yaml), including
-      # for tailnet clients whose MagicDNS forwards to the router.
       - chain: forward
         src-address: "{{ routeros_mgmt_subnet }}"
         dst-address: "{{ routeros_docker_host_srv_ip }}"
@@ -130,18 +123,11 @@
         dst-address: "{{ routeros_unifi_ctrl }}"
         action: accept
         comment: "SRV -> UniFi controller (managed: routeros role)"
-      # vzdump NFS to TrueNAS no longer crosses the router: Proxmox mounts it from
-      # its own SRV address (network.infrastructure.proxmox_nfs), see
-      # docs/proxmox-host.md.
       - chain: forward
         src-address: "{{ _net.gst }}"
         dst-address-list: internal
         action: drop
         comment: "GST drop internal routing (managed: routeros role)"
-      # Tailscale direct path between LAN nodes. Peers behind the same WAN IP
-      # first probe each other's LAN endpoints; without this, the default drop
-      # forces cross-VLAN tailnet traffic through a DERP relay. Placed after
-      # the OOB/DMZ/GST isolation drops, which therefore still apply.
       - chain: forward
         src-address-list: internal
         dst-address-list: internal
@@ -166,8 +152,6 @@
         action: drop
         comment: "DEFAULT DROP (managed: routeros role)"
       {% endif %}
-    # Send every KDS plain-DNS query to the filtering resolver handed out by
-    # DHCP. Redirecting to the router would use its unfiltered upstream.
     _routeros_kds_dns_policy_yaml: |
       {% set kds = routeros_vlans | selectattr('name', 'eq', 'kds') | first %}
       {% for protocol in ['udp', 'tcp'] %}

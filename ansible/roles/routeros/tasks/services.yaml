@@ -1,5 +1,4 @@
 ---
-# Disable cleartext/unused services and source-pin encrypted management.
 - name: Validate RouterOS management service sources
   ansible.builtin.assert:
     that:
@@ -16,29 +15,23 @@
         disabled: true
       - name: ftp
         disabled: true
-      - name: www # plain HTTP
+      - name: www
         disabled: true
-      - name: api # plain (cleartext) API; we use api-ssl only
+      - name: api
         disabled: true
 
-# Management is allowed from wired MGMT plus OOB.
 - name: Restrict encrypted management services to MGMT
   community.routeros.api_modify:
     path: ip service
     handle_absent_entries: ignore
     data: "{{ _routeros_mgmt_services | from_yaml }}"
   vars:
-    # The source field is address before RouterOS 7.24 and available-from after.
     _routeros_mgmt_services: |
       {% for name in ['ssh', 'winbox', 'api-ssl', 'www-ssl'] %}
       - name: {{ name }}
         {{ routeros_ip_service_source_key }}: "{{ routeros_mgmt_admin_sources }}"
       {% endfor %}
 
-# Layer-2 management (MAC-Winbox, MAC ping/telnet) and neighbour discovery
-# answer only on MGMT (raw bridge, untagged VLAN 1) and OOB, not on the routed
-# VLAN interfaces. LLDP to the APs still runs on the bridge ports, so PoE+
-# negotiation is unaffected.
 - name: MGMT interface-list
   community.routeros.api_modify:
     path: interface list

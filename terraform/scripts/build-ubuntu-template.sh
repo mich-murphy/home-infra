@@ -9,9 +9,6 @@ readonly FIRST_BOOT_TIMEOUT=${FIRST_BOOT_TIMEOUT:-900}
 readonly ISO_DIR=/var/lib/vz/template/iso
 readonly SNIPPET_DIR=/var/lib/vz/snippets
 readonly SNIPPET=ubuntu-template-builder.yml
-# The first boot and clones use these unless Terraform sets its own; keep them
-# equal to local.guest_dns in terraform/main.tf. Unset, Proxmox hands a guest
-# its own Tailscale-managed resolver and search domain.
 readonly NAMESERVER=10.77.1.1
 readonly SEARCHDOMAIN=home.arpa
 

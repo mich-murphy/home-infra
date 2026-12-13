@@ -1,7 +1,4 @@
 ---
-# Docker-published ports bypass UFW's INPUT policy and must be filtered before
-# Docker's own FORWARD rules.
-
 - name: Allowlist Docker published ports in DOCKER-USER
   ansible.builtin.blockinfile:
     path: /etc/ufw/after.rules

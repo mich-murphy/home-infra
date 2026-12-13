@@ -1,10 +1,8 @@
 #cloud-config
-# Proxmox vendor-data. No `users:` block: Proxmox user-data (ciuser+sshkeys) would shadow it.
 hostname: ${hostname}
 fqdn: ${hostname}
 manage_etc_hosts: true
 
-# root-only file keeps the auth key out of process args and cloud-init logs
 write_files:
   - path: /etc/tailscale/authkey
     owner: "root:root"
@@ -15,7 +13,6 @@ packages:
   - qemu-guest-agent
 runcmd:
   - systemctl enable --now qemu-guest-agent
-  # pinned vendor repo instead of curl | sh
   - . /etc/os-release && curl -fsSL "https://pkgs.tailscale.com/stable/$ID/$VERSION_CODENAME.noarmor.gpg" -o /usr/share/keyrings/tailscale-archive-keyring.gpg
   - . /etc/os-release && curl -fsSL "https://pkgs.tailscale.com/stable/$ID/$VERSION_CODENAME.tailscale-keyring.list" -o /etc/apt/sources.list.d/tailscale.list
   - apt-get update

@@ -24,12 +24,8 @@ jobs:
       - name: Cache Nix store
         uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
         with:
-          # Per-check keys: the gate jobs run in parallel and build different tools,
-          # so a single shared key would only ever persist the first job's store.
           primary-key: nix-${{ runner.os }}-${{ inputs.check }}-${{ hashFiles('flake.nix', 'flake.lock') }}
           restore-prefixes-first-match: nix-${{ runner.os }}-${{ inputs.check }}-
-          # Trim oversized stores before saving; GitHub evicts least-recently-used
-          # caches once the repo exceeds its 10GB total.
           gc-max-store-size-linux: 5G
       - name: Check flake
         if: inputs.check == 'nix'
@@ -100,7 +96,6 @@ jobs:
             tests/docker-firewall-contract.sh
           nix shell .#docker-compose .#portainer-drift-tools --command bash -euo pipefail <<'SCRIPT'
           scripts/check-portainer-drift.sh --source-only
-          # The hardening check renders and validates every Compose file once.
           tests/docker-hardening.sh
           tests/traefik-policy.sh
           tests/docker-image-and-isolation.sh
@@ -114,13 +109,10 @@ jobs:
             ansible/tests/docker-host-storage.sh
       - name: Lint Ansible
         if: inputs.check == 'ansible'
-        # galaxy install: role collections are not bundled with nixpkgs ansible
         run: |
           nix shell .#ansible-lint --command bash -euo pipefail <<'SCRIPT'
           cd ansible
           ansible-galaxy collection install -r requirements.yaml
-          # CI cannot decrypt the real vault; syntax-check needs only the file's
-          # shape to load the complete play composition.
           printf '%s\n' '---' > group_vars/secrets.yaml
           ansible-playbook --syntax-check run.yaml
           ./tests/check-assert-expressions.py

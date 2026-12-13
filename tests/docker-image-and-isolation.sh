@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Enforce immutable Docker image tag+digest pinning and forbid privileged or
-# host-namespace container settings across all Compose stacks.
 set -euo pipefail
 
 script_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -51,8 +49,6 @@ check_image_ref() {
   fi
 
   local tag=${last_segment#*:}
-  # Portainer EE publishes its supported release stream under the :lts tag
-  # pinned by digest; every other image must carry a versioned tag.
   if [[ ${label} == "init/portainer" && ${tag} == "lts" ]]; then
     return 0
   fi

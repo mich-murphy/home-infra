@@ -26,8 +26,6 @@
     state: present
   register: docker_apt_repository
 
-# The deb822 source above supersedes the one-line list left by earlier manual
-# installs; both present makes apt warn about duplicate targets.
 - name: Remove the legacy one-line Docker apt source
   ansible.builtin.file:
     path: /etc/apt/sources.list.d/docker.list
@@ -40,8 +38,6 @@
     state: present
     update_cache: "{{ docker_apt_repository.changed or docker_legacy_apt_list.changed }}"
     lock_timeout: 300
-    # On a fresh host, defer Docker's package post-install start until the
-    # role has prepared NFS and loaded the service dependencies.
     policy_rc_d: 101
 
 - name: Check installed Docker Engine package version

@@ -1,15 +1,4 @@
 #!/usr/bin/env bash
-# Check the cloud-init settings Terraform gives Proxmox guests.
-#
-# Proxmox fills an unset nameserver or search domain from its own resolv.conf,
-# which Tailscale owns, so every initialization block must set both. The reserved
-# physical DMZ is IPv4-only, so any future DMZ guest must not request IPv6.
-#
-# Vendor-data carries a Tailscale auth key, so nothing may render it to a local
-# file: a snippet is uploaded from source_raw with a root-only file_mode. A VM
-# names its snippets by literal volume ID, because a reference to the file
-# resource's id is unknown while the snippet is replaced, and the provider then
-# updates and reboots the VM.
 set -euo pipefail
 
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -23,8 +12,6 @@ for command in hcl2json jq; do
   fi
 done
 
-# Writes every resource in the .tf files below a directory to a JSON array of
-# {address, type, body}.
 tf_resources() {
   local dir=$1 out=$2 file
   : >"${out}.lines"
@@ -39,8 +26,6 @@ tf_resources() {
   jq -s '.' "${out}.lines" >"${out}"
 }
 
-# Prints one line per violation and fails if there is any. A dynamic block
-# cannot be checked statically, so it is a violation rather than skipped.
 check_config() {
   local dir=$1 resources=${tmp_dir}/resources.json
   if ! tf_resources "${dir}" "${resources}"; then
@@ -49,7 +34,6 @@ check_config() {
   fi
   jq -r '
     def filled: . != null and . != "" and . != [];
-    # The volume ID of every snippet Terraform uploads.
     [.[] | select(.type == "proxmox_virtual_environment_file"
                   and .body.content_type == "snippets")
      | .body.datastore_id as $store
@@ -77,7 +61,6 @@ check_config() {
                else "\($address): dns.servers must be set" end),
               (if (.domain | filled) then empty
                else "\($address): dns.domain must be set" end)),
-           # vendor_data_file_id, user_data_file_id and the like.
            ($init | to_entries[] | select(.key | endswith("_data_file_id"))
             | .key as $key | .value as $id
             | if ($id | type) != "string" or ($id | contains("${"))
@@ -85,7 +68,6 @@ check_config() {
               elif any($snippets[]; . == $id) then empty
               else "\($address): initialization.\($key) names no snippet Terraform uploads"
               end),
-           # vmbr1 is the reserved physical DMZ bridge.
            (if ([$body.network_device[]?.bridge] | index("vmbr1") != null)
             then
               (if ($init.ip_config // [] | length) == 0
@@ -131,7 +113,6 @@ for template in "${repo_root}"/terraform/*.tftpl; do
   fi
 done
 
-# A clone inherits its template's DNS wherever Terraform sets none.
 for script in "${repo_root}"/terraform/scripts/build-*-template.sh; do
   for option in --nameserver --searchdomain; do
     if ! grep -q -- "${option} " "${script}"; then
@@ -141,7 +122,6 @@ for script in "${repo_root}"/terraform/scripts/build-*-template.sh; do
   done
 done
 
-# Negative fixtures prove each rule fails on its own.
 expect_violation() {
   local name=$1 expected=$2 hcl=$3
   mkdir -p "${tmp_dir}/${name}"

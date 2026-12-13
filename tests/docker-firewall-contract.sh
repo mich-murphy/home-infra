@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Enforce that Compose published ports and pinned proxy-network IPs stay in sync
-# with Ansible's DOCKER-USER and UFW allowlists in ansible/group_vars/docker.yaml.
 set -euo pipefail
 
 script_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -48,7 +46,6 @@ collect_compose_ports() {
             proto=${rest##*/}
             rest=${rest%/*}
           fi
-          # Strip container port from the right: [host_ip:]host_port:container_port
           host_part=${rest%:*}
           host_ip=""
           if [[ ${host_part} == *:* ]]; then
@@ -130,8 +127,6 @@ check_contract() {
     failed=1
   fi
 
-  # Any UFW rule in firewall_allow_ports whose source IP falls inside the
-  # Docker proxy subnet (172.20.1.0/24) must be statically pinned in Compose.
   collect_compose_proxy_ips "${docker_dir}" | sort -u >"${work}/compose-proxy-ips"
   local allow_ip
   while IFS= read -r allow_ip; do

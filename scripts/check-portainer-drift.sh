@@ -39,7 +39,6 @@ fi
 tmp_dir=$(mktemp -d)
 trap 'rm -rf -- "${tmp_dir}"' EXIT
 
-# yq parses YAML (including quoted scalars); the shell only compares its output.
 yq -r '.stacks[]? | .name // ""' "${inventory}" | sort > "${tmp_dir}/inventory-names"
 yq -r '.stacks[]? | .compose_path // ""' "${inventory}" | sort > "${tmp_dir}/inventory-paths"
 
@@ -56,7 +55,6 @@ for field in names paths; do
   fi
 done
 
-# Paths in the inventory are repository-relative, as are the paths from find.
 while IFS= read -r compose_file; do
   printf '%s\n' "${compose_file#"${repo_root}/"}"
 done < <(

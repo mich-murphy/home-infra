@@ -1,6 +1,4 @@
 ---
-# Runs first and on every tag: services.yaml picks the ip service field name
-# from the version, and verify.yaml checks it against the minimum safe release.
 - name: Read the RouterOS version
   community.routeros.api:
     path: system resource

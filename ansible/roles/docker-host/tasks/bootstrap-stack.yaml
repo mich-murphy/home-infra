@@ -1,5 +1,4 @@
 ---
-# All bootstrap inputs are root-controlled, including the parent directory.
 - name: Ensure bootstrap source directory is root-controlled
   ansible.builtin.file:
     path: "{{ docker_bootstrap_dir }}"

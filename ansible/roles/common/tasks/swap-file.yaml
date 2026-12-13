@@ -28,7 +28,6 @@
   ansible.builtin.set_fact:
     root_fstype: "{{ (ansible_facts.mounts | selectattr('mount', 'eq', '/') | list | first).fstype }}"
 
-# Read-only query; must run in --check so later state decisions are accurate.
 - name: list active swap devices before migration
   ansible.builtin.command:
     cmd: swapon --show=NAME --noheadings
@@ -65,9 +64,6 @@
     - not target_swap.stat.exists
     - root_fstype != 'btrfs'
 
-# The replacement becomes available before any old swap is disabled. This is
-# essential when the old swapfile is full and cannot safely be faulted entirely
-# back into RAM.
 - name: enable target swapfile before migration
   ansible.builtin.command:
     cmd: "swapon {{ target_swapfile }}"

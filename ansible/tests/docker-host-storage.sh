@@ -22,7 +22,6 @@ elif [[ ${target} == /mnt/idle ]]; then
 elif [[ ${target} == /mnt/active && ${*} == *--fstab* ]]; then
   printf '%s\n' 'nas:/active nfs4'
 elif [[ ${target} == /mnt/active ]]; then
-  # Real findmnt lists both layers unless --uniq excludes the shadowed autofs.
   if [[ ${*} != *--uniq* ]]; then
     printf '%s\n' '/mnt/active systemd-1 autofs'
   fi

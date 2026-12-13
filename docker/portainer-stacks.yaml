@@ -1,8 +1,4 @@
 ---
-# Expected Portainer ownership; verify live controller state separately.
-# Every stack below is an ordinary Git-connected Portainer stack on the shared
-# repository source. The init stack is absent because Ansible bootstraps it
-# before Portainer exists.
 stacks:
   - name: arrs
     compose_path: docker/arrs/compose.yml

@@ -12,7 +12,6 @@ hooks = [
   { id = "check-case-conflict", priority = 10 },
   { id = "check-merge-conflict", priority = 10 },
   { id = "check-json", exclude = '^\.vscode/', priority = 10 },
-  # VS Code settings are JSONC (comments allowed).
   { id = "check-jsonc", files = '^\.vscode/.*\.json$', priority = 10 },
   { id = "check-yaml", priority = 10 },
   { id = "detect-private-key", priority = 10 },

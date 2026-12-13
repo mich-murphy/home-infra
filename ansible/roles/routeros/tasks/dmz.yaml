@@ -1,11 +1,10 @@
 ---
-# Disruptive: de-bridging ether2 moves vmbr1 guests into the DMZ subnet.
 - name: Find the DMZ port's bridge-port entry
   community.routeros.api:
     path: interface bridge port
     query: ".id interface WHERE interface == {{ routeros_dmz_port }}"
   register: _dmz_bridge_port
-  check_mode: false # query must run in --check so the loop resolves
+  check_mode: false
 
 - name: Remove the DMZ port from the production bridge (physical isolation)
   community.routeros.api:

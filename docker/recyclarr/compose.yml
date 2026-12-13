@@ -5,16 +5,8 @@ services:
     container_name: recyclarr
     security_opt:
       - no-new-privileges:true
-    # The image runs as a fixed non-root user (1000:1000) baked in at build
-    # time; it never re-execs as root or switches UID/GID, so it needs none
-    # of the CHOWN/SETUID/SETGID/DAC_OVERRIDE/FOWNER/KILL capabilities the
-    # other LinuxServer-style images in this repo retain. PUID/PGID are not
-    # supported by this image (confirmed in upstream docs); UID/GID mapping
-    # is only relevant for the config volume it privately owns, not shared
-    # media, so the image default is used as-is.
     cap_drop:
       - ALL
-    # Keep writable state and caches on the existing /config volume.
     read_only: true
     tmpfs:
       - /tmp
@@ -30,8 +22,6 @@ services:
       - RECYCLARR_STATE_DIR=/config/state
     volumes:
       - recyclarr-data:/config
-      # Portainer replaces the stack and repo directories on each re-clone.
-      # Bind their stable parent so each lookup reaches the current checkout.
       - type: bind
         source: /srv/portainer/portainer-compose-unpacker/stacks
         target: /portainer-stacks
@@ -39,7 +29,6 @@ services:
         bind:
           create_host_path: false
           recursive: disabled
-    # Keep the authenticated Recyclarr server private; no host port or router.
     restart: unless-stopped
 
 volumes:

@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Enforce Traefik static config, dynamic router allowlists, and Compose route
-# middleware invariants.
 set -euo pipefail
 
 script_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -34,8 +32,6 @@ is_valid_admin_tailnet_cidr() {
   if [[ ${cidr} == "10.77.1.0/24" ]]; then
     return 0
   fi
-  # Admin Tailscale devices must be pinned as individual /32 hosts inside
-  # Tailscale's CGNAT block (100.64.0.0/10: second octet 64..127).
   if [[ ${cidr} =~ ^100\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})/32$ ]]; then
     local o2=${BASH_REMATCH[1]}
     local o3=${BASH_REMATCH[2]}
@@ -90,7 +86,6 @@ check_dynamic_config() {
     return 1
   fi
 
-  # Check mgmt-and-tailnet-only middleware.
   local admin_ranges
   mapfile -t admin_ranges < <(yq -r '.http.middlewares["mgmt-and-tailnet-only"].ipAllowList.sourceRange[]?' "${file}")
   if [[ ${#admin_ranges[@]} -eq 0 ]]; then
@@ -106,7 +101,6 @@ check_dynamic_config() {
     done
   fi
 
-  # Check kds-media-only middleware excludes KDS/GST/DMZ and overbroad ranges.
   local kds_ranges
   mapfile -t kds_ranges < <(yq -r '.http.middlewares["kds-media-only"].ipAllowList.sourceRange[]?' "${file}")
   if [[ ${#kds_ranges[@]} -eq 0 ]]; then
@@ -124,8 +118,6 @@ check_dynamic_config() {
     done
   fi
 
-  # Every file-provider router (e.g. truenas) must enable TLS and restrict
-  # access with mgmt-and-tailnet-only.
   local routers router
   mapfile -t routers < <(yq -r '.http.routers | keys | .[]?' "${file}")
   for router in "${routers[@]}"; do
@@ -191,7 +183,6 @@ check_compose_routers() {
         failed=1
       fi
 
-      # Only the explicitly allowed KDS media routers may omit kds-media-only@file.
       case "${router_name}" in
         plex|jellyfin) continue ;;
       esac

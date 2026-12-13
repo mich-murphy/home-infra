@@ -13,7 +13,6 @@
     - name: Exercise production storage guards
       ansible.builtin.include_tasks: ../roles/docker-host/tasks/storage-state.yaml
 
-# Inventory names select local fixtures, not remote machines.
 - name: Reject wrong NFS sources and unknown automounters
   hosts: wrong:idle-wrong:foreign-autofs
   connection: local

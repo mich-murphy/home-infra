@@ -34,9 +34,6 @@
   loop_control:
     label: "{{ item.name }}"
 
-# Entries are removed from fstab only; active storage is never unmounted here.
-# Keep retired records explicit so an address or dataset cannot disappear from
-# fstab merely because the active list changed.
 - name: Remove explicitly retired NFS fstab entries
   ansible.builtin.lineinfile:
     path: /etc/fstab

@@ -1,28 +1,20 @@
-# macOS
 .DS_Store
 
-# claude
 .claude
 CLAUDE.md
 
-# nix
 .direnv
 
-# direnv (contains OP_SERVICE_ACCOUNT_TOKEN)
 .envrc
-# local secrets (contains TRUENAS_PASSWORD)
 .env
 
-# terraform
 .terraform
 terraform.tfstate
 terraform.tfstate.backup
 terraform.tfstate.*.backup
 *.tfvars
 *.tfvars.json
-# saved plans carry the same secrets as state
 *.tfplan
 
-# ansible
 .vaultpass
 ansible/.ansible/

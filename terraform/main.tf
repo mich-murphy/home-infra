@@ -10,18 +10,10 @@ locals {
   srv_vlan_id   = local.network_vlans.srv.id
   scp           = data.onepassword_item.proxmox.section_map["Terraform SCP"].field_map
   proxmox_creds = {
-    username = local.scp["scp username"].value
-    password = local.scp["scp password"].value
-    # Ephemeral/tagged single-use key for docker-host provisioning.
-    # The field is created manually in 1Password; Terraform only reads it.
+    username                       = local.scp["scp username"].value
+    password                       = local.scp["scp password"].value
     tailscale_auth_key_docker_host = local.scp["tailscale authkey"].value
   }
-  # Every cloud-init guest resolves through the router, the resolver RouterOS
-  # DHCP hands SRV and the DMZ (routeros_default_dns). Proxmox fills an unset
-  # nameserver or search domain from its own resolv.conf, which Tailscale owns,
-  # so a guest must set both or it inherits MagicDNS or the tailnet search
-  # domain. home.arpa is the special-use domain for home networks (RFC 8375).
-  # tests/terraform-cloud-init.sh fails any initialization block without both.
   guest_dns = {
     domain  = "home.arpa"
     servers = [local.network.mgmt.gateway]
@@ -43,8 +35,6 @@ provider "proxmox" {
   }
 }
 
-# Manually provisioned (no cloud-init); HBA passed through for ZFS.
-# prevent_destroy blocks accidental replacement while still allowing drift detection.
 resource "proxmox_virtual_environment_vm" "truenas" {
   vm_id           = 101
   name            = "truenas"
@@ -102,12 +92,6 @@ resource "proxmox_virtual_environment_vm" "truenas" {
   }
 }
 
-# Vendor-data carries the Tailscale auth key, so Terraform renders it in memory
-# and uploads it as a root-only snippet; nothing besides the git-ignored state
-# is written locally. The VMs name the snippet by its fixed volume ID, not this
-# resource's id, so replacing the snippet never plans a VM update. Do not add
-# create_before_destroy: the replacement has the same volume ID, so destroying
-# the old object would delete the new file.
 resource "proxmox_virtual_environment_file" "cloud_init_agents" {
   content_type = "snippets"
   datastore_id = "local"
@@ -209,13 +193,11 @@ resource "proxmox_virtual_environment_vm" "cloud_init_docker_host" {
     model       = "virtio"
     vlan_id     = local.srv_vlan_id
   }
-  # Intel iGPU passed through for Plex/Jellyfin hardware transcoding.
   hostpci {
     device = "hostpci0"
     id     = "0000:00:02.0"
     rombar = true
   }
-  # Zigbee/Z-Wave dongle pinned by host port (survives reboots better than vendor id).
   usb {
     host = "1-3"
     usb3 = true

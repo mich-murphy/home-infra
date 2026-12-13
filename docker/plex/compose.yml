@@ -1,6 +1,5 @@
 ---
 services:
-  # NOTE: visit https://<server-ip>:32400/web to setup new server
   plex:
     image: plexinc/pms-docker:1.43.6.11212-fa660d0cd@sha256:78be67b5a53da4ca21c9c78614486b9e54a39715f2c4eb558b451c7ff49e02ff
     container_name: plex
@@ -24,8 +23,6 @@ services:
       - PGID=1000
       - TZ=${TZ}
       - PLEX_CLAIM=${PLEX_CLAIM}
-      # Advertise the Traefik URL so plex.tv hands native clients (Plexamp,
-      # Google TV) a reachable connection; 32400 is not published.
       - ADVERTISE_IP=https://plex.local.elmurphy.com:443
     volumes:
       - plex-data:/config
