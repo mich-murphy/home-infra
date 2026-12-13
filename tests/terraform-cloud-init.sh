@@ -62,7 +62,10 @@ check_config() {
         (if ($body.source_raw // [] | length) == 1 then empty
          else "\($address): snippet must be uploaded from source_raw" end),
         (if ($body.file_mode // "" | test("^0?[0-7]00$")) then empty
-         else "\($address): snippet file_mode must be root-only" end)
+         else "\($address): snippet file_mode must be root-only" end),
+        (if (($body.lifecycle // []) | any(.create_before_destroy == true)) then
+           "\($address): snippet must not set create_before_destroy; replacement shares the volume ID so destroying the old object deletes the new file"
+         else empty end)
       elif .type == "proxmox_virtual_environment_vm" then
         ($body.dynamic // {} | keys[] | "\($address): dynamic \(.) block cannot be checked"),
         (($body.initialization // [])[] as $init
@@ -100,12 +103,33 @@ check_config() {
   fi
 }
 
+check_vendor_data_template() {
+  local template=$1
+  local first_line
+  IFS= read -r first_line <"${template}" || first_line=""
+  if [[ ${first_line} != "#cloud-config" ]]; then
+    echo "${template}: vendor-data template must start with #cloud-config"
+    return 1
+  fi
+  if grep -qE '^users:' "${template}"; then
+    echo "${template}: vendor-data template must not define users:; Proxmox user-data (ciuser/sshkeys) shadows it"
+    return 1
+  fi
+}
+
 failed=0
 
 if ! check_config "${repo_root}/terraform" >"${tmp_dir}/violations"; then
   sed 's/^/ERROR: /' "${tmp_dir}/violations" >&2
   failed=1
 fi
+
+for template in "${repo_root}"/terraform/*.tftpl; do
+  if ! check_vendor_data_template "${template}" >"${tmp_dir}/template-violations"; then
+    sed 's/^/ERROR: /' "${tmp_dir}/template-violations" >&2
+    failed=1
+  fi
+done
 
 # A clone inherits its template's DNS wherever Terraform sets none.
 for script in "${repo_root}"/terraform/scripts/build-*-template.sh; do
@@ -257,6 +281,37 @@ resource "proxmox_virtual_environment_vm" "guest" {
     }
   }
 }'
+
+expect_violation snippet-create-before-destroy 'must not set create_before_destroy' '
+resource "proxmox_virtual_environment_file" "vendor" {
+  content_type = "snippets"
+  datastore_id = "local"
+  file_mode    = "0600"
+  source_raw {
+    data      = "#cloud-config"
+    file_name = "vendor.yml"
+  }
+  lifecycle {
+    create_before_destroy = true
+  }
+}'
+
+expect_template_violation() {
+  local name=$1 expected=$2 content=$3
+  printf '%s\n' "${content}" >"${tmp_dir}/${name}.tftpl"
+  if check_vendor_data_template "${tmp_dir}/${name}.tftpl" >"${tmp_dir}/${name}.out"; then
+    echo "ERROR: expected template fixture ${name} to fail" >&2
+    failed=1
+  elif ! grep -q -- "${expected}" "${tmp_dir}/${name}.out"; then
+    echo "ERROR: template fixture ${name} failed without '${expected}'" >&2
+    failed=1
+  fi
+}
+
+expect_template_violation template-missing-header 'must start with #cloud-config' 'hostname: guest'
+expect_template_violation template-users-block 'must not define users:' '#cloud-config
+users:
+  - name: ansible'
 
 if [[ ${failed} -ne 0 ]]; then
   exit 1
