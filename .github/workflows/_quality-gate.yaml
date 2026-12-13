@@ -36,6 +36,17 @@ jobs:
       - name: Lint workflows
         if: inputs.check == 'actions'
         run: nix shell .#actionlint --command actionlint
+      - name: Test ast-grep comment rules
+        if: inputs.check == 'comments'
+        run: nix shell .#ast-grep --command ast-grep test --config config/ast-grep/sgconfig.yml --skip-snapshot-tests
+      - name: Lint comments with ast-grep
+        if: inputs.check == 'comments'
+        run: nix shell .#ast-grep --command ast-grep scan --config config/ast-grep/sgconfig.yml
+      - name: Lint non-AST comments, TODOs, and suppressions
+        if: inputs.check == 'comments'
+        run: |
+          scripts/check-comments.py --self-test
+          scripts/check-comments.py --all
       - name: Check Terraform formatting
         if: inputs.check == 'terraform'
         run: nix shell .#terraform-ci --command terraform-ci -chdir=terraform fmt -check -recursive

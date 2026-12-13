@@ -61,6 +61,7 @@
     packages = forAllSystems ({pkgs, ...}: {
       actionlint = pkgs.actionlint;
       ansible-lint = ansibleToolingFor pkgs;
+      ast-grep = pkgs.ast-grep;
       docker-compose = pkgs.docker-compose;
       portainer-drift-tools = pkgs.yq-go;
       shellcheck = pkgs.shellcheck;
@@ -98,6 +99,7 @@
           self.packages.${system}.portainer-drift-tools
           pkgs.alejandra
           self.packages.${system}.actionlint
+          self.packages.${system}.ast-grep
           self.packages.${system}.docker-compose
           self.packages.${system}.shellcheck
           self.packages.${system}.vale

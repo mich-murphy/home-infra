@@ -1,0 +1,14 @@
+id: no-comments-shell
+language: bash
+severity: error
+message: Comments are banned; encode the constraint or delete the comment.
+note: Rename, extract a function, put usage in usage(), or delete the comment. Allowed - a line-1 shebang, bare http(s) links, and scoped shellcheck directives with explicit SCnnnn codes (such as "# shellcheck disable=SC2086").
+rule:
+  kind: comment
+  not:
+    any:
+      - all:
+          - regex: '^#!'
+          - nthChild: 1
+      - regex: '^#\s*https?://\S+$'
+      - regex: '^#\s*shellcheck\s+disable=SC\d+(,SC\d+)*$'

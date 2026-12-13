@@ -1,0 +1,18 @@
+id: no-comments-shell
+valid:
+  - "echo hi"
+  - "#!/usr/bin/env bash\nset -euo pipefail"
+  - "# https://example.com/bug/42\necho hi"
+  - "# shellcheck disable=SC2086\necho $x"
+  - "# shellcheck disable=SC2086,SC2046\necho $x"
+  - "echo '# not a comment'"
+  - "echo \"a#b\""
+invalid:
+  - "# leading\necho hi"
+  - "echo hi # trailing"
+  - "# echo commented_out\necho hi"
+  - "echo hi\n#!/bin/sh"
+  - "#!/bin/sh\n# prose after the shebang\necho hi"
+  - "# shellcheck disable=all\necho $x"
+  - "# shellcheck disable=\necho $x"
+  - "# TODO remove workaround\necho hi"

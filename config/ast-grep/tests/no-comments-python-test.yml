@@ -1,0 +1,14 @@
+id: no-comments-python
+valid:
+  - "x = 1"
+  - "#!/usr/bin/env python3\nx = 1"
+  - "# https://docs.python.org/3/library/pickletools.html\nx = 1"
+  - "x = '# not a comment'"
+  - "\"\"\"module docstring\"\"\"\nx = 1"
+invalid:
+  - "# leading prose\nx = 1"
+  - "x = 1  # trailing"
+  - "x = 1  # noqa"
+  - "x = 1  # type: ignore"
+  - "# x = 2\nx = 1"
+  - "x = 1\n#!/usr/bin/env python3"
