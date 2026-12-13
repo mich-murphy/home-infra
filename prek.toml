@@ -45,14 +45,6 @@ hooks = [
     priority = 10,
   },
   {
-    id = "vale",
-    name = "vale: fix the flagged text to match the Google developer documentation style (CI enforces this)",
-    language = "system",
-    entry = "nix shell .#vale --command vale",
-    types = ["markdown"],
-    priority = 10,
-  },
-  {
     id = "ast-grep",
     name = "ast-grep comment rules",
     language = "system",
@@ -92,7 +84,7 @@ hooks = [
     name = "non-AST comment rules",
     language = "system",
     entry = "scripts/check-comments.py",
-    files = '(^(\.gitignore|\.vale\.ini|prek\.toml|\.vscode/.*\.json|ansible/\.ansible-lint|ansible/roles/common/files/redact-cloud-init-tailscale-keys)$|\.(tf|tftpl|ini|cfg|toml)$)',
+    files = '(^(\.gitignore|prek\.toml|\.vscode/.*\.json|ansible/\.ansible-lint|ansible/roles/common/files/redact-cloud-init-tailscale-keys)$|\.(tf|tftpl|ini|cfg|toml)$)',
     priority = 10,
   },
   {
