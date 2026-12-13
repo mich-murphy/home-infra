@@ -1,7 +1,6 @@
 ---
 docker_apt_architecture: amd64
 docker_apt_signing_key: https://download.docker.com/linux/ubuntu/gpg
-# Minimum safe Docker Engine version (29.10.1 fixes CVE-2026-135844 and CVE-2026-135124).
 docker_engine_min_version: "29.10.1"
 
 docker_packages:
@@ -14,7 +13,6 @@ docker_packages:
 docker_log_driver: json-file
 docker_log_max_size: 20m
 docker_log_max_file: 3
-# Keep containers running across dockerd restarts and Engine upgrades.
 docker_live_restore: true
 
 docker_image_prune_enabled: true
@@ -24,8 +22,6 @@ docker_image_prune_randomized_delay: 1h
 
 docker_external_interface: "{{ ansible_facts['default_ipv4']['interface'] }}"
 docker_bootstrap_dir: /srv/init
-# Host directory Portainer's Git stacks with "Enable relative path volumes"
-# clone into; entered as the stack's "Local filesystem path" in Portainer.
 docker_portainer_stacks_dir: /srv/portainer
 docker_bootstrap_containers:
   - docker-socket-proxy
@@ -36,12 +32,8 @@ docker_bootstrap_containers:
 pocket_id_encryption_key_dir: /etc/pocket-id
 pocket_id_encryption_key_path: "{{ pocket_id_encryption_key_dir }}/encryption-key"
 
-# Allow mount.nfs to retry after a late uplink or NAS, while bounding the
-# systemd job's mount command. Hard I/O retries on established mounts remain.
 nfs_mount_opts: "rw,vers=4.2,proto=tcp,hard,_netdev,retry=3,x-systemd.mount-timeout=240s,x-systemd.automount,x-systemd.idle-timeout=600,nofail"
 nfs_findmnt_command: findmnt
-# Explicit retired entries are removed from fstab without unmounting active data.
-# Do not add an entry until a real retired mount has been identified.
 nfs_retired_mounts: []
 nfs_mounts:
   - name: media

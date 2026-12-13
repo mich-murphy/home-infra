@@ -12,7 +12,6 @@ Proxmox VE
 ```
 
 The server has 32 GB of RAM, which limits VM sizing.
-`terraform/main.tf` sets each VM's CPU, memory, and disk.
 
 | Path | Contents |
 | --- | --- |
@@ -52,7 +51,6 @@ Terraform with `umask 077`:
 
 - Set the pinned MAC addresses in the ignored root `.envrc` as
   `TF_VAR_truenas_macaddr` and `TF_VAR_docker_host_macaddr`.
-- All three VMs use `prevent_destroy`.
 - VM 111 has `on_boot = false` and `started = false`. This isn't drift.
 - Start VM 111 before you run the `unifi` role or `terraform/network`, and stop
   it afterward.
@@ -110,8 +108,7 @@ stack to `/srv/init`. Portainer deploys the stacks in
 | `pinchflat` | Pinchflat |
 | `beszel` | Beszel monitoring hub |
 
-Pin images to SHA-256 digests, and follow the
-[Docker hardening policy](docs/docker-hardening.md). Other guides:
+Follow the [Docker hardening policy](docs/docker-hardening.md). Other guides:
 
 - [Recyclarr](docs/recyclarr.md)
 - [Media metadata](docs/media-metadata.md)

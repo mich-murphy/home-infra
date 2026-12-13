@@ -1,0 +1,13 @@
+id: no-comments-python
+language: python
+severity: error
+message: Comments are banned; encode the constraint or delete the comment.
+note: Rename, extract a helper, add a runtime assertion or test, or delete the comment. Allowed - a line-1 shebang and bare http(s) links.
+rule:
+  kind: comment
+  not:
+    any:
+      - all:
+          - regex: '^#!'
+          - nthChild: 1
+      - regex: '^#\s*https?://\S+$'

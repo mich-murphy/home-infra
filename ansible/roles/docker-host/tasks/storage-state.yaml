@@ -4,7 +4,6 @@
     argv:
       - "{{ nfs_findmnt_command | default('findmnt') }}"
       - -rn
-      # Ignore the shadowed autofs layer when its NFS mount is active.
       - --uniq
       - --output
       - TARGET,SOURCE,FSTYPE

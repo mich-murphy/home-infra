@@ -1,11 +1,4 @@
 ---
-# Recyclarr global settings. Loaded from RECYCLARR_CONFIG_DIR at server
-# startup. Local provider paths are relative to that directory.
-#
-# Registers docker/recyclarr/custom-formats/{radarr,sonarr} as local resource
-# providers, so their JSON files can be referenced by trash_id from
-# recyclarr.yml like any guide-provided custom format. Covers the two
-# bespoke "Dual Audio" formats, which TRaSH Guides does not publish.
 resource_providers:
   - name: local-radarr-cfs
     type: custom-formats

@@ -34,7 +34,6 @@
   loop: "{{ firewall_allow_ports | default([]) }}"
   notify: reload ufw
 
-# SSH stays reachable via tailscale0.
 - name: delete bare 22/tcp allow rule
   community.general.ufw:
     rule: allow

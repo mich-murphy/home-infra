@@ -1,0 +1,9 @@
+id: no-comments-nix
+language: nix
+severity: error
+message: Comments are banned; encode the constraint or delete the comment.
+note: Rename, extract a let binding, or encode the constraint in an assertion or check. Allowed - bare http(s) links.
+rule:
+  kind: comment
+  not:
+    regex: '^#\s*https?://\S+$'

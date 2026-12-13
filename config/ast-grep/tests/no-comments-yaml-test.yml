@@ -1,0 +1,18 @@
+id: no-comments-yaml
+valid:
+  - "a: 1"
+  - "# https://example.com/issue/123\na: 1"
+  - "steps:\n  - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n    with:\n      persist-credentials: false"
+  - "env:\n  # renovate: datasource=npm depName=renovate\n  RENOVATE_VERSION: 45.5.1"
+  - "# yaml-language-server: $schema=https://schemas.recyclarr.dev/v9/config-schema.json\n---\na: 1"
+  - "a: '# not a comment'"
+  - "run: |\n  # inside a block scalar\n  echo hi"
+invalid:
+  - "# leading prose\na: 1"
+  - "a: 1 # trailing"
+  - "# commented_out: true\na: 1"
+  - "# reference: https://example.com\na: 1"
+  - "# TODO fix later\na: 1"
+  - "steps:\n  - uses: actions/checkout@3d3c # pinned for safety"
+  - "with:\n  version: 1 # v1.0.0"
+  - "steps:\n  - run: echo hi\n    # v2"

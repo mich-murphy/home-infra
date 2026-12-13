@@ -1,5 +1,4 @@
 ---
-# Reconcile managed rules only; leave defconf/WAN rules alone.
 - name: Check the defconf baseline before relying on it
   ansible.builtin.import_tasks: baseline.yaml
 
@@ -135,8 +134,6 @@
         regex: ".*qBittorrent peers.*managed: routeros role.*"
     data: "{{ _routeros_qbittorrent_dstnat_policy }}"
 
-# defconf already masquerades out the WAN list (asserted in verify.yaml); remove
-# the role's duplicate, which never matched.
 - name: Remove the duplicate role-owned masquerade
   community.routeros.api_modify:
     path: ip firewall nat

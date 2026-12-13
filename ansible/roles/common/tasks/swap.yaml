@@ -19,7 +19,6 @@
   ansible.builtin.include_tasks: swap-none.yaml
   when: swap_mode == 'none'
 
-# skipped when there's no swap (also unprivileged LXCs can't write kernel sysctls)
 - name: remove legacy swappiness entry from sysctl.conf
   ansible.builtin.lineinfile:
     path: /etc/sysctl.conf

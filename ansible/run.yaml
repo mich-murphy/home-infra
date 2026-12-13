@@ -19,8 +19,6 @@
     - firewall
     - unifi
 
-# RB5009 config is pushed over the RouterOS API from localhost (no SSH/become);
-# connection params injected here via module_defaults, credentials from the vault.
 - name: configure routeros gateway
   hosts: routeros
   gather_facts: false
@@ -34,7 +32,6 @@
       password: "{{ routeros_api_password }}"
       port: "{{ routeros_api_port | default(omit) }}"
       tls: "{{ routeros_api_tls | default(true) }}"
-      # accepted risk: self-signed router cert, API reachable only on the MGMT VLAN
       validate_certs: false
   roles:
     - routeros

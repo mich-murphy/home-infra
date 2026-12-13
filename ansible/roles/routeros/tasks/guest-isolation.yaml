@@ -1,7 +1,4 @@
 ---
-# Without this, GST frames between AP 1 and AP 2 are switched in hardware and
-# never reach the router firewall. Only VLAN-tagged GST frames are matched, so
-# MGMT and the other VLANs keep hardware switching.
 - name: Send GST frames from AP ports to the switch CPU only
   community.routeros.api_modify:
     path: interface ethernet switch rule
@@ -14,7 +11,7 @@
       - switch: "{{ routeros_switch }}"
         ports: "{{ routeros_ap_ports | join(',') }}"
         vlan-id: "{{ routeros_guest_vlan.id }}"
-        redirect-to-cpu: true # 88E6393X rejects switch1-cpu in new-dst-ports
+        redirect-to-cpu: true
         comment: "GST from APs to CPU only (managed: routeros role)"
 
 - name: Drop GST frames the software bridge would forward between AP ports

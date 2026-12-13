@@ -47,23 +47,27 @@ check, run `ansible-playbook tests/routeros-version.yaml`.
 The strict configuration enforces these rules:
 
 - Router management services answer only from MGMT and OOB. MAC Winbox, MAC
-  ping, and neighbour discovery answer only on the `MGMT` interface list.
+  ping, and neighbour discovery answer only on the `MGMT` interface list, which
+  includes `ether4` and `ether8` so LLDP-MED PoE+ negotiation keeps running on
+  the AP ports while routed VLANs and the DMZ stay out.
 - Router input ends in a managed drop rule. Internal subnets may send only
   DHCP, DNS, and ICMP to the router.
 - The DMZ reaches the router only for DHCP, DNS, and ICMP. It can't reach
   internal subnets.
+- UniFi `l2_isolation` isolates GST clients on the same AP only. To block
+  hardware switching between `ether4` and `ether8`, a switch rule sends GST
+  frames from AP ports to the CPU (`redirect-to-cpu: true`, because the
+  RB5009's 88E6393X switch chip rejects `switch1-cpu` in `new-dst-ports`) and
+  bridge filters drop AP-to-AP forwarding.
 - Internal subnets reach each other on UDP 41641 so Tailscale peers connect
   directly.
 - KDS DNS on port 53 goes to the filtering resolver in `network/inventory.yaml`.
   KDS DNS over TLS and DNS over QUIC are dropped.
 - `*.local.elmurphy.com` resolves to docker-host's SRV address on the LAN.
   MGMT, DFLT, and KDS can reach it on TCP 443.
-- `tasks/baseline.yaml` fails the run if a required default rule is missing.
 - IPv6 is turned off system-wide. Nothing on the network uses it through the
   router, and Tailscale connects over IPv4. RouterOS keeps an existing SLAAC
   configuration until the next reboot.
-- The checks fail if RouterOS is older than `routeros_min_version_long_term`
-  on the long-term channel or `routeros_min_version_stable` otherwise.
 
 `ether6` is the untagged DFLT access port, not a MGMT fallback. After you
 change it, connect a client and confirm a DFLT lease, internet access, the

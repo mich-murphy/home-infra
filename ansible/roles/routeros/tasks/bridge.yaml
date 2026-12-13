@@ -18,7 +18,6 @@
   loop_control:
     label: "{{ item.name }} ({{ item.id }})"
 
-# Native MGMT stays untagged; do not add the bridge as a tagged VLAN 1 member.
 - name: VLAN 1 (native MGMT) membership — untagged access ports only (no bridge tag)
   community.routeros.api_modify:
     path: interface bridge vlan
@@ -48,7 +47,6 @@
         interface: "{{ routeros_mad_villainy_port }}"
         pvid: "{{ routeros_mad_villainy_vlan.id }}"
 
-# Recovery mode is an explicit variable override; production defaults to true.
 - name: Reconcile bridge VLAN filtering state (LOCKOUT RISK)
   community.routeros.api_modify:
     path: interface bridge

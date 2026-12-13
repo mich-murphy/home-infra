@@ -13,7 +13,7 @@ TrueNAS 25.04.
 | Special vdev | Mirror, 2 × 960 GB Kingston DC600M SSD with power-loss protection |
 | Scrub schedule | Sunday 01:00, 28-day threshold |
 | SMART short tests | Saturday 01:00, weekly |
-| SMART long tests | 06:00 on days 2 and 9 for HDDs, days 16 and 23 for SSDs |
+| SMART long tests | 06:00 on days 2 and 9 for HDDs; days 16 and 23 for SSDs |
 
 The special vdev is pool-critical. If you lose both SSDs, you lose the pool.
 Follow these rules:

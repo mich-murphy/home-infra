@@ -49,8 +49,6 @@ services:
         bind:
           propagation: rslave
     configs:
-      # Inline so Portainer can deploy it without relative-path volumes; the
-      # nextcloud image only runs post-installation hooks that are executable.
       - source: nextcloud-post-installation
         target: /docker-entrypoint-hooks.d/post-installation/10-configure.sh
         mode: 0555
@@ -125,8 +123,6 @@ services:
       POSTGRES_PASSWORD: ${NEXTCLOUD_DB_PASSWORD}
       POSTGRES_INITDB_ARGS: --data-checksums
     volumes:
-      # postgres 18+ images require the mount at /var/lib/postgresql, with data in a
-      # major-version subdirectory.
       - nextcloud-db:/var/lib/postgresql
     shm_size: 128mb
     healthcheck:
@@ -169,7 +165,6 @@ services:
   nextcloud-office:
     image: collabora/code:26.04.6.2.1@sha256:a2f5d4e88addd46033d8440f7a13b82f7e6fe444bf8c6b5a3eadc789f0b5342b
     container_name: nextcloud-office
-    # coolforkit relies on setuid/file capabilities; no-new-privileges breaks it.
     cap_drop:
       - ALL
     cap_add:
@@ -196,7 +191,6 @@ services:
       dictionaries: en_AU en_GB en_US
       username: ${COLLABORA_ADMIN_USERNAME}
       password: ${COLLABORA_ADMIN_PASSWORD}
-      # num_prespawn_children=1: idle kit processes were pushing ~1.5 GiB into swap on the 8 GiB host.
       extra_params: --o:ssl.enable=false --o:ssl.termination=true --o:server_name=office.local.elmurphy.com --o:mount_jail_tree=false --o:net.frame_ancestors=https://nextcloud.local.elmurphy.com --o:num_prespawn_children=1
     labels:
       - traefik.enable=true

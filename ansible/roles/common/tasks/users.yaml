@@ -1,5 +1,4 @@
 ---
-# Debian LXC templates ship without sudo (needed by the sudoers task); Arch hosts skip it.
 - name: ensure sudo is installed
   ansible.builtin.apt:
     name: sudo

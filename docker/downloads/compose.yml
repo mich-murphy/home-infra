@@ -1,10 +1,6 @@
 ---
 services:
-  # NOTE: Default user is admin and password printed in container log
-  # need to update the user/password from webui otherwise password will be regenerated
-  # reference: https://docs.linuxserver.io/images/docker-qbittorrent/#application-setup
   qbittorrent:
-    # 2026-12-01: MAM rule 2.3 requires an approved client; verify every tracker before updating.
     # https://www.myanonamouse.net/tor/allowed_clients.php
     image: lscr.io/linuxserver/qbittorrent:5.2.4_v2.0.15-ls481@sha256:1ea873647c43d566f251a7122aee330b184509c57ee3257ed19f62dac0f8f24b
     container_name: qbittorrent
@@ -65,7 +61,7 @@ services:
     environment:
       - ENCRYPTION_KEY=${ENCRYPTION_KEY}
       - DOWNLOADS_PATH=/data/torrents
-      - DISABLE_REGISTRATION=true # NOTE: prints initial password to logs on first start
+      - DISABLE_REGISTRATION=true
     volumes:
       - qbitwebui-data:/data
       - type: bind
@@ -87,9 +83,7 @@ services:
       start_period: 30s
     restart: unless-stopped
 
-  # NOTE: initial setup is done via "http://<docker localhost ip>:8080"
-  # hostname must be added to host_whitelist in sabnzbd.ini
-  # reference: https://sabnzbd.org/wiki/extra/hostname-check.html
+  # https://sabnzbd.org/wiki/extra/hostname-check.html
   sabnzbd:
     image: ghcr.io/linuxserver/sabnzbd:5.1.3-ls284@sha256:a3f7aef32b8c534b85ebe4880423c2c9d783f0b23be8402c6c9593779bf44b52
     container_name: sabnzbd

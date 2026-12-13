@@ -36,13 +36,12 @@
   loop_control:
     label: "{{ item.name }}"
 
-# MGMT DHCP stays bridge-bound; only tune lease time and reservations.
 - name: Find the MGMT DHCP server bound to the bridge
   community.routeros.api:
     path: ip dhcp-server
     query: ".id name interface WHERE interface == {{ routeros_bridge }}"
   register: _mgmt_dhcp
-  check_mode: false # query must run in --check so the set below resolves
+  check_mode: false
 
 - name: Set the MGMT DHCP lease time
   community.routeros.api_modify:

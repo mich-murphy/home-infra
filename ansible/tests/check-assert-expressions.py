@@ -19,11 +19,9 @@ def iter_tasks(node: object):
         for item in node:
             yield from iter_tasks(item)
     elif isinstance(node, dict):
-        # Play-level or block-level task lists.
         for key in ("tasks", "pre_tasks", "post_tasks", "handlers", "block", "rescue", "always"):
             if key in node:
                 yield from iter_tasks(node[key])
-        # Actual task dictionary (not a play).
         if not any(k in node for k in ("hosts", "import_playbook")):
             yield node
 

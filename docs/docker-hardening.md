@@ -5,34 +5,11 @@ exception, update the test and this page together.
 
 ## Defaults
 
-Every container sets:
-
-```yaml
-security_opt:
-  - no-new-privileges:true
-cap_drop:
-  - ALL
-```
-
-Add a capability back only for a tested need. Device mappings such as
-`/dev/dri` aren't capabilities and need their own checks.
-
-## Allowed capabilities
-
-These services may add `CHOWN`, `SETUID`, `SETGID`, `DAC_OVERRIDE`, `FOWNER`,
-and `KILL` for root-run entrypoints:
-
-- `arrs`: `radarr`, `sonarr`, `lidarr`, `prowlarr`
-- `downloads`: `qbittorrent`, `sabnzbd`
-- `immich`: `redis`, `database`
-- `miniflux`: `miniflux-db`
-- `nextcloud`: `nextcloud`, `nextcloud-cron`, `nextcloud-postgres`, `nextcloud-redis`
-- `plex`: `plex`, `tautulli`
-
-Other additions:
-
-- `NET_BIND_SERVICE`: `audiobookshelf`
-- `SETPCAP`: `nextcloud-redis`
+`tests/docker-hardening.sh` requires `no-new-privileges:true` and `cap_drop: [ALL]`
+on every container outside the exceptions below, and maintains the allow-list of
+root-run entrypoint capabilities. Add a capability back only for a tested need.
+Device mappings such as `/dev/dri` aren't capabilities and need their own
+checks.
 
 ## Exceptions
 
@@ -43,9 +20,6 @@ Other additions:
 | `pocket-id` | No `cap_drop: ALL` | Its entrypoint drops privileges itself |
 | `immich-ml` | No `cap_drop: ALL` | Its health check fails |
 | `nextcloud-office` | No `no-new-privileges`; Docker defaults plus `MKNOD` | Collabora's `coolforkit-caps` needs them |
-
-Only Portainer mounts the Docker socket. Traefik uses the read-only socket
-proxy, which denies `POST`.
 
 ## Verify an image change
 

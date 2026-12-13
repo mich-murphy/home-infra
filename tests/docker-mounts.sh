@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Enforce NFS bind propagation (rslave) and forbid relative ./ binds in
-# Portainer-managed Compose stacks.
 set -euo pipefail
 
 script_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -50,7 +48,6 @@ check_compose_file() {
       [[ -z ${kind} ]] && continue
 
       if [[ ${kind} == "short" ]]; then
-        # Short syntax is SOURCE:TARGET[:OPTIONS]; extract the source segment.
         source=${vtype%%:*}
         if [[ ${source} == /mnt/* ]]; then
           echo "${label}: NFS bind '${source}' must use long syntax (type: bind) with bind.propagation: rslave" >&2

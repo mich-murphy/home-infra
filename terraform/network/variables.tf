@@ -4,13 +4,14 @@ variable "unifi_api_url" {
   default     = "https://10.77.1.10:11443"
 }
 
-# Controller defaults the SSIDs attach to; override if labelled differently (Settings -> WiFi).
 variable "unifi_ap_group_name" {
-  type    = string
-  default = "All APs"
+  type        = string
+  description = "Controller AP group the SSIDs attach to (Settings -> WiFi)."
+  default     = "All APs"
 }
 
 variable "unifi_user_group_name" {
-  type    = string
-  default = "Default"
+  type        = string
+  description = "Controller user group the SSIDs attach to."
+  default     = "Default"
 }

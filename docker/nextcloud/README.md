@@ -23,9 +23,7 @@ Keep the SMB share off, and don't run ownCloud against this dataset.
 ## Set the environment
 
 Set every variable that `compose.yml` uses on the `nextcloud` Portainer stack.
-Use a separate random value for each password. On first install, the
-post-installation hook in `compose.yml` checks the data directory, sets cron
-background jobs, installs Nextcloud Office and TOTP, and sets the Collabora URLs.
+Use a separate random value for each password.
 
 ## Restore data
 

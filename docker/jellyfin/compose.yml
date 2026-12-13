@@ -13,14 +13,12 @@ services:
     devices:
       - /dev/dri:/dev/dri
     group_add:
-      - 992 # render group
+      - 992
     environment:
       - JELLYFIN_PublishedServerUrl=https://jellyfin.local.elmurphy.com
     volumes:
       - jellyfin-data:/config
-      # Server encoding configuration uses /cache/transcodes: local disk, not RAM.
       - jellyfin-cache:/cache
-      # Writable so clients can delete items; NFS maps every client uid to media.
       - type: bind
         source: /mnt/data/media
         target: /data/media
@@ -33,8 +31,6 @@ services:
         bind:
           propagation: rslave
     ports:
-      # Direct fallback over Tailscale when Traefik is unavailable.
-      # Docker-host filters ingress; the external Tailscale ACL controls clients.
       - 8096:8096
     labels:
       - traefik.enable=true

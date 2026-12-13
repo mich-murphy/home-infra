@@ -21,8 +21,6 @@ import sys
 ROOTS = ("/var/lib/cloud", "/run/cloud-init")
 KEY = re.compile(rb"tskey-[A-Za-z0-9-]*")
 FILLER = b"redacted"
-# Pickle opcodes whose argument is a length-prefixed string, by the size of
-# that little-endian length.
 PICKLE_STRING_LENGTH_BYTES = {
     "SHORT_BINSTRING": 1,
     "SHORT_BINBYTES": 1,
@@ -34,13 +32,10 @@ PICKLE_STRING_LENGTH_BYTES = {
     "BINUNICODE8": 8,
     "BYTEARRAY8": 8,
 }
-# Protocol 0 string opcodes end their argument with a newline.
 PICKLE_STRING_LINE_OPCODES = {"STRING", "UNICODE"}
 
 
 def cached_files():
-    # os.walk does not follow symlinks, so /var/lib/cloud/instance, a link to
-    # the current instance directory, is scanned once through instances/.
     for root in ROOTS:
         for directory, _, names in os.walk(root):
             for name in names:
@@ -71,8 +66,6 @@ def pickle_layout(data):
 def redacted(path, data):
     if not path.endswith(".pkl"):
         return KEY.sub(fill, data)
-    # Redact only inside string arguments, so a key that ends a string never
-    # runs into the next opcode. Equal-length filler moves nothing.
     opcodes, spans = pickle_layout(data)
     new = bytearray(data)
     for start, end in spans:
@@ -96,13 +89,12 @@ def scan(redact):
             counts["keys"] += keys
             if redact:
                 new = redacted(path, data)
-                # In place, so the file keeps its owner, mode and inode.
                 with open(path, "r+b") as handle:
                     handle.write(new)
                     handle.flush()
                     os.fsync(handle.fileno())
                 counts["redacted_files"] += 1
-        except Exception:  # never report a message; it may quote file data
+        except Exception:
             counts["errors"] += 1
     return counts
 

@@ -93,9 +93,5 @@ Inside the guest, cloud-init caches the key under `/var/lib/cloud` and
 each copy and fails the play if any key remains. Redaction doesn't revoke the
 key.
 
-`tests/terraform-cloud-init.sh` fails if any of the following is true:
-
-- A local file resource exists.
-- A snippet isn't uploaded from `source_raw` with a root-only `file_mode`.
-- A VM refers to a snippet by anything other than its literal volume ID.
-- A DMZ guest requests IPv6.
+`tests/terraform-cloud-init.sh` enforces the snippet upload, `file_mode`,
+lifecycle, literal volume ID, vendor-data template, and DMZ IPv6 rules.

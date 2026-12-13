@@ -1,42 +1,29 @@
 ---
-# Requires a restricted API user (credentials in vaulted secrets.yaml):
-#   /user group add name=ansible policy=api,read,write,policy,test,sensitive
-#   /user add name=ansible group=ansible password=<vaulted>
 routeros_api_host: "{{ network.mgmt.gateway }}"
 
-# RouterOS modules need the playbook Python, which has librouteros.
 ansible_python_interpreter: "{{ ansible_playbook_python }}"
 
-# Port map verified 2026-11-30: ether1 WAN, ether2 DMZ, ether3 trunk,
-# ether4 AP 1, ether5 MGMT access, ether6 Mad Villainy access, ether7 OOB,
-# ether8 AP 2. Both APs are PoE+ powered by the router.
 routeros_bridge: bridge
-routeros_trunk_ports: # tagged production VLANs (native/untagged = MGMT VLAN 1)
-  - ether3 # Proxmox eno2 (vmbr0 trunk)
-  - ether4 # UniFi AP 1 uplink
-  - ether8 # UniFi AP 2 uplink
+routeros_trunk_ports:
+  - ether3
+  - ether4
+  - ether8
 routeros_mgmt_untagged_ports:
-  - ether5 # untagged MGMT access: admin laptop (or Proxmox IPMI/BMC)
-routeros_dmz_port: ether2 # Proxmox eno1 (vmbr1); MUST be removed from the bridge for isolation
+  - ether5
+routeros_dmz_port: ether2
 routeros_mad_villainy_port: ether6
 routeros_mad_villainy_vlan: "{{ network.vlans | selectattr('name', 'equalto', 'dflt') | first }}"
 
-# Dedicated recovery port: plug in as 10.66.0.2/30 and reach 10.66.0.1.
 routeros_oob_port: ether7
 routeros_oob_ip: 10.66.0.1/30
 routeros_oob_subnet: 10.66.0.0/30
 
-# Ports carrying native MGMT (VLAN 1) when filtering is enabled.
 routeros_vlan1_untagged_ports:
-  - ether3 # Proxmox trunk (native MGMT)
-  - ether4 # UniFi AP 1 trunk (native MGMT)
-  - ether8 # UniFi AP 2 trunk (native MGMT)
-  - ether5 # MGMT access
+  - ether3
+  - ether4
+  - ether8
+  - ether5
 
-# Guest isolation across APs. UniFi l2_isolation only covers clients on the same
-# AP; the RB5009 switch chip would otherwise bridge GST frames between ether4 and
-# ether8 in hardware. A switch rule sends AP-port GST frames to the CPU only, and
-# a bridge filter drops any that the software bridge would forward AP-to-AP.
 routeros_switch: switch1
 routeros_ap_ports:
   - ether4
@@ -44,36 +31,28 @@ routeros_ap_ports:
 routeros_guest_vlan: "{{ network.vlans | selectattr('name', 'equalto', 'gst') | first }}"
 
 routeros_mgmt_subnet: "{{ network.mgmt.subnet }}"
-routeros_admin_station: 10.77.1.241 # this Mac (MGMT) — see note: DHCP, reserve a lease before default-drop
-routeros_ipmi_host: "{{ network.mgmt.ipmi }}" # Proxmox IPMI/BMC
+routeros_admin_station: 10.77.1.241
+routeros_ipmi_host: "{{ network.mgmt.ipmi }}"
 routeros_unifi_ctrl: "{{ network.mgmt.unifi_controller }}"
 routeros_truenas_host: "{{ network.infrastructure.truenas }}"
 routeros_docker_host_srv_ip: "{{ network.infrastructure.docker_host }}"
 routeros_qbittorrent_peer_port: 25565
 routeros_qbittorrent_peer_target: "{{ routeros_docker_host_srv_ip }}"
-routeros_tailscale_port: 41641 # tailscaled's default listen port (direct UDP path)
+routeros_tailscale_port: 41641
 routeros_qbittorrent_peer_protocols:
   - tcp
   - udp
-# Router management is wired MGMT plus OOB only.
 routeros_router_admin_sources:
   - "{{ routeros_mgmt_subnet }}"
-  - "{{ routeros_oob_subnet }}" # out-of-band port can always manage the router
+  - "{{ routeros_oob_subnet }}"
 routeros_mgmt_admin_sources: "{{ routeros_router_admin_sources | join(',') }}"
 
-# Oldest RouterOS releases that fix CVE-2026-139281 (IPv6 conntrack firewall
-# bypass), CVE-2026-99362 and CVE-2026-99744, released 2026-12-07:
 # https://forum.mikrotik.com/t/7-25-3-stable-is-released/274980
 # https://forum.mikrotik.com/t/7-24-8-long-term-is-released/274979
 routeros_min_version_long_term: "7.24.8"
 routeros_min_version_stable: "7.25.3"
 
-# tasks/version.yaml sets routeros_version from /system resource. RouterOS
-# reports strings such as "7.25.3 (stable)" and "7.26rc2 (testing)", which the
-# version test can't compare, so keep only the leading numeric part.
 routeros_version_number: "{{ routeros_version | regex_search('^[0-9]+([.][0-9]+)*') }}"
-# Patched means at least the stable fix, or at least the long-term fix within
-# the long-term minor series (7.25.0 to 7.25.2 are not patched).
 routeros_version_is_patched: >-
   {{
     routeros_version_number is version(routeros_min_version_stable, '>=')
@@ -84,20 +63,15 @@ routeros_version_is_patched: >-
         '<')
     )
   }}
-# community.routeros 3.22.0 renamed the ip service field address to
-# available-from for RouterOS 7.24 and later, and rejects the old name there.
 routeros_ip_service_source_key: "{{ 'available-from' if routeros_version_number is version('7.24', '>=') else 'address' }}"
 
-# Routed management access stays explicit; this is not a blanket bypass.
 routeros_admin_sources:
   - "{{ routeros_mgmt_subnet }}"
 
 routeros_vlans: "{{ network.vlans }}"
 
-# DMZ is a dedicated physical port, not a VLAN.
 routeros_dmz: "{{ network.dmz }}"
 
-# Derived policy objects for the firewall role.
 routeros_vlan_subnets: "{{ routeros_vlans | map(attribute='subnet') | list }}"
 routeros_internal_subnets: "{{ [routeros_mgmt_subnet, routeros_dmz.subnet] + routeros_vlan_subnets }}"
 routeros_lan_input_interfaces: >-
@@ -119,9 +93,6 @@ routeros_wan_egress_subnets: >-
 
 routeros_default_dns: "{{ network.mgmt.gateway }}"
 
-# LAN answer for every service name (dns.yaml). Clients that can reach SRV:443
-# (MGMT, DFLT, KDS via the forward allows) use Traefik natively; GST gets a
-# public resolver from DHCP so it keeps the tailnet answer.
 routeros_local_dns_record:
   name: local.elmurphy.com
   match-subdomain: true
@@ -129,8 +100,6 @@ routeros_local_dns_record:
   address: "{{ routeros_docker_host_srv_ip }}"
   comment: "Local services on SRV (managed: routeros role)"
 
-# defconf rules the role depends on instead of keeping managed copies
-# (baseline.yaml asserts each is enabled and above the managed rules).
 routeros_defconf_baseline:
   - { table: filter, chain: input, action: accept, comment: "defconf: accept established,related,untracked" }
   - { table: filter, chain: input, action: drop, comment: "defconf: drop invalid" }
@@ -139,28 +108,17 @@ routeros_defconf_baseline:
   - { table: filter, chain: forward, action: drop, comment: "defconf: drop invalid" }
   - { table: nat, chain: srcnat, action: masquerade, comment: "defconf: masquerade" }
 
-# Router L2 services (MAC-Winbox, MAC ping, neighbour discovery) answer here only.
 routeros_mgmt_interface_list: MGMT
 routeros_mgmt_interfaces: "{{ [routeros_bridge, routeros_oob_port] + routeros_ap_ports }}"
-# AP ports are listed so LLDP-MED PoE+ negotiation keeps running on them; the
-# routed VLAN interfaces (GST, KDS, DFLT, SRV) and the DMZ stay out.
 
-# MGMT DHCP stays on the raw bridge; pin critical leases for recovery.
 routeros_dhcp_lease_time: 1d
-# Reservation MACs live in vaulted secrets.yaml.
-# Vault entry shape:
-#   routeros_mgmt_reservations:
-#     - { name: proxmox, mac: "<mac>", ip: 10.77.1.10 }
 routeros_mgmt_reservations: []
 
-# Stable SRV leases used by DNS, NFS exports and service configs.
 routeros_srv_reservations:
   - { name: truenas, mac: "{{ routeros_truenas_mac }}", ip: "{{ routeros_truenas_host }}" }
   - { name: docker-host, mac: "{{ routeros_docker_host_mac }}", ip: "{{ routeros_docker_host_srv_ip }}" }
 
 routeros_enable_dmz: true
 
-# Production runs converge to the strict posture. Recovery runs must explicitly
-# override both values to false after confirming physical OOB access on ether7.
 routeros_enable_vlan_filtering: true
 routeros_enable_default_drop: true

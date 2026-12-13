@@ -9,11 +9,6 @@ services:
       - proxy
     volumes:
       - portainer-data:/data
-      # Mount the directory, not the socket file: dockerd recreates the socket
-      # on every restart (e.g. apt upgrades), and a file bind keeps the stale
-      # inode while live-restore leaves this container running.
-      # Non-recursive: only the /run tmpfs holding docker.sock, not the
-      # container rootfs/netns/user mounts stacked beneath it.
       - type: bind
         source: /run
         target: /var/run
@@ -21,7 +16,6 @@ services:
         bind:
           recursive: disabled
     ports:
-      # escape hatch when traefik is down; allowlisted in docker_published_ports
       - 9443:9443
     labels:
       - traefik.enable=true
@@ -41,7 +35,6 @@ services:
     cap_drop:
       - ALL
     read_only: true
-    # entrypoint renders haproxy.cfg into /tmp; haproxy writes its pidfile to /run
     tmpfs:
       - /tmp
       - /run
@@ -53,10 +46,8 @@ services:
       - PING=1
       - POST=0
       - VERSION=1
-      # /run is this container's tmpfs, so the host's /run is mounted beside it.
       - SOCKET_PATH=/host-run/docker.sock
     volumes:
-      # Directory mount survives dockerd recreating the socket (see portainer).
       - type: bind
         source: /run
         target: /host-run
@@ -79,11 +70,7 @@ services:
     networks:
       proxy:
         aliases:
-          # Portainer exchanges OAuth tokens server-side using the public
-          # issuer URL. Resolve it to Traefik's TLS listener inside Docker.
           - pocket-id.local.elmurphy.com
-          # Collabora fetches per-user settings from Nextcloud's public URL.
-          # Keep that HTTPS request inside Docker instead of hairpinning out.
           - nextcloud.local.elmurphy.com
       docker-socket-proxy: {}
     environment:

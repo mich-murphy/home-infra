@@ -12,8 +12,6 @@ for command in docker-compose yq; do
   fi
 done
 
-# yq expressions intentionally use single quotes so the shell does not expand them.
-# shellcheck disable=SC2016
 check_normalized_file() {
   local stack=$1
   local normalized=$2
@@ -23,9 +21,6 @@ check_normalized_file() {
     local label=$1
     local capability=$2
 
-    # This class is deliberately an allow-list of the current services whose
-    # entrypoints need root-owned volume initialisation. It is not a default
-    # for every service that happens to use cap_drop ALL.
     case "${label}" in
       arrs/radarr|arrs/sonarr|arrs/lidarr|arrs/prowlarr|downloads/qbittorrent|downloads/sabnzbd|immich/redis|immich/database|miniflux/miniflux-db|nextcloud/nextcloud|nextcloud/nextcloud-cron|nextcloud/nextcloud-postgres|nextcloud/nextcloud-redis|plex/plex|plex/tautulli)
         case "${capability}" in
@@ -54,7 +49,6 @@ check_normalized_file() {
     local expects_cap_drop=1
     case "${label}" in
       init/traefik|init/portainer|init/pocket-id|immich/immich-ml)
-        # Documented entrypoint exceptions in docs/docker-hardening.md.
         expects_cap_drop=0
         ;;
       nextcloud/nextcloud-office)
@@ -102,8 +96,6 @@ while IFS= read -r compose_file; do
   fi
 done < <(find "${repo_root}/docker" -name compose.yml -print | sort)
 
-# Jellyfin's encoding configuration uses /cache/transcodes. Keep that cache
-# disk-backed and prevent a future change from reintroducing RAM scratch.
 check_jellyfin_cache() {
   local normalized=$1
   if ! yq -e '.services.jellyfin.volumes // [] | any_c(.type == "volume" and .source == "jellyfin-cache" and .target == "/cache" and .read_only != true)' "${normalized}" >/dev/null 2>&1; then
@@ -124,7 +116,6 @@ check_jellyfin_cache() {
 
 check_jellyfin_cache "${tmp_dir}/jellyfin.json"
 
-# Each fixture changes one part of the same normalized cache contract.
 for fixture in "${repo_root}"/tests/fixtures/jellyfin-cache-*.json; do
   if check_jellyfin_cache "${fixture}"; then
     echo "expected Jellyfin cache fixture $(basename "${fixture}") to fail" >&2
@@ -132,8 +123,6 @@ for fixture in "${repo_root}"/tests/fixtures/jellyfin-cache-*.json; do
   fi
 done
 
-# dockerd recreates docker.sock on restart; with live-restore a file bind keeps
-# the stale inode. Socket consumers must bind /run non-recursively instead.
 init_normalized=${tmp_dir}/init.json
 docker-compose -f "${repo_root}/docker/init/compose.yml" config --format json >"${init_normalized}"
 for svc in portainer docker-socket-proxy; do
@@ -147,8 +136,6 @@ for svc in portainer docker-socket-proxy; do
   fi
 done
 
-# Negative fixtures ensure each required field is checked independently rather
-# than allowing a service to bypass both assertions as one exception.
 if check_normalized_file init "${repo_root}/tests/fixtures/docker-hardening-missing-nnp.json"; then
   echo "expected missing no-new-privileges fixture to fail" >&2
   exit 1

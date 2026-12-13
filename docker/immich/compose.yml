@@ -27,7 +27,7 @@ services:
       redis:
         condition: service_healthy
       database:
-        condition: service_started # immich postgres image ships no healthcheck
+        condition: service_started
     restart: unless-stopped
     healthcheck:
       disable: false

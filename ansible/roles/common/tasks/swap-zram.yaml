@@ -1,5 +1,4 @@
 ---
-# Remove file swap if previously configured (mode flip cleanup)
 - name: list active swap devices
   ansible.builtin.command:
     cmd: swapon --show=NAME --noheadings
@@ -40,7 +39,6 @@
     state: absent
   loop: "{{ stale_versioned_swapfiles.files }}"
 
-# Package name differs per distro.
 - name: install zram-generator (Arch)
   community.general.pacman:
     name: zram-generator

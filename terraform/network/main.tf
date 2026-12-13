@@ -1,6 +1,3 @@
-# Required 1Password items (auth inherited via direnv):
-#   unifi_controller - Limited Admin (local-only) username/password
-#   unifi_wlan_psks  - section "WLAN", PSK fields: dflt, kds, gst
 data "onepassword_item" "unifi_controller" {
   vault = "5v7zjyz2kanfxgsui2jx735vum"
   title = "unifi_controller"
@@ -26,5 +23,5 @@ provider "unifi" {
   username       = data.onepassword_item.unifi_controller.username
   password       = data.onepassword_item.unifi_controller.password
   api_url        = var.unifi_api_url
-  allow_insecure = true # self-signed controller cert on the LAN
+  allow_insecure = true
 }
