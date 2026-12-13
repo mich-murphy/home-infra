@@ -61,8 +61,10 @@ recreated after every new clone.
 - Port 8096 for Jellyfin accepts connections only from the Tailscale range
   through `tailscale0`.
 - Ansible allows only the addresses in `docker_published_ports` and
-  `docker_tailscale_fallback_ports` through `DOCKER-USER`. Add a published port
-  there first.
+  `docker_tailscale_fallback_ports` through `DOCKER-USER`.
+- Traefik holds `proxy` network aliases for `pocket-id.local.elmurphy.com` and
+  `nextcloud.local.elmurphy.com` so Portainer OAuth 2.0 exchanges and Collabora
+  callbacks stay inside Docker instead of hairpinning out.
 
 ## Update qBittorrent
 

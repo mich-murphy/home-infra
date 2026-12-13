@@ -8,14 +8,19 @@ both apps on the `proxy` network.
 ## What Recyclarr manages
 
 - **Quality profiles** come from TRaSH Guides by `trash_id`: Radarr
-  `WEB 1080p` and Sonarr `WEB-1080p`. `recyclarr.yml` lists only the overrides,
-  and its comments explain each one.
+  `WEB 1080p` and Sonarr `WEB-1080p`. `recyclarr.yml` lists only the overrides:
+  - Dual Audio profiles merge `Bluray-1080p` into the 1080p cutoff group so
+    Radarr and Sonarr compare custom format scores across Bluray and WEB.
+  - Sonarr `WEB-1080p` keeps legacy `Bluray-1080p`, `HDTV-1080p`, and `720p`
+    fallbacks so existing episodes aren't queued for re-download.
 - **Scores**: `reset_unmatched_scores` is on for every managed profile. A
   score set in the UI for an unlisted format resets to 0 at the next sync.
 - **Custom formats** come from the guide plus two local formats in
-  `docker/recyclarr/custom-formats/`. `docker/recyclarr/settings.yml` registers
-  them as `resource_providers`.
-- `delete_old_custom_formats` is `false`, so Recyclarr never deletes a format.
+  `docker/recyclarr/custom-formats/`. `local-dual-audio-original-english-*`
+  applies only to non-English profiles so English titles don't prefer foreign
+  dubs.
+- `delete_old_custom_formats` is `false` so zero-scored streaming-service
+  formats keep printing naming tags such as `[AMZN]`.
 
 ## What stays manual
 
