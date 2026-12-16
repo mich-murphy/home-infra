@@ -119,4 +119,6 @@ Follow the [Docker hardening policy](docs/docker-hardening.md). Other guides:
 ## CI
 
 Each workflow in `.github/workflows/` runs one check from `_quality-gate.yaml`
-on pull requests that change its paths. Run the same hooks locally with `prek`.
+on pull requests that change its paths. Run the local hooks with `prek`.
+The required Comments job also runs the [Hegel property tests](tests/properties/README.md)
+on every pull request. Run them separately from `prek`.

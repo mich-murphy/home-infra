@@ -27,9 +27,14 @@ done
 tmp_dir=$(mktemp -d)
 trap 'rm -rf -- "${tmp_dir}"' EXIT
 
-is_relative_path() {
+is_short_relative_path() {
   local path=$1
   [[ ${path} == "." || ${path} == ".." || ${path} == ./* || ${path} == ../* ]]
+}
+
+is_literal_relative_path() {
+  local path=$1
+  [[ -n ${path} && ${path} != /* && ${path} != '~'* && ! ${path} =~ ^\$(\{|[a-zA-Z_]) ]]
 }
 
 check_compose_file() {
@@ -37,44 +42,48 @@ check_compose_file() {
   local stack=$2
   local failed=0
 
-  local services service
-  mapfile -t services < <(yq -r 'explode(.) | .services | keys | .[]?' "${compose_file}")
-  for service in "${services[@]}"; do
-    export MOUNT_SERVICE=${service}
-    local label=${stack}/${service}
-    local kind vtype source prop
+  # shellcheck disable=SC2016
+  if ! yq -r -0 -N '
+    explode(.) | .services | to_entries | .[] | .key as $service | .value.volumes[]? |
+    ((select(tag == "!!str") | [$service, "short", "", ., ""]),
+     (select(tag == "!!map") | [$service, "long", (.type // ""), (.source // ""), (.bind.propagation // "")])) | .[]
+  ' "${compose_file}" > "${tmp_dir}/mounts"; then
+    return 1
+  fi
 
-    while IFS=$'\t' read -r kind vtype source prop; do
-      [[ -z ${kind} ]] && continue
-
-      if [[ ${kind} == "short" ]]; then
-        source=${vtype%%:*}
-        if [[ ${source} == /mnt/* ]]; then
-          echo "${label}: NFS bind '${source}' must use long syntax (type: bind) with bind.propagation: rslave" >&2
-          failed=1
-        fi
-        if [[ ${stack} != "init" ]] && is_relative_path "${source}"; then
-          echo "${label}: relative bind '${source}' breaks when Portainer reclones the Git stack; use inline configs or a stable read-only bind under /srv/portainer/portainer-compose-unpacker/stacks" >&2
-          failed=1
-        fi
-      elif [[ ${kind} == "long" ]]; then
-        if [[ ${source} == /mnt/* && ${prop} != "rslave" ]]; then
+  local service kind vtype source prop label relative
+  while IFS= read -r -d '' service && IFS= read -r -d '' kind &&
+    IFS= read -r -d '' vtype && IFS= read -r -d '' source && IFS= read -r -d '' prop; do
+    label=${stack}/${service}
+    relative=0
+    if [[ ${kind} == "short" ]]; then
+      source=${source%%:*}
+      if [[ ${source} == /mnt/* ]]; then
+        echo "${label}: NFS bind '${source}' must use long syntax (type: bind) with bind.propagation: rslave" >&2
+        failed=1
+      fi
+      if is_short_relative_path "${source}"; then
+        relative=1
+      fi
+    else
+      if [[ ${source} == /mnt/* ]]; then
+        if [[ ${prop} != "rslave" ]]; then
           echo "${label}: NFS bind '${source}' must set bind.propagation: rslave (got '${prop:-unset}')" >&2
           failed=1
-        fi
-        if [[ ${stack} != "init" && ${vtype} == "bind" ]] && is_relative_path "${source}"; then
-          echo "${label}: relative bind '${source}' breaks when Portainer reclones the Git stack; use inline configs or a stable read-only bind under /srv/portainer/portainer-compose-unpacker/stacks" >&2
+        elif [[ ${vtype} != "bind" ]]; then
+          echo "${label}: NFS bind '${source}' must set type: bind (got '${vtype:-unset}')" >&2
           failed=1
         fi
       fi
-    done < <(
-      yq -r '
-        explode(.) | .services[strenv(MOUNT_SERVICE)].volumes // [] | .[] |
-        ((select(tag == "!!str") | "short\t" + .),
-         (select(tag == "!!map") | "long\t" + (.type // "") + "\t" + (.source // "") + "\t" + (.bind.propagation // "")))
-      ' "${compose_file}"
-    )
-  done
+      if [[ ${vtype} == "bind" ]] && is_literal_relative_path "${source}"; then
+        relative=1
+      fi
+    fi
+    if [[ ${stack} != "init" && ${relative} -eq 1 ]]; then
+      echo "${label}: relative bind '${source}' breaks when Portainer reclones the Git stack; use inline configs or a stable read-only bind under /srv/portainer/portainer-compose-unpacker/stacks" >&2
+      failed=1
+    fi
+  done < "${tmp_dir}/mounts"
 
   return "${failed}"
 }
@@ -84,12 +93,17 @@ check_repo() {
   local failed=0
   local compose_file stack
 
-  while IFS= read -r compose_file; do
-    stack=$(basename "$(dirname "${compose_file}")")
+  if ! find "${root}/docker/" -mindepth 2 -maxdepth 2 -name compose.yml -print0 | sort -z > "${tmp_dir}/compose-files"; then
+    return 1
+  fi
+
+  while IFS= read -r -d '' compose_file; do
+    stack=${compose_file%/*}
+    stack=${stack##*/}
     if ! check_compose_file "${compose_file}" "${stack}"; then
       failed=1
     fi
-  done < <(find "${root}/docker" -mindepth 2 -maxdepth 2 -name compose.yml -print | sort)
+  done < "${tmp_dir}/compose-files"
 
   return "${failed}"
 }

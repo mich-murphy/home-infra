@@ -55,13 +55,12 @@ for field in names paths; do
   fi
 done
 
-while IFS= read -r compose_file; do
-  printf '%s\n' "${compose_file#"${repo_root}/"}"
-done < <(
-  find "${repo_root}/docker" -mindepth 2 -maxdepth 2 -name compose.yml \
-    ! -path "${repo_root}/docker/init/compose.yml" \
-    ! -path "*/fixtures/*" -print | sort
-) | sort > "${tmp_dir}/actual-paths"
+find "${repo_root}/docker" -mindepth 2 -maxdepth 2 -name compose.yml -type f \
+  ! -path "${repo_root}/docker/init/compose.yml" \
+  ! -path "*/fixtures/*" -print |
+  while IFS= read -r compose_file; do
+    printf '%s\n' "${compose_file#"${repo_root}/"}"
+  done | sort > "${tmp_dir}/actual-paths"
 
 missing_paths=$(comm -23 "${tmp_dir}/inventory-paths" "${tmp_dir}/actual-paths")
 unexpected_paths=$(comm -13 "${tmp_dir}/inventory-paths" "${tmp_dir}/actual-paths")

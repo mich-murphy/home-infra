@@ -39,12 +39,15 @@
         exec ${pkgs.terraform}/bin/terraform "$@"
       '';
 
-    ansibleToolingFor = pkgs: let
-      python = pkgs.python3;
-      ansiblePython = python.withPackages (ps: [
+    ansiblePythonFor = pkgs:
+      pkgs.python3.withPackages (ps: [
         ps.ansible-core
         ps.librouteros
+        ps.tree-sitter-language-pack
       ]);
+
+    ansibleToolingFor = pkgs: let
+      python = pkgs.python3;
       ansibleLint = pkgs.ansible-lint.override {
         python3Packages = python.pkgs;
         ansible = python.pkgs.ansible-core;
@@ -53,7 +56,7 @@
       pkgs.buildEnv {
         name = "ansible-tooling";
         paths = [
-          ansiblePython
+          (ansiblePythonFor pkgs)
           ansibleLint
         ];
       };
@@ -65,7 +68,18 @@
       actionlint = pkgs.actionlint;
       ansible-lint = ansibleToolingFor pkgs;
       ast-grep = pkgs.ast-grep;
+      comment-tools = pkgs.python3.withPackages (ps: [ps.tree-sitter-language-pack]);
       docker-compose = pkgs.docker-compose;
+      property-tools = pkgs.buildEnv {
+        name = "property-tools";
+        paths = [
+          (ansiblePythonFor pkgs)
+          pkgs.bash
+          pkgs.nodejs_24
+          pkgs.yq-go
+        ];
+      };
+      storage-lab = pkgs.lima;
       portainer-drift-tools = pkgs.yq-go;
       shellcheck = pkgs.shellcheck;
       terraform-ci = terraformCiFor pkgs;
@@ -89,6 +103,7 @@
           self.packages.${system}.terraform-config-tools
           self.packages.${system}.ansible-lint
           self.packages.${system}.portainer-drift-tools
+          pkgs.nodejs_24
           pkgs.alejandra
           self.packages.${system}.actionlint
           self.packages.${system}.ast-grep
