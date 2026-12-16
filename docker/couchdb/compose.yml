@@ -1,7 +1,7 @@
 ---
 services:
   couchdb:
-    image: apache/couchdb:3.5.4@sha256:1a32bf4066de063778aa709ac39b030b049b16d4905e7427e5e4a2d5c4d3c2d6
+    image: apache/couchdb:3.5.4@sha256:b9cf90a577feace24781abd1c50b4094c275113d966952313e01b40d3aa559f1
     container_name: couchdb
     security_opt:
       - no-new-privileges:true
