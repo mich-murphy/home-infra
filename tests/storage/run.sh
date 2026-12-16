@@ -22,6 +22,7 @@ guest() {
 guest mkdir /opt/storage-lab
 COPYFILE_DISABLE=1 tar --format=ustar -cf - \
   ansible/roles/docker-host/tasks/{install,storage,storage-state,startup}.yaml \
+  ansible/roles/docker-host/files/{protect-nfs-underlay,reconcile-nfs}.py \
   ansible/roles/docker-host/defaults/main.yaml ansible/requirements.yaml \
   tests/storage/{provision.sh,play.yaml,lifecycle.py,callback_plugins/barrier.py} |
   guest tar -C /opt/storage-lab -xf -

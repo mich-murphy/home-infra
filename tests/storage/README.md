@@ -7,7 +7,7 @@ backend and network access for the Ubuntu image and guest packages:
 nix shell .#storage-lab --command tests/storage/run.sh
 ```
 
-This is a **separate, deliberately failing integration suite**. Five
+This is a separate integration suite. Six
 directed cases exercise four hypotheses. The [35 local checks](../properties/README.md)
 are the required CI gate. Run one VM case by adding its unittest name, e.g.
 `StorageLifecycle.test_replay_effective_state`. A setup error or timeout
@@ -35,17 +35,18 @@ One Linux kernel hosts both NFS client and server. The primary uses
 loopback; the control client uses a separate network namespace and veth
 pair to prevent NFS connection sharing. Only guest traffic to the primary
 NFS endpoint is interrupted. A private bind at `/under` preserves a view
-of the writable local directory even after mounting. Distinct identity
+of the initially writable local directory even after mounting. Distinct identity
 files verify the two views. Containers run a locally imported BusyBox
 binary as UID 1234 with no network, using a data-subdirectory bind with
 `rslave`, not actual Nextcloud.
 
 | Hypothesis | Observation |
 | --- | --- |
-| Startup during outage | Warm write reaches the export. Restart Docker with the mount job failed. With autofs present the bind fails without a local write; without autofs the write [lands locally](../../faults/storage-local-fallback.md). |
-| Interrupted reconciliation | Establish an uninterrupted read-only transition, then stop the controller after persistence. A successful replay [leaves the live mount writable](../../faults/storage-replay-stale-options.md). |
+| Startup during outage | Warm write reaches the export. Restart Docker with the mount job failed. With autofs the bind fails; without it the container cannot [write locally](../../faults/storage-local-fallback.md). |
+| Interrupted reconciliation | Establish an uninterrupted read-only transition, then stop the controller after persistence. Replay must [make both modes read-only](../../faults/storage-replay-stale-options.md). |
 | Consumer recovery | Confirm the writer reached the operation, the primary rule dropped packets, a fresh control read succeeded and the write remained pending. After healing, check the original containers, independent export bytes and local view. |
-| Change after inspection | Switch mounts after a successful source check. The role [changes the foreign mount's flags](../../faults/storage-stale-source-remount.md). |
+| Change after inspection | Switch mounts after a successful source check. The [replacement mount](../../faults/storage-stale-source-remount.md) must keep its ID, source and flags. |
+| Change after pinning | Interpose a guest-only mount wrapper just before the actual remount. The replacement stays writable, the original becomes read-only, and the helper reports the switch. |
 
 The [callback](callback_plugins/barrier.py) introduces interruptions at named
 task boundaries. A missing checkpoint, failed control, or unexpected play
@@ -54,7 +55,7 @@ states, not just play exit codes. The three-second pending-write observation
 and 120-second recovery bound are exploratory. Container and mount cleanup
 separates cases; each launcher invocation starts a new guest.
 
-## Recorded run (2026-12-16)
+## Before remediation (1843b2a4, 2026-12-16)
 
 The launcher on macOS ARM64 with Lima 2.1.3 ran Ubuntu 24.04 ARM64,
 kernel 6.8.0-117-generic, Docker CE 29.10.2 and ansible.posix 2.2.2.
@@ -63,6 +64,26 @@ no setup errors (exit 1). The recovery case counted 11 dropped packets;
 the second consumer and the server saw the exact new bytes and the local
 view did not. A separate fresh guest with Docker CE 29.10.2 reproduced the
 same three failures. The image and guest package repositories can change.
+
+## After remediation (2026-12-16)
+
+Two fresh guests with the same template, kernel and Docker version passed
+all six cases, including the five original assertions. Both runs reported:
+
+```text
+mounts=['autofs'] create=125 written=False local=False
+mounts=[] create=0 written=False local=False
+blocked_packets=11 control=ok reader=ok export=ok local=False
+switched=352 192.0.2.1:/srv/other rw,relatime after=352 192.0.2.1:/srv/other rw,relatime
+overmount=352 192.0.2.1:/srv/other rw,relatime after=352 192.0.2.1:/srv/other rw,relatime
+```
+
+Replay changed `live=rw fstab=ro` to `live=ro fstab=ro`. In the separate
+late-switch case, only the pinned original changed to read-only. That case
+calls the helper directly without persisting a change, so its fstab stays
+writable. Mount IDs and packet counts need not repeat.
+
+## Limits
 
 These tests exercise Docker daemon startup, not a whole-machine boot. The
 absent-automount case assumes an additional failure and a pre-existing writable

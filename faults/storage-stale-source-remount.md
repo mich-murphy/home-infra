@@ -6,6 +6,9 @@ foreign mount from writable to read-only, not the contents of the export.
 
 ## Reproduce
 
+This report describes `1843b2a4`. Use that revision for the original failure;
+the same scenario now checks the [storage guards](../docs/docker-deployment.md#nfs-storage-guards).
+
 From the repository root run the [isolated lab](../tests/storage/README.md):
 
 ```sh

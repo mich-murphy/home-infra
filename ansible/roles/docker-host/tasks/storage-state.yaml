@@ -12,7 +12,9 @@
   register: active_nfs_mount_state
   changed_when: false
   check_mode: false
-  failed_when: active_nfs_mount_state.rc not in [0, 1]
+  failed_when: >-
+    active_nfs_mount_state.rc not in [0, 1] or
+    active_nfs_mount_state.module_stderr is defined
   loop: "{{ nfs_mounts }}"
   loop_control:
     label: "{{ item.name }}"
@@ -30,7 +32,9 @@
   register: configured_nfs_mount_state
   changed_when: false
   check_mode: false
-  failed_when: configured_nfs_mount_state.rc not in [0, 1]
+  failed_when: >-
+    configured_nfs_mount_state.rc not in [0, 1] or
+    configured_nfs_mount_state.module_stderr is defined
   loop: "{{ nfs_mounts }}"
   loop_control:
     label: "{{ item.name }}"

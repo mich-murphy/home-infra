@@ -6,6 +6,9 @@ difference observable, not to describe a production option change.
 
 ## Reproduce
 
+This report describes `1843b2a4`. Use that revision for the original failure;
+the same scenario now checks the [storage guards](../docs/docker-deployment.md#nfs-storage-guards).
+
 Run the [disposable Ubuntu lab](../tests/storage/README.md) from the root:
 
 ```sh
