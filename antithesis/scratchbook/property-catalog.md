@@ -11,7 +11,9 @@ scope_response: pending
 Priorities: P0 risks wrong storage or data placement; P1 affects service
 continuity, deployment or verification; P2 covers compatibility and lint.
 Each slug links to evidence. Hegel checks 18 local contracts; the 10 VM
-entries are proposed runtime experiments. Use the slug as the SDK message
+entries describe runtime experiments. The [disposable lab](../../tests/storage/README.md)
+now exercises four hypotheses; the other windows remain proposals.
+Use the slug as the SDK message
 for each VM property (append the window name for each reachability event).
 For Hegel, Always describes the oracle, not a request to spend hosted compute.
 These are requirements to challenge, not claims of success. See

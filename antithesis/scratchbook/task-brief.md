@@ -64,6 +64,31 @@ Require exact outcomes on every case; report partial coverage separately.
   standalone reproductions confirmed. No production changes or suppressed
   failures. The local scope is covered; VM behaviour remains unverified.
 
+## Follow-up: approved remediation and runtime checks
+
+The follow-up “do it” on the four-stage plan supersedes the initial no-fixes
+constraint for the ten reported validators. Preserve all 35 checks, make them
+a merge gate, and test storage hypotheses in a disposable Ubuntu guest only.
+Do not change deployed mounts, run against live infrastructure, or silently
+repair new lifecycle findings.
+
+- Compose validator worker (1ce1a877): two shell validators only.
+- Scanner worker (3613f3ee): Python checker only. Both use GPT-6.2-Sol.
+- Parent: CI, dependency integration, storage harness, evidence and acceptance.
+- Runtime decision: compare control and disrupted schedules with the same
+  role, VM and synthetic data. Require an observed source switch, interrupted
+  persistent option change, unavailable export at startup, and healthy
+  cross-container reads before and after disruption. Check actual mount IDs,
+  live flags, hidden local data, export bytes and retained consumer identities.
+  One directed control and fault per scenario; not a timing benchmark or proof
+  about TrueNAS. Missing observations are inconclusive.
+- Follow-up results: 35/35 unchanged [local tests](../../tests/properties/README.md)
+  passed, up from 25/35. Two fresh Ubuntu guests running Docker CE 29.10.2
+  produced the same [lab results](../../tests/storage/README.md): two cases
+  passed, three failed with no fixture errors. The reports cover local
+  fallback without autofs, stale live flags after replay and remount of a
+  replacement source. All three assertions remain active outside CI.
+
 ## Open Questions
 
 No external reference reply was recorded. See [evaluation](evaluation/synthesis.md)
