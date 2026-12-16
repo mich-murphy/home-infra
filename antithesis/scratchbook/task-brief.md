@@ -89,6 +89,43 @@ repair new lifecycle findings.
   fallback without autofs, stale live flags after replay and remount of a
   replacement source. All three assertions remain active outside CI.
 
+## Storage remediation
+
+On “yes” to “proceed with all three fixes, using the existing storage lab
+as the acceptance test and leaving live infrastructure untouched”, compare
+`1843b2a4` with the role on `fix/storage-lifecycle`. Preserve unrelated
+files. Parent owns implementation, tests and acceptance; GPT-6.2-Sol
+(7c6c6f59) reviews fallback options read-only. No hosted runs or deployment.
+
+The baseline above has three failures. Recheck that baseline in a fresh
+guest, then require the original five cases on two fresh Ubuntu guests with
+the same template, packages and synthetic workloads. No exclusions. Require
+no hidden write, no replacement mutation, converged kernel and fstab modes,
+a working Docker daemon and continued consumer recovery. Check unchanged
+local properties and role gates. These are categorical checks, not latency
+measurements.
+
+### Acceptance ledger
+
+- Read-only GPT-6.2-Sol reviews (7c6c6f59 and fbf2fa77) closed. Verified
+  that the pre-existing child needs protection too. Added tree preflight,
+  fresh classification after reload and a sixth case for a switch after
+  pinning. An isolated symlink fixture failed before any flags changed;
+  an idle automount stayed idle and an unchanged active play reported
+  `changed=0`.
+- Reproduced all three original failures on the baseline. A development
+  refactor omitted the script interpreter, producing three setup errors;
+  restoring explicit Python execution passed the targeted rerun. The
+  [two clean acceptance runs](../../tests/storage/README.md) passed 6/6
+  each, exit 0. No changes to any original VM assertion.
+- Local Ansible auto-discovery selected a minimal Python missing zlib.
+  The negative fixtures exposed that an interpreter error with status 1
+  could be mistaken for a missing mount. Reject module errors separately.
+  With `ANSIBLE_PYTHON_INTERPRETER` set to the flake's full Python, the
+  isolated syntax, fixture and lint checks passed. The original 35 local
+  property checks passed with no skips. Deployed filesystems, existing
+  underlay contents and host behaviour remain unverified.
+
 ## Open Questions
 
 No external reference reply was recorded. See [evaluation](evaluation/synthesis.md)

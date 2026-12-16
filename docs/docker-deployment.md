@@ -11,6 +11,42 @@ Ansible deploys the `init` stack because Portainer must exist first. An
 inventory entry doesn't prove that Portainer owns the running stack. After a
 restore, check the live state with `scripts/check-portainer-drift.sh`.
 
+## NFS storage guards
+
+The [storage role](../ansible/roles/docker-host/tasks/storage.yaml) keeps
+Docker's soft startup dependencies. A failed export must not stop unrelated
+containers. A bind can still open a local directory if both NFS and its
+automount are absent, so protecting the mountpoint alone is insufficient.
+
+**Before rollout**, check the local directories behind the configured
+`/mnt` paths for misplaced data. The role expects direct children of
+`/mnt` backed by ext4 or XFS on Ubuntu 24.04. The
+[underlay guard](../ansible/roles/docker-host/files/protect-nfs-underlay.py)
+uses a private mount namespace and a [nonrecursive bind](https://github.com/util-linux/util-linux/blob/v2.39.3/sys-utils/mount.8.adoc#L213)
+of the parent to exclude NFS and autofs. It checks all trees for links
+and special files, then sets and verifies [the immutable flag](https://github.com/tytso/e2fsprogs/blob/v1.47.0/misc/chattr.1.in#L174-L180)
+on local directories and regular files, including existing bind sources.
+It does not migrate data. Unsupported entries or filesystems stop the play.
+An interruption while setting flags can leave partial protection; rerun
+the role before relying on it. Check mode skips the scripts.
+
+For recovery or retirement, stop affected writers, inspect the same private
+local view, and verify the filesystem and path before copying out any data.
+Only clear `+i` with `chattr -i` on reviewed local entries if necessary.
+Never run it against the live export. Removing an fstab row does not clear
+inode flags. Resolve conflicting files manually and reapply protection
+before restarting workloads that still use the mount.
+
+After fstab persistence the role reloads systemd even on replay. It starts
+absent mounts via their generated units, leaves verified idle automounts
+idle, and [checks live options](../ansible/roles/docker-host/files/reconcile-nfs.py)
+on active NFS mounts. A remount uses the verified directory descriptor's
+[Linux mount ID](https://github.com/torvalds/linux/blob/v6.8/fs/proc/fd.c#L59-L62)
+and runs relative to that directory [without resolving the path again](https://github.com/util-linux/util-linux/blob/v2.39.3/sys-utils/mount.8.adoc#L319-L335).
+A changed source or failed readback stops the play. Inspect the current
+source before retrying; the intended fstab row may already be saved.
+See the [disposable lab](../tests/storage/README.md) for regression cases.
+
 ## Configure a Portainer Git stack
 
 Create one Portainer Git stack for each inventory entry:

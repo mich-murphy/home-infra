@@ -26,13 +26,18 @@
     - { name: photos, uid: 1210 }
     - { name: media, uid: 1215 }
 
-- name: Ensure NFS mount directories exist
-  ansible.builtin.file:
-    path: "{{ item.local_path }}"
-    state: directory
-  loop: "{{ nfs_mounts }}"
-  loop_control:
-    label: "{{ item.name }}"
+- name: Read NFS mount state before changing fstab
+  ansible.builtin.include_tasks: storage-state.yaml
+
+- name: Protect local backing directories without touching mounted exports
+  ansible.builtin.script:
+    cmd: >-
+      ../files/protect-nfs-underlay.py
+      {{ nfs_mounts | map(attribute='local_path') | map('quote') | join(' ') }}
+    executable: /usr/bin/python3
+  register: nfs_underlay
+  changed_when: nfs_underlay.stdout | default('') | trim | length > 0
+  when: nfs_mounts | length > 0
 
 - name: Remove explicitly retired NFS fstab entries
   ansible.builtin.lineinfile:
@@ -42,10 +47,6 @@
   loop: "{{ nfs_retired_mounts }}"
   loop_control:
     label: "{{ item.name }}"
-  register: retired_nfs_fstab_results
-
-- name: Read NFS mount state before changing fstab
-  ansible.builtin.include_tasks: storage-state.yaml
 
 - name: Persist active NFS fstab entries
   ansible.posix.mount:
@@ -64,32 +65,16 @@
 - name: Reload systemd after NFS fstab changes
   ansible.builtin.systemd:
     daemon_reload: true
-  when: >-
-    retired_nfs_fstab_results is changed or active_nfs_fstab_results is changed
 
-- name: Mount inactive NFS shares without replacing active mounts
-  ansible.posix.mount:
-    path: "{{ item.item.local_path }}"
-    src: "{{ item.item.nfs_share }}"
-    fstype: nfs4
-    opts: "{{ nfs_mount_opts }}"
-    state: mounted
-  when: item.rc == 1
-  loop: "{{ active_nfs_mount_state.results }}"
-  loop_control:
-    label: "{{ item.item.name }}"
-
-- name: Remount existing NFS shares after fstab changes
-  ansible.posix.mount:
-    path: "{{ item.item.local_path }}"
-    src: "{{ item.item.nfs_share }}"
-    fstype: nfs4
-    opts: "{{ nfs_mount_opts }}"
-    state: remounted
-  when:
-    - active_nfs_fstab_results is changed
-    - item.rc == 0
-    - (item.stdout | trim) is search('\\s+nfs4?$')
-  loop: "{{ active_nfs_mount_state.results }}"
+- name: Remount existing NFS shares with stale options or start absent mounts
+  ansible.builtin.script:
+    cmd: >-
+      ../files/reconcile-nfs.py
+      {{ item.item.local_path | quote }} {{ item.item.nfs_share | quote }}
+      {{ nfs_mount_opts | quote }} {{ 'changed' if item is changed else 'unchanged' }}
+    executable: /usr/bin/python3
+  register: nfs_reconcile
+  changed_when: nfs_reconcile.stdout | default('') | trim | length > 0
+  loop: "{{ active_nfs_fstab_results.results }}"
   loop_control:
     label: "{{ item.item.name }}"

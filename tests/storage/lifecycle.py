@@ -3,6 +3,8 @@
 import os
 import socket
 import subprocess
+import sys
+import tempfile
 import unittest
 import uuid
 from contextlib import contextmanager
@@ -156,6 +158,31 @@ class StorageLifecycle(unittest.TestCase):
         self.check_modes('rw', 'ro')
         play('ro')
         self.check_modes('ro', 'ro')
+
+    def test_source_switch_after_pin(self):
+        helper = LAB / 'ansible/roles/docker-host/files/reconcile-nfs.py'
+        with tempfile.TemporaryDirectory() as directory:
+            wrapper = Path(directory) / 'mount'
+            wrapper.write_text("""#!/bin/sh
+set -eu
+/usr/bin/mount --bind /mnt/control /mnt/lab
+findmnt --uniq -rn -o ID,SOURCE,VFS-OPTIONS -M /mnt/lab > /run/overmount
+exec /usr/bin/mount "$@"
+""")
+            wrapper.chmod(0o755)
+            witness = Path('/run/overmount')
+            witness.unlink(missing_ok=True)
+            result = run(sys.executable, helper, TARGET, SOURCE, 'ro,vers=4.2,proto=tcp,hard', 'unchanged',
+                         env={**os.environ, 'PATH': directory + ':' + os.environ['PATH']}, check=False)
+        before = witness.read_text().strip()
+        after = output('findmnt', '--uniq', '-rn', '-o', 'ID,SOURCE,VFS-OPTIONS', '-M', TARGET)
+        print(f'overmount={before} after={after}', flush=True)
+        self.assertIn(':/srv/other rw', before)
+        self.assertEqual(after, before)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('refusing an unsafe source swap', result.stdout)
+        run('umount', TARGET)
+        self.check_modes('ro', 'rw')
 
     def test_source_switch(self):
         witness = Path('/run/switched')
