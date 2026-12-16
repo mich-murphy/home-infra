@@ -9,6 +9,12 @@ import re
 import subprocess
 import sys
 import tokenize
+from collections.abc import Iterator
+from functools import cache
+from itertools import chain
+
+from tree_sitter import Node, Parser
+from tree_sitter_language_pack import get_parser
 
 BARE_URL_HASH = re.compile(r"^#\s*https?://\S+$")
 BARE_URL_SLASH = re.compile(r"^//\s*https?://\S+$")
@@ -35,182 +41,60 @@ def is_bare_url_comment(text: str, *, allow_slash: bool = False) -> bool:
     return False
 
 
-def scan_hcl(path: str, content: str) -> list[str]:
+STRUCTURED_COMMENT_RULES = {
+    "hcl": ("Terraform/HCL", "encode the constraint or move to docs/"),
+    "json": ("JSONC", "delete the comment"),
+    "toml": ("TOML", "encode the constraint or delete the comment"),
+    "yaml": ("YAML", "encode the constraint or delete the comment"),
+}
+
+
+@cache
+def comment_parser(language: str) -> Parser:
+    return get_parser(language)
+
+
+def comment_regions(root: Node, recover_blocks: bool) -> Iterator[Node]:
+    stack = [root]
+    while stack:
+        node = stack.pop()
+        if node.type == "comment" or (
+            recover_blocks and node.type in ("string", "string_content", "template_literal")
+        ):
+            yield node
+        else:
+            stack.extend(reversed(node.named_children))
+
+
+def structured_comments(content: str, language: str) -> Iterator[tuple[int, str]]:
+    """Check for missed block openers in malformed HCL/JSONC, but not inside parsed literals."""
+    source = content.encode("utf-8")
+    root = comment_parser(language).parse(source).root_node
+    recover_blocks = root.has_error and language in ("hcl", "json")
+    offset = 0
+    for node in chain(comment_regions(root, recover_blocks), (None,)):
+        start = len(source) if node is None else node.start_byte
+        if recover_blocks:
+            while (opener := source.find(b"/*", offset, start)) != -1:
+                close = source.find(b"*/", opener + 2)
+                offset = len(source) if close == -1 else close + 2
+                yield source.count(b"\n", 0, opener) + 1, source[opener:offset].decode("utf-8")
+        if node is not None:
+            if node.type == "comment" and start >= offset:
+                yield node.start_point.row + 1, source[start:node.end_byte].decode("utf-8")
+            offset = max(offset, node.end_byte)
+
+
+def scan_structured_comments(path: str, content: str, language: str) -> list[str]:
+    label, advice = STRUCTURED_COMMENT_RULES[language]
     errors: list[str] = []
-    i = 0
-    n = len(content)
-    line = 1
-    while i < n:
-        ch = content[i]
-        if ch == "\n":
-            line += 1
-            i += 1
-            continue
-        if ch == '"':
-            i += 1
-            while i < n:
-                if content[i] == "\\":
-                    if i + 1 < n and content[i + 1] == "\n":
-                        line += 1
-                    i += 2
-                    continue
-                if content[i] == "\n":
-                    line += 1
-                if content[i] == '"':
-                    i += 1
-                    break
-                i += 1
-            continue
-        if ch == "<" and i + 1 < n and content[i + 1] == "<":
-            m = re.match(r"<<-?([A-Za-z_][A-Za-z0-9_-]*)\r?\n", content[i:])
-            if m:
-                marker = m.group(1)
-                i += m.end()
-                line += 1
-                while i < n:
-                    nl = content.find("\n", i)
-                    end = n if nl == -1 else nl
-                    raw_line = content[i:end]
-                    i = n if nl == -1 else nl + 1
-                    if nl != -1:
-                        line += 1
-                    if raw_line.strip() == marker:
-                        break
-                continue
-        if ch == "#":
-            nl = content.find("\n", i)
-            end = n if nl == -1 else nl
-            comment = content[i:end]
-            if not is_bare_url_comment(comment):
-                errors.append(
-                    f"{path}:{line}: comment rejected in Terraform/HCL; encode the constraint or move to docs/ (only bare http(s) URLs are allowed)"
-                )
-            i = end
-            continue
-        if ch == "/" and i + 1 < n and content[i + 1] == "/":
-            nl = content.find("\n", i)
-            end = n if nl == -1 else nl
-            comment = content[i:end]
-            if not is_bare_url_comment(comment, allow_slash=True):
-                errors.append(
-                    f"{path}:{line}: comment rejected in Terraform/HCL; encode the constraint or move to docs/ (only bare http(s) URLs are allowed)"
-                )
-            i = end
-            continue
-        if ch == "/" and i + 1 < n and content[i + 1] == "*":
-            start_line = line
-            close = content.find("*/", i + 2)
-            block = content[i:] if close == -1 else content[i : close + 2]
-            line += block.count("\n")
+    for line, comment in structured_comments(content, language):
+        if comment.startswith("/*"):
+            errors.append(f"{path}:{line}: block comment rejected in {label}; {advice}")
+        elif not is_bare_url_comment(comment, allow_slash=language in ("hcl", "json")):
             errors.append(
-                f"{path}:{start_line}: block comment rejected in Terraform/HCL; encode the constraint or move to docs/"
+                f"{path}:{line}: comment rejected in {label}; {advice} (only bare http(s) URLs are allowed)"
             )
-            i = n if close == -1 else close + 2
-            continue
-        i += 1
-    return errors
-
-
-def scan_jsonc(path: str, content: str) -> list[str]:
-    errors: list[str] = []
-    i = 0
-    n = len(content)
-    line = 1
-    while i < n:
-        ch = content[i]
-        if ch == "\n":
-            line += 1
-            i += 1
-            continue
-        if ch == '"':
-            i += 1
-            while i < n:
-                if content[i] == "\\":
-                    i += 2
-                    continue
-                if content[i] == "\n":
-                    line += 1
-                if content[i] == '"':
-                    i += 1
-                    break
-                i += 1
-            continue
-        if ch == "/" and i + 1 < n and content[i + 1] == "/":
-            nl = content.find("\n", i)
-            end = n if nl == -1 else nl
-            comment = content[i:end]
-            if not is_bare_url_comment(comment, allow_slash=True):
-                errors.append(
-                    f"{path}:{line}: comment rejected in JSONC; delete the comment (only bare http(s) URLs are allowed)"
-                )
-            i = end
-            continue
-        if ch == "/" and i + 1 < n and content[i + 1] == "*":
-            start_line = line
-            close = content.find("*/", i + 2)
-            block = content[i:] if close == -1 else content[i : close + 2]
-            line += block.count("\n")
-            errors.append(f"{path}:{start_line}: block comment rejected in JSONC; delete the comment")
-            i = n if close == -1 else close + 2
-            continue
-        i += 1
-    return errors
-
-
-def scan_toml_or_yaml_line_comments(path: str, content: str, label: str) -> list[str]:
-    errors: list[str] = []
-    i = 0
-    n = len(content)
-    line = 1
-    while i < n:
-        ch = content[i]
-        if ch == "\n":
-            line += 1
-            i += 1
-            continue
-        if content[i : i + 3] in ('"""', "'''"):
-            quote = content[i : i + 3]
-            i += 3
-            while i < n:
-                if quote == '"""' and content[i] == "\\":
-                    if i + 1 < n and content[i + 1] == "\n":
-                        line += 1
-                    i += 2
-                    continue
-                if content[i : i + 3] == quote:
-                    i += 3
-                    break
-                if content[i] == "\n":
-                    line += 1
-                i += 1
-            continue
-        if ch in ('"', "'"):
-            quote = ch
-            i += 1
-            while i < n:
-                if quote == '"' and content[i] == "\\":
-                    i += 2
-                    continue
-                if content[i] == "\n":
-                    line += 1
-                    i += 1
-                    break
-                if content[i] == quote:
-                    i += 1
-                    break
-                i += 1
-            continue
-        if ch == "#":
-            nl = content.find("\n", i)
-            end = n if nl == -1 else nl
-            comment = content[i:end]
-            if not is_bare_url_comment(comment):
-                errors.append(
-                    f"{path}:{line}: comment rejected in {label}; encode the constraint or delete the comment (only bare http(s) URLs are allowed)"
-                )
-            i = end
-            continue
-        i += 1
     return errors
 
 
@@ -263,19 +147,19 @@ def scan_python(path: str, content: str) -> list[str]:
 def check_non_ast_file(path: str, content: str) -> list[str]:
     p = pathlib.Path(path)
     if p.suffix == ".tf":
-        return scan_hcl(path, content)
+        return scan_structured_comments(path, content, "hcl")
     if p.suffix == ".tftpl":
         return scan_tftpl(path, content)
     if p.suffix == ".toml":
-        return scan_toml_or_yaml_line_comments(path, content, "TOML")
+        return scan_structured_comments(path, content, "toml")
     if p.name == ".ansible-lint":
-        return scan_toml_or_yaml_line_comments(path, content, "YAML")
+        return scan_structured_comments(path, content, "yaml")
     if p.suffix in (".ini", ".cfg"):
         return scan_ini_or_gitignore(path, content, allow_semicolon=True)
     if p.name == ".gitignore":
         return scan_ini_or_gitignore(path, content, allow_semicolon=False)
     if path.startswith(".vscode/") and p.suffix == ".json":
-        return scan_jsonc(path, content)
+        return scan_structured_comments(path, content, "json")
     if content.startswith("#!") and "python" in content.splitlines()[0]:
         return scan_python(path, content)
     return []
@@ -329,6 +213,7 @@ def run_self_tests() -> list[str]:
     expect_fail("tf-hash", check_non_ast_file("a.tf", "# prose\nresource \"x\" \"y\" {}\n"), "Terraform/HCL")
     expect_fail("tf-slash", check_non_ast_file("a.tf", "// prose\nresource \"x\" \"y\" {}\n"), "Terraform/HCL")
     expect_fail("tf-block", check_non_ast_file("a.tf", "/* block */\nresource \"x\" \"y\" {}\n"), "block comment")
+    expect_fail("tf-unclosed-block", check_non_ast_file("a.tf", "locals { value = 1 + /* unclosed\n"), "block comment")
     expect_pass(
         "tf-valid",
         check_non_ast_file(
@@ -350,6 +235,8 @@ def run_self_tests() -> list[str]:
     expect_fail("gitignore-comment", check_non_ast_file(".gitignore", "# macOS\n.DS_Store\n"), "comment rejected")
     expect_fail("jsonc-comment", check_non_ast_file(".vscode/settings.json", '{\n  // note\n  "a": 1\n}\n'), "JSONC")
     expect_pass("jsonc-url-string", check_non_ast_file(".vscode/settings.json", '{\n  "u": "https://example.com"\n}\n'))
+    expect_pass("jsonc-trailing-comma", check_non_ast_file(".vscode/settings.json", '{"a": "/* literal",}\n'))
+    expect_fail("jsonc-unclosed-block", check_non_ast_file(".vscode/settings.json", '{"a": ??? /* unclosed\n'), "block comment")
     expect_fail("ansible-lint-comment", check_non_ast_file("ansible/.ansible-lint", "skip_list:\n  - x # reason\n"), "YAML")
     expect_fail(
         "extless-py-comment",

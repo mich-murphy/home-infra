@@ -42,8 +42,15 @@ jobs:
       - name: Lint non-AST comments, TODOs, and suppressions
         if: inputs.check == 'comments'
         run: |
-          scripts/check-comments.py --self-test
-          scripts/check-comments.py --all
+          nix shell .#comment-tools --command scripts/check-comments.py --self-test
+          nix shell .#comment-tools --command scripts/check-comments.py --all
+      - name: Test repository properties
+        if: inputs.check == 'comments'
+        run: |
+          nix shell .#property-tools --command bash -euo pipefail <<'SCRIPT'
+          npm ci --prefix tests/properties --no-audit --no-fund
+          npm --prefix tests/properties test
+          SCRIPT
       - name: Check Terraform formatting
         if: inputs.check == 'terraform'
         run: nix shell .#terraform-ci --command terraform-ci -chdir=terraform fmt -check -recursive
@@ -98,9 +105,9 @@ jobs:
           nix shell .#shellcheck --command shellcheck \
             scripts/check-portainer-drift.sh \
             tests/docker-hardening.sh \
-            tests/traefik-policy.sh
-            tests/docker-image-and-isolation.sh
-            tests/docker-mounts.sh
+            tests/traefik-policy.sh \
+            tests/docker-image-and-isolation.sh \
+            tests/docker-mounts.sh \
             tests/docker-firewall-contract.sh
           nix shell .#docker-compose .#portainer-drift-tools --command bash -euo pipefail <<'SCRIPT'
           scripts/check-portainer-drift.sh --source-only

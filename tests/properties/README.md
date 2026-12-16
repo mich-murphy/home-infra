@@ -1,21 +1,21 @@
 # Local property tests
 
-Run from the repository root with Node 24, npm, Bash 5, Git and the
-repository's Nix flake. Hegel is a test-only dependency, pinned in this
-directory. No application stack, Docker daemon, vault, or hosted tenant is
-required.
+Run from the repository root with Git and Nix. The flake supplies Node 24,
+Bash 5, yq-go, Ansible Core and the Tree-sitter grammar pack. Hegel is a
+test-only dependency, pinned in this directory. No application stack,
+Docker daemon, vault, or hosted tenant is required.
 
 ```sh
-npm ci --prefix tests/properties
-nix shell .#ansible-lint .#portainer-drift-tools --command npm --prefix tests/properties test
+nix shell .#property-tools --command npm ci --prefix tests/properties
+nix shell .#property-tools --command npm --prefix tests/properties test
 ```
 
-The suite **returns nonzero while the reported issues remain**. Each report
-in [faults](../../faults/) includes a standalone reproduction. Run one family
-by passing Node a test-name pattern, for example:
+The required `comments / comments` CI job runs the suite on pull requests.
+A failed property fails the job. Run one family by passing Node a test-name
+pattern, for example:
 
 ```sh
-nix shell .#ansible-lint --command node --test --test-name-pattern=mount-source-identity tests/properties/ansible.test.js
+nix shell .#property-tools --command node --test --test-name-pattern=mount-source-identity tests/properties/ansible.test.js
 ```
 
 ## What runs
@@ -45,9 +45,14 @@ coverage. Shrinking, early failures and finite input spaces affect actual
 counts. The missing-directory regression uses a single plain Node test.
 Counterexample storage is disabled; reproductions live in the reports.
 
-## Reproduced failures
+## Regression history
 
-| Failing check or variant | Report |
+These ten reports document the pre-fix implementation at `1980f86c`.
+Their commands reproduce the historical failures on that revision. On the
+current revision run the comment CLI in `nix shell .#comment-tools`.
+The tests still assert the original contracts, without expected failures.
+
+| Check or variant | Report |
 | --- | --- |
 | NFS long mount without a type | [Missing field shifts parsed columns](../../faults/compose-nfs-bind-missing-type.md) |
 | NFS volume with rslave | [Wrong type passes](../../faults/compose-nfs-bind-wrong-type.md) |
@@ -67,5 +72,5 @@ third-party UIs are exercised. Ansible template checks start from registered
 command results, not the system calls producing them. The version cases test
 numeric-prefix classification, not upstream release support. The suite does
 not replace the existing playbook fixtures, raw and normalized Compose gates,
-ast-grep rules, or cloud-init checks. The VM entries in the catalog are
-proposals, not skipped or passing tests.
+ast-grep rules, or cloud-init checks. See the separate [storage lab](../storage/README.md) for
+directed VM tests; they are not part of this suite.
