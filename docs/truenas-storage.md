@@ -2,7 +2,7 @@
 
 No infrastructure code manages TrueNAS. Make changes in the TrueNAS UI or API,
 then update this page. It records the intended storage configuration for
-TrueNAS 25.04.
+TrueNAS 25.10.9 (Goldeye).
 
 ## Pool
 
@@ -14,6 +14,9 @@ TrueNAS 25.04.
 | Scrub schedule | Sunday 01:00, 28-day threshold |
 | SMART short tests | Saturday 01:00, weekly |
 | SMART long tests | 06:00 on days 2 and 9 for HDDs; days 16 and 23 for SSDs |
+
+TrueNAS 25.10 [migrated scheduled SMART tests to cron](https://www.truenas.com/docs/scale/25.10/gettingstarted/versionnotes/).
+All five jobs were enabled after the upgrade.
 
 The special vdev is pool-critical. If you lose both SSDs, you lose the pool.
 Follow these rules:
@@ -71,6 +74,10 @@ writes bypass Nextcloud's file cache.
   holds plaintext database dumps.
 - Native email alerts use SMTP on port 587 with STARTTLS, at the WARNING
   level.
+
+On 2026-12-17, all three B2 sync tasks reported `403` (cap exceeded) before
+the upgrade. The alerts remained after reboot. Check for successful syncs
+before relying on these offsite copies.
 
 No replication task exists, and nobody has tested a restore from B2.
 
