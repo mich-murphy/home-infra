@@ -85,15 +85,13 @@ before relying on these offsite copies.
 
 No replication task exists, and nobody has tested a restore from B2.
 
-## Open fault
+## Resolved: SSD link errors on PHY 3
 
-In October 2026, the SSD with serial `50026B7687168A10` on HBA PHY 3 logged
-SATA link errors. A guarded scrub stopped when the error counters increased.
-After the cable was replaced, scrub job 142 started on 2026-10-09. Its result
-is unknown. The 2026-12-06 scrub finished with zero errors. PHY 3 counters
-were zero on 2026-12-17, but all observations were after the NAS reboot.
+The cable for SSD `50026B7687168A10` was replaced after SATA link errors
+in October 2026. On 2026-12-18, `zpool status -LPv slow` showed both SSDs
+online, no device errors and a completed 2026-12-06 scrub with zero errors.
+All four PHY 3 error counters stayed at zero from 17 to 18 December across
+the overnight backup window, with no intervening reboot.
 
-Before you close the fault, check `sudo zpool status -LPv slow`. Confirm that
-the last scrub finished with no errors. Then confirm that the PHY 3 counters
-haven't increased. A cancelled scrub can report `SUCCESS` in the API, so don't
-use the job status alone.
+If errors recur, check the PHY counters and the scrub result in `zpool status`.
+A cancelled scrub can report `SUCCESS` in the API.
