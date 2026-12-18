@@ -1,6 +1,6 @@
 # The mount checker reports success when the `docker` directory is missing
 
-**Property:** [mount-scan-completeness](../antithesis/scratchbook/properties/mount-scan-completeness.md).
+**Property:** `mount-scan-completeness`.
 When the requested tree has no `docker` directory, the scan must exit nonzero
 without a success banner. `find` reports the missing path but the checker
 returns status 0 and prints success.

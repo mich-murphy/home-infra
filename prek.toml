@@ -97,6 +97,23 @@ hooks = [
     priority = 10,
   },
   {
+    id = "check-repo-hygiene",
+    name = "repository hygiene",
+    language = "system",
+    entry = "nix shell .#comment-tools --command scripts/check-repo-hygiene.py",
+    pass_filenames = false,
+    priority = 10,
+  },
+  {
+    id = "check-repo-hygiene-self-test",
+    name = "repository hygiene self-tests",
+    language = "system",
+    entry = "nix shell .#comment-tools --command scripts/check-repo-hygiene.py --self-test",
+    files = '^scripts/check-repo-hygiene\.py$',
+    pass_filenames = false,
+    priority = 10,
+  },
+  {
     id = "terraform-cloud-init",
     name = "cloud-init guest settings",
     language = "system",

@@ -1,6 +1,6 @@
 # A trailing quote in a TOML multiline value hides a real comment
 
-**Property:** [literal-comment-boundaries](../antithesis/scratchbook/properties/literal-comment-boundaries.md)
+**Property:** `literal-comment-boundaries`
 — `TOML inline comment after multiline quotes` in [comments.test.js](../tests/properties/comments.test.js).
 Reproduced against unchanged `1980f86c` with a standalone input.
 

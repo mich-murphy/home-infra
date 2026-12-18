@@ -24,7 +24,7 @@ responding daemon and the actual mount stack before creating the container.
 
 ## Expected and observed
 
-[Placement property](../antithesis/scratchbook/properties/export-only-writes.md):
+`export-only-writes`:
 a failed bind is acceptable; a marker in the hidden local directory is not.
 On Ubuntu 24.04 ARM64 with Docker CE 29.10.2:
 

@@ -1,6 +1,6 @@
 # Explicit long binds can bypass the checkout-relative check
 
-**Property:** [checkout-bind-ownership](../antithesis/scratchbook/properties/checkout-bind-ownership.md).
+**Property:** `checkout-bind-ownership`.
 An application stack's explicit `type: bind` with source
 `config/settings.yml` names a relative path, just as `./config/settings.yml`
 does; it isn't an untyped short-syntax volume name. The local checker should

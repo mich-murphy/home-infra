@@ -1,6 +1,6 @@
 # `rslave` lets a non-bind `/mnt/` mount pass
 
-**Property:** [nfs-bind-propagation](../antithesis/scratchbook/properties/nfs-bind-propagation.md).
+**Property:** `nfs-bind-propagation`.
 A long literal `/mnt/` mount must have both `type: bind` and
 `bind.propagation: rslave`. With `type: volume` the checker should reject
 and identify the service and source. Instead it exits 0 when `rslave` is

@@ -1,6 +1,6 @@
 # A long `/mnt/` mount with no type bypasses the propagation check
 
-**Property:** [nfs-bind-propagation](../antithesis/scratchbook/properties/nfs-bind-propagation.md).
+**Property:** `nfs-bind-propagation`.
 The literal `/mnt/media` source requires an explicit `type: bind` and
 `bind.propagation: rslave`. With neither present the checker should exit 1 and
 identify `app/svc` and `/mnt/media` on stderr. Instead it exits 0 with a success

@@ -1,6 +1,6 @@
 # HCL interpolation mistakes literal markers for comments
 
-**Property:** [literal-comment-boundaries](../antithesis/scratchbook/properties/literal-comment-boundaries.md)
+**Property:** `literal-comment-boundaries`
 — `HCL interpolation` in [comments.test.js](../tests/properties/comments.test.js).
 Reproduced against unchanged `1980f86c` with a standalone input.
 
