@@ -49,6 +49,11 @@ jobs:
         run: |
           nix shell .#comment-tools --command scripts/check-repo-hygiene.py --self-test
           nix shell .#comment-tools --command scripts/check-repo-hygiene.py
+      - name: Check yq-go expressions in shell scripts
+        if: inputs.check == 'comments'
+        run: |
+          nix shell .#property-tools --command scripts/check-yq-expressions.py --self-test
+          nix shell .#property-tools --command scripts/check-yq-expressions.py
       - name: Test repository properties
         if: inputs.check == 'comments'
         run: |
@@ -115,6 +120,8 @@ jobs:
             tests/docker-mounts.sh \
             tests/docker-firewall-contract.sh
           nix shell .#docker-compose .#portainer-drift-tools --command bash -euo pipefail <<'SCRIPT'
+          scripts/check-yq-expressions.py --self-test
+          scripts/check-yq-expressions.py
           scripts/check-portainer-drift.sh --source-only
           tests/docker-hardening.sh
           tests/traefik-policy.sh
