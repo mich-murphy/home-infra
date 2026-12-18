@@ -9,6 +9,7 @@ on:
       - "docker/**"
       - "network/**"
       - "scripts/check-portainer-drift.sh"
+      - "scripts/check-yq-expressions.py"
       - "tests/docker-hardening.sh"
       - "tests/traefik-policy.sh"
       - "tests/docker-image-and-isolation.sh"
