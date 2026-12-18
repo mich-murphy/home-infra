@@ -23,7 +23,7 @@ and before remount. Replay the same desired options with no competing edits.
 
 ## Expected and observed
 
-[Replay property](../antithesis/scratchbook/properties/replay-effective-state.md):
+`replay-effective-state`:
 after successful replay, the requested mount should be read-only both on
 disk and in the kernel. On Ubuntu 24.04 ARM64, Ansible Core 2.21.1 and
 ansible.posix 2.2.2, the uninterrupted control reached read-only. At the

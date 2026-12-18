@@ -1,6 +1,6 @@
 # The YAML scanner treats block scalar content as a comment
 
-**Property:** [literal-comment-boundaries](../antithesis/scratchbook/properties/literal-comment-boundaries.md)
+**Property:** `literal-comment-boundaries`
 — `YAML block` in [comments.test.js](../tests/properties/comments.test.js).
 Reproduced against unchanged `1980f86c` with a standalone input.
 

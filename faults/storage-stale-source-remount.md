@@ -23,7 +23,7 @@ ID, source and flags before the play can persist the option change.
 
 ## Expected and observed
 
-[Mutation property](../antithesis/scratchbook/properties/guard-through-mutation.md):
+`guard-through-mutation`:
 refuse the change or leave the replacement untouched. Instead the play
 succeeded and the replacement retained its identity but became read-only.
 One Ubuntu 24.04 ARM64 run with Ansible Core 2.21.1 and ansible.posix 2.2.2

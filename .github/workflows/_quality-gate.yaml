@@ -44,6 +44,11 @@ jobs:
         run: |
           nix shell .#comment-tools --command scripts/check-comments.py --self-test
           nix shell .#comment-tools --command scripts/check-comments.py --all
+      - name: Check repository hygiene
+        if: inputs.check == 'comments'
+        run: |
+          nix shell .#comment-tools --command scripts/check-repo-hygiene.py --self-test
+          nix shell .#comment-tools --command scripts/check-repo-hygiene.py
       - name: Test repository properties
         if: inputs.check == 'comments'
         run: |

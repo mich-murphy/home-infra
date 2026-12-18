@@ -20,9 +20,8 @@ nix shell .#property-tools --command node --test --test-name-pattern=mount-sourc
 
 ## What runs
 
-The [catalog](../../antithesis/scratchbook/property-catalog.md) uses the
-test name before the colon as the property ID. A check with several syntax
-variants can have several independently shrinking tests.
+Each test uses the name before the colon as its property ID. A check with
+several syntax variants can have several independently shrinking tests.
 
 - [Ansible](ansible.test.js) evaluates task predicates, template variables and
   rendered unit text, resolves the web and cron data paths, and sends nested

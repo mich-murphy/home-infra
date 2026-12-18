@@ -1,6 +1,6 @@
 # YAML parse errors do not fail the mount checker
 
-**Property:** [mount-scan-completeness](../antithesis/scratchbook/properties/mount-scan-completeness.md).
+**Property:** `mount-scan-completeness`.
 If the parser cannot read a Compose file, the mount checker must exit nonzero
 without a success banner. It instead prints the yq parse error on stderr,
 prints success on stdout, and returns status 0.

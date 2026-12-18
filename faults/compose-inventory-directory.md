@@ -1,6 +1,6 @@
 # Inventory discovery mistakes `compose.yml` directories for files
 
-**Property:** [inventory-file-kind](../antithesis/scratchbook/properties/inventory-file-kind.md).
+**Property:** `inventory-file-kind`.
 Replacing a regular `compose.yml` with a same-name directory should report
 its inventoried path as missing. A directory absent from inventory should
 not be reported as an extra Compose file. The checker does the opposite in
