@@ -42,27 +42,7 @@ runs up to 2,000 generated examples per Python-backed property, and 100 for
 each process-heavy CLI property. These are exploratory budgets, not measured
 coverage. Shrinking, early failures and finite input spaces affect actual
 counts. The missing-directory regression uses a single plain Node test.
-Counterexample storage is disabled; reproductions live in the reports.
-
-## Regression history
-
-These ten reports document the pre-fix implementation at `1980f86c`.
-Their commands reproduce the historical failures on that revision. On the
-current revision run the comment CLI in `nix shell .#comment-tools`.
-The tests still assert the original contracts, without expected failures.
-
-| Check or variant | Report |
-| --- | --- |
-| NFS long mount without a type | [Missing field shifts parsed columns](../../faults/compose-nfs-bind-missing-type.md) |
-| NFS volume with rslave | [Wrong type passes](../../faults/compose-nfs-bind-wrong-type.md) |
-| Checkout bind ownership | [Bare relative bind](../../faults/compose-checkout-bare-relative-bind.md) |
-| Inventory file kind | [Directory reported as a file](../../faults/compose-inventory-directory.md) |
-| Missing Docker tree | [Walk failure reports success](../../faults/compose-mount-scan-missing-root.md) |
-| Malformed YAML | [Parser failure reports success](../../faults/compose-mount-scan-malformed-yaml.md) |
-| HCL interpolation | [Literal marker misclassified](../../faults/hcl-interpolation-literal.md) |
-| YAML plain scalar | [Hash without separation](../../faults/yaml-plain-scalar-hash.md) |
-| YAML block scalar | [Indented hash](../../faults/yaml-block-scalar-hash.md) |
-| TOML multiline value | [Inline comment missed](../../faults/toml-multiline-inline-comment.md) |
+Counterexample storage is disabled.
 
 ## Limits
 
