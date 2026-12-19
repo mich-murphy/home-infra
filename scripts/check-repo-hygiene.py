@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reject tracked agent working notes and machine-local absolute paths."""
+"""Reject tracked agent working notes, fault write-ups, and machine-local absolute paths."""
 
 from __future__ import annotations
 
@@ -27,6 +27,11 @@ FORBIDDEN_FILE_PATTERNS = (
     "GARDEN_REPORT.md",
     "NOTES-agent*.md",
 )
+FAULT_WRITEUP_DIR_NAMES = (
+    "faults",
+)
+CHECKER_REL_PATH = "scripts/check-repo-hygiene.py"
+SELF_PATH = pathlib.Path(__file__).resolve()
 LOCKFILE_NAMES = (
     "flake.lock",
     "package-lock.json",
@@ -44,7 +49,13 @@ MACHINE_LOCAL_PATH = re.compile(
     r")"
 )
 
+FAULT_WRITEUP_REF = re.compile(
+    r"(?<![A-Za-z0-9_.-])faults/[A-Za-z0-9._/*+%~-]+\.md(?![A-Za-z0-9_-]|\.[A-Za-z0-9])",
+    re.IGNORECASE,
+)
+
 WORKING_NOTE_FIX = "keep working notes out of git (delete the file or move it outside the repo)"
+FAULT_WRITEUP_FIX = "fault write-ups do not belong in git; keep the failing test instead"
 LOCAL_PATH_FIX = "use repo-relative paths instead of machine-local ones"
 
 
@@ -67,6 +78,8 @@ def check_path(rel: str) -> list[str]:
     for part in dir_parts:
         if part.lower() in FORBIDDEN_DIR_NAMES:
             return [f"{rel}: file is inside working-note directory '{part}'; {WORKING_NOTE_FIX}"]
+        if part.lower() in FAULT_WRITEUP_DIR_NAMES:
+            return [f"{rel}: file is inside fault write-up directory '{part}'; {FAULT_WRITEUP_FIX}"]
 
     for pattern in FORBIDDEN_FILE_PATTERNS:
         if fnmatch.fnmatchcase(filename.lower(), pattern.lower()):
@@ -75,13 +88,25 @@ def check_path(rel: str) -> list[str]:
     return []
 
 
-def check_content(rel: str, content: str) -> list[str]:
+def check_content(
+    rel: str,
+    content: str,
+    *,
+    check_fault_refs: bool | None = None,
+) -> list[str]:
+    if check_fault_refs is None:
+        check_fault_refs = rel != CHECKER_REL_PATH
     violations: list[str] = []
     for lineno, line in enumerate(content.splitlines(), 1):
         for match in MACHINE_LOCAL_PATH.finditer(line):
             violations.append(
                 f"{rel}:{lineno}: machine-local path '{match.group(0)}' found; {LOCAL_PATH_FIX}"
             )
+        if check_fault_refs:
+            for match in FAULT_WRITEUP_REF.finditer(line):
+                violations.append(
+                    f"{rel}:{lineno}: fault write-up reference '{match.group(0)}' found; {FAULT_WRITEUP_FIX}"
+                )
     return violations
 
 
@@ -116,7 +141,8 @@ def check_repo(repo_root: pathlib.Path) -> list[str]:
             content = full_path.read_text(encoding="utf-8")
         except UnicodeDecodeError:
             continue
-        violations.extend(check_content(rel, content))
+        is_self = rel == CHECKER_REL_PATH or full_path.resolve() == SELF_PATH
+        violations.extend(check_content(rel, content, check_fault_refs=not is_self))
     return violations
 
 
@@ -174,6 +200,14 @@ def run_self_tests() -> list[str]:
                 "working-notes/log.md": "log\n",
                 "task-brief.md": "brief\n",
                 "NOTES-agent-01.md": "agent note\n",
+                "faults/stale-report.md": "report\n",
+                "docs/FAULTS/nested-report.md": "nested report\n",
+                "docs/fault-links.md": (
+                    "See [report](../../faults/storage-local-fallback.md).\n"
+                    "Also FAULTS/nested/other.md.\n"
+                ),
+                "scripts/check-repo-hygiene.py": 'ref = "faults/self-test.md"\n',
+                "docs/defaults-ref.md": "Inject deterministic faults; see defaults/main.md.\n",
                 "docs/paths.md": (
                     f"macOS: {macos_path}\n"
                     f"Linux: {linux_path}\n"
@@ -197,6 +231,10 @@ def run_self_tests() -> list[str]:
             ("working-notes-dir", "working-notes/log.md: file is inside working-note directory"),
             ("task-brief-file", "task-brief.md: working-note filename"),
             ("notes-agent-glob", "NOTES-agent-01.md: working-note filename"),
+            ("faults-top-dir", f"faults/stale-report.md: file is inside fault write-up directory 'faults'; {FAULT_WRITEUP_FIX}"),
+            ("faults-nested-dir", f"docs/FAULTS/nested-report.md: file is inside fault write-up directory 'FAULTS'; {FAULT_WRITEUP_FIX}"),
+            ("faults-link-ref", f"docs/fault-links.md:1: fault write-up reference 'faults/storage-local-fallback.md' found; {FAULT_WRITEUP_FIX}"),
+            ("faults-case-ref", f"docs/fault-links.md:2: fault write-up reference 'FAULTS/nested/other.md' found; {FAULT_WRITEUP_FIX}"),
             ("macos-local-path", "docs/paths.md:1: machine-local path"),
             ("linux-local-path", "docs/paths.md:2: machine-local path"),
             ("windows-local-path", "docs/paths.md:3: machine-local path"),
@@ -211,6 +249,8 @@ def run_self_tests() -> list[str]:
             ("package-lock", "tests/package-lock.json"),
             ("terraform-lock", "terraform/.terraform.lock.hcl"),
             ("binary-file", "assets/blob.bin"),
+            ("checker-self-ref", "scripts/check-repo-hygiene.py"),
+            ("defaults-and-prose", "docs/defaults-ref.md"),
         ]
         for label, prefix in forbidden_hits:
             if any(v.startswith(prefix) for v in dirty_violations):
@@ -223,6 +263,7 @@ def run_self_tests() -> list[str]:
                 "README.md": "Use repo-relative paths like docs/guide.md.\n",
                 "ansible/users.yaml": 'path: "/home/{{ username }}/.ssh"\n',
                 "docs/url.md": "https://example.invalid/home/docs/\n",
+                "docs/prose.md": "Inject deterministic faults; see defaults/main.md.\n",
             },
         )
         clean_violations = check_repo(resolve_repo_root(clean_repo))
@@ -234,7 +275,7 @@ def run_self_tests() -> list[str]:
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Check tracked git files for working notes and machine-local absolute paths.",
+        description="Check tracked git files for working notes, fault write-ups, and machine-local absolute paths.",
     )
     parser.add_argument(
         "--root",

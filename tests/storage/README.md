@@ -42,10 +42,10 @@ binary as UID 1234 with no network, using a data-subdirectory bind with
 
 | Hypothesis | Observation |
 | --- | --- |
-| Startup during outage | Warm write reaches the export. Restart Docker with the mount job failed. With autofs the bind fails; without it the container cannot [write locally](../../faults/storage-local-fallback.md). |
-| Interrupted reconciliation | Establish an uninterrupted read-only transition, then stop the controller after persistence. Replay must [make both modes read-only](../../faults/storage-replay-stale-options.md). |
+| Startup during outage | Warm write reaches the export. Restart Docker with the mount job failed. With autofs the bind fails; without it the container cannot write locally. |
+| Interrupted reconciliation | Establish an uninterrupted read-only transition, then stop the controller after persistence. Replay must make both modes read-only. |
 | Consumer recovery | Confirm the writer reached the operation, the primary rule dropped packets, a fresh control read succeeded and the write remained pending. After healing, check the original containers, independent export bytes and local view. |
-| Change after inspection | Switch mounts after a successful source check. The [replacement mount](../../faults/storage-stale-source-remount.md) must keep its ID, source and flags. |
+| Change after inspection | Switch mounts after a successful source check. The replacement mount must keep its ID, source and flags. |
 | Change after pinning | Interpose a guest-only mount wrapper just before the actual remount. The replacement stays writable, the original becomes read-only, and the helper reports the switch. |
 
 The [callback](callback_plugins/barrier.py) introduces interruptions at named
@@ -59,7 +59,7 @@ separates cases; each launcher invocation starts a new guest.
 
 The launcher on macOS ARM64 with Lima 2.1.3 ran Ubuntu 24.04 ARM64,
 kernel 6.8.0-117-generic, Docker CE 29.10.2 and ansible.posix 2.2.2.
-Five tests completed: two passed and three failed as linked above, with
+Five tests completed: two passed and three failed, with
 no setup errors (exit 1). The recovery case counted 11 dropped packets;
 the second consumer and the server saw the exact new bytes and the local
 view did not. A separate fresh guest with Docker CE 29.10.2 reproduced the
