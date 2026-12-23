@@ -318,7 +318,7 @@ http:
       ipAllowList:
         sourceRange:
           - "10.77.1.0/24"
-          - "100.68.73.108/32"
+          - "100.64.0.10/32"
     kds-media-only:
       ipAllowList:
         sourceRange:
@@ -332,7 +332,7 @@ services:
   radarr:
     labels:
       - traefik.enable=true
-      - traefik.http.routers.radarr.rule=Host(`radarr.local.elmurphy.com`)
+      - traefik.http.routers.radarr.rule=Host(`radarr.local.example.com`)
       - traefik.http.routers.radarr.tls=true
 YAML
   expect_fail compose-missing-mw "non-media router 'radarr' must include kds-media-only@file" \
@@ -343,7 +343,7 @@ services:
   radarr:
     labels:
       - traefik.enable=true
-      - traefik.http.routers.radarr.rule=Host(`radarr.local.elmurphy.com`)
+      - traefik.http.routers.radarr.rule=Host(`radarr.local.example.com`)
       - traefik.http.routers.radarr.middlewares=kds-media-only@file
 YAML
   expect_fail compose-missing-tls "router 'radarr' must set traefik.http.routers.radarr.tls=true" \

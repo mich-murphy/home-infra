@@ -6,6 +6,8 @@ and reapply them after a reinstall. Terraform owns the guests.
 ## Access
 
 - SSH accepts public keys only.
+- Terraform provisions the guests through its own dedicated account. The
+  credentials are in 1Password.
 - Generate the `en_AU.UTF-8` locale so that PVE tools don't print Perl locale
   warnings.
 
@@ -23,6 +25,8 @@ To check them, run `systemctl --failed`, `ipmitool sdr type fan`, and
 
 ## Memory
 
+The following table shows how the server's memory is divided:
+
 | Guest | RAM |
 | --- | --- |
 | truenas (101) | 10 GiB |
@@ -39,6 +43,8 @@ The host has no disk swap. `zram-tools` provides about 4 GiB of zram swap:
 deadlock.
 
 ## Backups
+
+The following table describes the backup job:
 
 | Item | Value |
 | --- | --- |

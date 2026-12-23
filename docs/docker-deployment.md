@@ -91,15 +91,16 @@ recreated after every new clone.
 ## Network access
 
 - The router lets MGMT, DFLT, and KDS reach the Docker host on TCP 443 only.
-- The `truenas` router uses `mgmt-and-tailnet-only`, which restricts access to
-  MGMT and administrator Tailscale devices. Every other router except Plex and
-  Jellyfin uses `kds-media-only`, which blocks KDS.
+- In Traefik, the TrueNAS route uses `mgmt-and-tailnet-only`, which restricts
+  access to MGMT and administrator Tailscale devices. The Plex and Jellyfin
+  routes have no allowlist. Every other app route uses `kds-media-only`, which
+  blocks KDS.
 - Port 8096 for Jellyfin accepts connections only from the Tailscale range
   through `tailscale0`.
 - Ansible allows only the addresses in `docker_published_ports` and
   `docker_tailscale_fallback_ports` through `DOCKER-USER`.
-- Traefik holds `proxy` network aliases for `pocket-id.local.elmurphy.com` and
-  `nextcloud.local.elmurphy.com` so Portainer OAuth 2.0 exchanges and Collabora
+- Traefik holds `proxy` network aliases for the Pocket ID and Nextcloud host
+  names, so Portainer OAuth 2.0 exchanges and Collabora
   callbacks stay inside Docker instead of hairpinning out.
 
 ## Update qBittorrent
@@ -107,8 +108,7 @@ recreated after every new clone.
 Private trackers allow only specific qBittorrent versions. Renovate needs
 Dependency Dashboard approval for every qBittorrent image update, digest
 updates included. Before you approve one, check the allowed-client list of
-every private tracker, such as
-[the MyAnonamouse allowed-client list](https://www.myanonamouse.net/tor/allowed_clients.php).
+every private tracker.
 If any tracker doesn't allow the new version, keep the current pin.
 
 ## Monitoring
@@ -118,7 +118,7 @@ installed by hand. The hub has the fixed address `172.20.1.250`. The Ansible
 `firewall` role lets only that address reach the agent on TCP 45876. Don't open
 that port to the LAN.
 
-The hub's login is in the 1Password `Private / Beszel` item.
+The hub's login is in 1Password.
 
 Beszel alerts on CPU, memory, disk, and down status. They don't cover backup
 jobs, ZFS health, or SMART.
