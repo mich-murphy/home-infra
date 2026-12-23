@@ -1,124 +1,112 @@
-# Home infrastructure
+<h1>
+<picture>
+  <source media="(max-width: 1150px)" srcset="docs/images/header-narrow.svg">
+  <img src="docs/images/header.svg" alt="Home infrastructure">
+</picture>
+</h1>
 
-Infrastructure as code for a single-server Proxmox homelab.
+This repository defines a single-server Proxmox homelab as code: its virtual machines, network, and self-hosted apps. It's my own setup, so use it as a reference rather than a template.
 
-## Architecture
+## How it works
 
-```text
-Proxmox VE
-├── truenas (101, SRV) ─── NFS shares
-├── docker-host (102, SRV, Ubuntu 24.04) ─── Compose stacks behind Traefik
-└── unifi-controller (111, MGMT) ─── UniFi OS Server, stopped by default
-```
+The following diagram shows which tool sets up each part of the homelab:
 
-The server has 32 GB of RAM, which limits VM sizing.
+<picture>
+  <source media="(max-width: 1150px)" srcset="docs/images/deployment-narrow.svg">
+  <img src="docs/images/deployment.svg" alt="From this repository, Terraform manages virtual machines and UniFi networks, Ansible configures the hosts and router, and Portainer deploys the apps.">
+</picture>
 
-| Path | Contents |
-| --- | --- |
-| `terraform/` | Proxmox VMs |
-| `terraform/network/` | UniFi networks, WLANs, and APs |
-| `ansible/` | Hosts, the bootstrap stack, and the RouterOS router |
-| `docker/` | Compose stacks |
-| `network/inventory.yaml` | VLAN IDs, subnets, and addresses for both tools |
+**Figure 1.** Terraform manages the machines and networks, Ansible configures the hosts and router, and Portainer deploys the apps.
 
-The Ansible `routeros` role configures the MikroTik router. See the
-[RouterOS role guide](ansible/roles/routeros/README.md).
+Terraform and Ansible share the VLANs, subnets, and most addresses in `network/inventory.yaml`.
 
-| Network | Purpose |
-| --- | --- |
-| MGMT | Wired management |
-| SRV | TrueNAS and docker-host |
-| DFLT | Main wireless clients |
-| KDS | Kids' wireless clients with filtered DNS |
-| GST | Guest wireless clients, isolated |
-| DMZ | Reserved isolated physical network |
-| OOB | Break-glass router access on `ether7` |
+Most apps have a web page behind Traefik. The following diagram shows the typical path of a request:
 
-## Set up the tools
+<picture>
+  <source media="(max-width: 1150px)" srcset="docs/images/request-narrow.svg">
+  <img src="docs/images/request.svg" alt="A browser request goes to Traefik on the Docker host, and then to an app container.">
+</picture>
 
-Install [Nix](https://nixos.org/) with flakes, then run `nix develop` to get
-every tool that this repository uses.
+**Figure 2.** Traefik handles HTTPS for the apps behind it.
 
-## Run Terraform
+Traefik gets its certificate from Let's Encrypt by using a Cloudflare DNS challenge. Some stacks also store files on TrueNAS over NFS.
 
-Terraform state holds secrets. It stays local and Git ignores it. Run
-Terraform with `umask 077`:
+## Get started
 
-```sh
-(umask 077; cd terraform && terraform init && terraform apply)
-(umask 077; cd terraform/network && terraform init && terraform apply -parallelism=1)
-```
+These steps assume a Proxmox host that's already set up. Before you begin, do the following:
 
-- Set the pinned MAC addresses in the ignored root `.envrc` as
-  `TF_VAR_truenas_macaddr` and `TF_VAR_docker_host_macaddr`.
-- VM 111 has `on_boot = false` and `started = false`. This isn't drift.
-- Start VM 111 before you run the `unifi` role or `terraform/network`, and stop
-  it afterward.
-- Before you change a guest's cloud-init settings, read
-  [Proxmox cloud templates](docs/proxmox-templates.md).
+- Install [Nix](https://nixos.org/) with flakes turned on.
+- Create the Ubuntu template in [Proxmox cloud templates](docs/proxmox-templates.md).
+- Set up [the credentials and variables that Terraform needs](docs/terraform.md#before-you-begin).
+- Put the vault password in `ansible/.vaultpass`.
 
-## Run Ansible
+To set up the virtual machines and the Docker host, do the following:
 
-```sh
-cd ansible
-ansible-galaxy install -r requirements.yaml
-ansible-playbook run.yaml --vault-password-file .vaultpass --limit docker-host
-ansible-playbook run.yaml --vault-password-file .vaultpass --limit unifi-controller
-ansible-playbook run.yaml --vault-password-file .vaultpass --limit routeros
-ansible-vault edit group_vars/secrets.yaml --vault-password-file .vaultpass
-```
+1. To get Ansible, Terraform, and the validation tools, open the development shell:
 
-| Role | Purpose |
-| --- | --- |
-| `common` | SSH hardening, users, journald, swap, and the cloud-init cache |
-| `firewall` | UFW policy |
-| `docker-host` | Docker, NFS mounts, published-port policy, and the bootstrap stack |
-| `unifi` | UniFi OS Server and its resolver check |
-| `routeros` | Router VLANs, DHCP, DNS, firewall, NAT, and the OOB port |
+   ```sh
+   nix develop
+   ```
+
+1. Create the virtual machines. Terraform state holds secrets, so keep it readable only by you:
+
+   ```sh
+   (umask 077; cd terraform && terraform init && terraform apply)
+   ```
+
+1. Install or restore TrueNAS on its virtual machine, and then [export its shares](docs/truenas-storage.md).
+1. Wait until `docker-host` finishes cloud-init and joins the tailnet. Check that `ssh ansible@docker-host` works and that the VM can reach the TrueNAS shares, and then configure it:
+
+   ```sh
+   cd ansible
+   ansible-galaxy install -r requirements.yaml
+   ansible-playbook run.yaml \
+     --vault-password-file .vaultpass \
+     --limit docker-host
+   ```
+
+To configure the other hosts, see [Run Ansible](docs/ansible.md).
 
 ## Rebuild the network
 
-1. Apply the root Terraform configuration.
-1. Start VM 111.
-1. Run the `unifi-controller` play.
-1. Apply `terraform/network`.
-1. Run the `routeros` play.
-1. Stop VM 111.
+The UniFi controller, VM 111, is stopped by default. Start it only while you change the network. These steps assume a working management network and an existing controller.
 
-## Docker services
+Before you begin, do the following:
 
-Traefik serves every app on the shared `proxy` network, with TLS
-certificates from the Cloudflare DNS challenge. Ansible deploys the `init`
-stack to `/srv/init`. Portainer deploys the stacks in
-`docker/portainer-stacks.yaml`. See [Docker deployment](docs/docker-deployment.md).
+- Check that the Proxmox host has [enough free memory](docs/proxmox-host.md#memory) for VM 111, and that the nightly backup isn't running.
+- [Prepare the router](ansible/roles/routeros/README.md#prepare-the-router), and confirm that you can sign in through its out-of-band port. Otherwise, the `routeros` play can lock you out.
 
-| Stack | Services |
+To rebuild the network, do the following:
+
+1. [Apply the Terraform configuration](docs/terraform.md#apply-the-configuration). That procedure tells you when to start and stop VM 111.
+1. [Apply the strict router configuration](ansible/roles/routeros/README.md#apply-the-strict-configuration).
+
+## Repository layout
+
+The following table shows where to find the main files:
+
+| Path | Contents |
 | --- | --- |
-| `init` | Traefik, socket proxy, Portainer, Pocket ID |
-| `arrs` | Radarr, Sonarr, Lidarr, Prowlarr |
-| `recyclarr` | Recyclarr |
-| `downloads` | qBittorrent, qbitwebui, SABnzbd |
-| `plex` | Plex, Tautulli, Seerr |
-| `jellyfin` | Jellyfin |
-| `immich` | Immich server, Immich machine learning, PostgreSQL, Valkey |
-| `nextcloud` | Nextcloud, cron, PostgreSQL, Redis, Collabora |
-| `miniflux` | Miniflux, PostgreSQL |
-| `couchdb` | CouchDB for Obsidian sync |
-| `audiobookshelf` | Audiobookshelf |
-| `pinchflat` | Pinchflat |
-| `beszel` | Beszel monitoring hub |
+| `terraform/` | Proxmox virtual machines |
+| `terraform/network/` | UniFi networks, WLANs, and access points |
+| `ansible/` | Hosts, the `init` stack, and the MikroTik router |
+| `docker/` | Compose stacks |
+| `network/inventory.yaml` | VLAN IDs, subnets, and addresses |
 
-Follow the [Docker hardening policy](docs/docker-hardening.md). Other guides:
+## Learn more
 
-- [Recyclarr](docs/recyclarr.md)
-- [Media metadata](docs/media-metadata.md)
-- [Nextcloud](docker/nextcloud/README.md)
+- [Networks and VLANs](docs/network.md)
+- [Services in each stack](docs/services.md)
+- [Docker deployment](docs/docker-deployment.md)
+- [Docker hardening policy](docs/docker-hardening.md)
 - [TrueNAS storage](docs/truenas-storage.md)
 - [Proxmox host](docs/proxmox-host.md)
+- [Checks and CI](docs/checks.md)
 
-## CI
+## Get help
 
-Each workflow in `.github/workflows/` runs one check from `_quality-gate.yaml`
-on pull requests that change its paths. Run the local hooks with `prek`.
-The required Comments job also runs the [Hegel property tests](tests/properties/README.md)
-on every pull request. Run them separately from `prek`.
+To ask a question or report a problem, [open an issue](https://github.com/mich-murphy/home-infra/issues).
+
+## License
+
+[MIT](LICENSE). The font in the diagrams uses the [SIL Open Font License](docs/images/LICENSE-Monaspace.txt).

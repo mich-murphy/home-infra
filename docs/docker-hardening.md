@@ -3,15 +3,26 @@
 `tests/docker-hardening.sh` enforces this policy in CI. If you change an
 exception, update the test and this page together.
 
+To run the test locally, first export the placeholder variables from the **Render
+Compose files** step in `.github/workflows/_quality-gate.yaml`. Without them,
+Compose rejects the empty values before the test checks anything. Then run the
+following command from the repository root:
+
+```sh
+nix shell .#docker-compose .#portainer-drift-tools --command tests/docker-hardening.sh
+```
+
 ## Defaults
 
 `tests/docker-hardening.sh` requires `no-new-privileges:true` and `cap_drop: [ALL]`
-on every container outside the exceptions below, and maintains the allow-list of
+on every container that isn't in [Exceptions](#exceptions), and maintains the allow-list of
 root-run entrypoint capabilities. Add a capability back only for a tested need.
 Device mappings such as `/dev/dri` aren't capabilities and need their own
 checks.
 
 ## Exceptions
+
+The following table lists the services that need an exception:
 
 | Service | Exception | Reason |
 | --- | --- | --- |

@@ -48,18 +48,17 @@ again.
 The `common` role prevents this. It writes `manual_cache_clean: true` to
 `/etc/cloud/cloud.cfg.d/99-manual-cache-clean.cfg`, so cloud-init trusts its
 cached instance. Before you apply an `initialization` change, make sure the
-guest has that file:
+guest has that file. In the following commands, replace `HOST` with the inventory
+name of the guest, such as `docker-host`. For VM 111, start it first, use
+`unifi-controller` as the name, and change the tags to `cloud-init,dns`.
 
 ```sh
 cd ansible
 ansible-playbook run.yaml --vault-password-file .vaultpass \
-  --limit <host> --tags cloud-init --check --diff
+  --limit HOST --tags cloud-init --check --diff
 ansible-playbook run.yaml --vault-password-file .vaultpass \
-  --limit <host> --tags cloud-init
+  --limit HOST --tags cloud-init
 ```
-
-For VM 111, start it first and use `--limit unifi-controller --tags
-cloud-init,dns`.
 
 After the apply, confirm the following:
 
