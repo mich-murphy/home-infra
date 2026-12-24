@@ -88,7 +88,7 @@ services:
       - traefik.http.routers.traefik-secure.entrypoints=websecure
       - traefik.http.routers.traefik-secure.rule=Host(`traefik.local.elmurphy.com`)
       - traefik.http.routers.traefik-secure.tls=true
-      - traefik.http.routers.traefik-secure.middlewares=kds-media-only@file
+      - traefik.http.routers.traefik-secure.middlewares=mgmt-and-tailnet-only@file
       - traefik.http.routers.traefik-secure.tls.certresolver=cloudflare
       - traefik.http.routers.traefik-secure.tls.domains[0].main=local.elmurphy.com
       - traefik.http.routers.traefik-secure.tls.domains[0].sans=*.local.elmurphy.com
