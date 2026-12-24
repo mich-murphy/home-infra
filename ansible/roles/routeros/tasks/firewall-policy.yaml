@@ -6,7 +6,7 @@
     _routeros_kds_dns_policy: "{{ _routeros_kds_dns_policy_yaml | from_yaml }}"
     _routeros_qbittorrent_dstnat_policy: "{{ _routeros_qbittorrent_dstnat_policy_yaml | from_yaml }}"
     _routeros_gateway_routes: "{{ _routeros_gateway_routes_yaml | from_yaml }}"
-    _routeros_local_dns_records: "{{ (_routeros_gateway_dns_yaml | from_yaml) + (_routeros_docker_dns_yaml | from_yaml) }}"
+    _routeros_local_dns_records: "{{ (_routeros_gateway_dns_yaml | from_yaml) + (_routeros_docker_dns_yaml | from_yaml) + (_routeros_gateway_apps_dns_yaml | from_yaml) }}"
   vars:
     _gateways_enabled: "{{ routeros_enable_cluster_gateways | default(false) | bool }}"
     _gateways: "{{ network.gateways }}"
@@ -36,6 +36,17 @@
         type: A
         address: "{{ _gateways[key] }}"
         comment: "Cluster gateway test {{ door }} (managed: routeros role)"
+      {% endfor %}
+      {% else %}
+      []
+      {% endif %}
+    _routeros_gateway_apps_dns_yaml: |
+      {% if _gateways_enabled and routeros_gateway_apps %}
+      {% for app, door in routeros_gateway_apps.items() %}
+      - name: "{{ app }}.local.elmurphy.com"
+        type: A
+        address: "{{ _gateways[door] }}"
+        comment: "Cluster app {{ app }} (managed: routeros role)"
       {% endfor %}
       {% else %}
       []

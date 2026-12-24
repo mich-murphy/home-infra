@@ -1,5 +1,8 @@
 # Home monitoring alerts
 
+Grafana is at `https://grafana.local.elmurphy.com` on the `admin` gateway. If the gateway is
+down, run `kubectl -n monitoring port-forward svc/metrics-grafana 3000:80`.
+
 Alerts show in Grafana, and nothing sends them to you. Most come from
 kube-prometheus-stack and link to the
 [upstream runbooks](https://runbooks.prometheus-operator.dev/). The alerts below are the

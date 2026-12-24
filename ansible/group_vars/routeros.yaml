@@ -119,6 +119,9 @@ routeros_docker_app_names:
   - traefik
   - truenas
 
+routeros_gateway_apps:
+  grafana: admin
+
 routeros_defconf_baseline:
   - { table: filter, chain: input, action: accept, comment: "defconf: accept established,related,untracked" }
   - { table: filter, chain: input, action: drop, comment: "defconf: drop invalid" }

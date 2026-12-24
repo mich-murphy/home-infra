@@ -162,7 +162,10 @@
           - _routeros_gateway_routes | map(attribute='disabled') | unique == [false]
           - _routeros_local_dns_records[:3] | map(attribute='name') | list == ['gateway-test-home.local.elmurphy.com', 'gateway-test-media.local.elmurphy.com', 'gateway-test-admin.local.elmurphy.com']
           - _routeros_local_dns_records[:3] | map(attribute='address') | list == ['10.77.80.10', '10.77.80.20', '10.77.80.30']
-          - _routeros_local_dns_records[3:] | map(attribute='address') | unique == [network.infrastructure.docker_host]
+          - _routeros_local_dns_records[3:-1] | map(attribute='address') | unique == [network.infrastructure.docker_host]
+          - _routeros_local_dns_records[3:-1] | length == routeros_docker_app_names | length
+          - _routeros_local_dns_records[-1].name == 'grafana.local.elmurphy.com'
+          - _routeros_local_dns_records[-1].address == '10.77.80.30'
 
     - name: Verify the complete gateway allow matrix and terminal drops
       vars:
