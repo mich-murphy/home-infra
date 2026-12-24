@@ -89,11 +89,12 @@
       loop_control:
         label: "{{ item.protocol }}"
 
-    - name: Point the LAN service record at docker-host and keep GST off it
+    - name: Give every Docker app one exact record and keep GST off them
       ansible.builtin.assert:
         that:
-          - routeros_local_dns_record['match-subdomain'] | bool
-          - routeros_local_dns_record.address == network.infrastructure.docker_host
+          - _routeros_local_dns_records | length == routeros_docker_app_names | unique | length
+          - _routeros_local_dns_records | map(attribute='address') | unique == [network.infrastructure.docker_host]
+          - _routeros_local_dns_records | selectattr('match-subdomain', 'defined') | list | length == 0
           - (network.vlans | selectattr('name', 'equalto', 'gst') | first).dns is defined
 
     - name: Admit Tailscale direct UDP only between internal nodes, after isolation drops
@@ -141,7 +142,7 @@
       ansible.builtin.assert:
         that:
           - _routeros_gateway_routes == []
-          - _routeros_local_dns_records == [routeros_local_dns_record]
+          - _routeros_local_dns_records | map(attribute='address') | unique == [network.infrastructure.docker_host]
           - _routeros_forward_policy | selectattr('comment', 'search', ' -> cluster gateway ') | list | length == 0
 
     - name: Stage the gateways and test DNS
@@ -152,16 +153,16 @@
     - name: Derive policy with gateways enabled and default drop still off
       ansible.builtin.include_tasks: ../roles/routeros/tasks/firewall-policy.yaml
 
-    - name: Verify gateway routes and exact DNS records before the wildcard
+    - name: Verify gateway routes and exact DNS records
       ansible.builtin.assert:
         that:
           - _routeros_gateway_routes | map(attribute='dst-address') | sort == ['10.77.80.10/32', '10.77.80.11/32', '10.77.80.20/32', '10.77.80.21/32', '10.77.80.30/32']
           - _routeros_gateway_routes | map(attribute='gateway') | unique == [network.infrastructure.talos]
           - _routeros_gateway_routes | map(attribute='routing-table') | unique == ['main']
           - _routeros_gateway_routes | map(attribute='disabled') | unique == [false]
-          - _routeros_local_dns_records | map(attribute='name') | list == ['gateway-test-home.local.elmurphy.com', 'gateway-test-media.local.elmurphy.com', 'gateway-test-admin.local.elmurphy.com', 'local.elmurphy.com']
-          - _routeros_local_dns_records | map(attribute='address') | list == ['10.77.80.10', '10.77.80.20', '10.77.80.30', network.infrastructure.docker_host]
-          - _routeros_local_dns_records[:-1] | map(attribute='match-subdomain', default=false) | select('true') | list | length == 0
+          - _routeros_local_dns_records[:3] | map(attribute='name') | list == ['gateway-test-home.local.elmurphy.com', 'gateway-test-media.local.elmurphy.com', 'gateway-test-admin.local.elmurphy.com']
+          - _routeros_local_dns_records[:3] | map(attribute='address') | list == ['10.77.80.10', '10.77.80.20', '10.77.80.30']
+          - _routeros_local_dns_records[3:] | map(attribute='address') | unique == [network.infrastructure.docker_host]
 
     - name: Verify the complete gateway allow matrix and terminal drops
       vars:

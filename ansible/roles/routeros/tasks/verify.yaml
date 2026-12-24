@@ -481,30 +481,26 @@
 - name: Assert the LAN service record and MGMT-only L2 services
   ansible.builtin.assert:
     that:
-      - _managed_dns | map(attribute='name') | list == _routeros_local_dns_records | map(attribute='name') | list
-      - _managed_dns | map(attribute='address') | list == _routeros_local_dns_records | map(attribute='address') | list
-      - _managed_dns | rejectattr('disabled', 'true') | list | length == _managed_dns | length
+      - _managed_dns | length == _routeros_local_dns_records | length
       - >-
-        _managed_dns | map(attribute='match-subdomain', default=false) | map('bool') | list
-        == _routeros_local_dns_records | map(attribute='match-subdomain', default=false) | map('bool') | list
-      - _dns | length == 1
-      - (_dns | first).address == routeros_docker_host_srv_ip
-      - (_dns | first)['match-subdomain'] | bool
-      - not ((_dns | first).disabled | default(false) | bool)
+        _managed_dns | items2dict(key_name='name', value_name='address')
+        == _routeros_local_dns_records | items2dict(key_name='name', value_name='address')
+      - _managed_dns | rejectattr('disabled', 'true') | list | length == _managed_dns | length
+      - _local_dns | map(attribute='match-subdomain', default=false) | map('bool') | select | list | length == 0
       - (_routeros_verify_hardening.results[3].msg | first)['allowed-interface-list'] == routeros_mgmt_interface_list
       - (_routeros_verify_hardening.results[4].msg | first)['allowed-interface-list'] == routeros_mgmt_interface_list
       - (_routeros_verify_hardening.results[5].msg | first)['discover-interface-list'] == routeros_mgmt_interface_list
       - (_routeros_verify_hardening.results[6].msg | first)['disable-ipv6'] | bool
-    fail_msg: LAN DNS record, MGMT-only MAC server / discovery settings, or disabled IPv6 are wrong.
+    fail_msg: LAN DNS records, MGMT-only MAC server / discovery settings, or disabled IPv6 are wrong.
   vars:
     _managed_dns: >-
       {{ _routeros_verify_hardening.results[2].msg | select('mapping') | selectattr('comment', 'defined')
          | selectattr('comment', 'search', 'managed: routeros role') | list }}
-    _dns: >-
+    _local_dns: >-
       {{
         _routeros_verify_hardening.results[2].msg
         | select('mapping')
         | selectattr('name', 'defined')
-        | selectattr('name', 'equalto', routeros_local_dns_record.name)
+        | selectattr('name', 'search', 'elmurphy[.]com$')
         | list
       }}

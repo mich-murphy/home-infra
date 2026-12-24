@@ -123,8 +123,10 @@ The strict configuration enforces these rules:
   directly.
 - KDS DNS on port 53 goes to the filtering resolver in `network/inventory.yaml`.
   The router drops DNS over TLS and DNS over QUIC from KDS.
-- The wildcard name in `routeros_local_dns_record` resolves to docker-host's SRV
-  address on the LAN.
+- Each name in `routeros_docker_app_names` resolves to docker-host's SRV address
+  on the LAN. Add new Docker apps to that list. There is no wildcard, because
+  RouterOS lets one win over a record for a single app. A name that isn't listed
+  goes to public DNS.
   MGMT, DFLT, and KDS can reach it on TCP 443.
 - Only MGMT can reach the Talos VM from another subnet, on TCP 6443 and 50000.
 - IPv6 is turned off system-wide. Nothing on the network uses it through the
@@ -186,9 +188,9 @@ routes via Talos. Neither the default-drop recovery flag nor enabling DNS
 permits other sources to reach the gateway addresses.
 
 Set `routeros_enable_gateway_test_dns` as well to add the three exact test A
-records ahead of the existing Docker wildcard. KDS keeps its filtered resolver
-and does not use these records. Later, replace the test records with an exact
-record for each app as it moves; leave the wildcard in place for Docker apps.
+records. KDS keeps its filtered resolver
+and does not use these records. When an app moves, take its name out of
+`routeros_docker_app_names` and add a record for its gateway.
 Run reconciliation with both flags off to remove the test records, routes and
 permits and keep the explicit drops. Check for stale connection tracking and
 unmanaged rules, routes or DNS records before opening or reopening access.

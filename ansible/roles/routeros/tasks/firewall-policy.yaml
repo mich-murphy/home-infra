@@ -6,7 +6,7 @@
     _routeros_kds_dns_policy: "{{ _routeros_kds_dns_policy_yaml | from_yaml }}"
     _routeros_qbittorrent_dstnat_policy: "{{ _routeros_qbittorrent_dstnat_policy_yaml | from_yaml }}"
     _routeros_gateway_routes: "{{ _routeros_gateway_routes_yaml | from_yaml }}"
-    _routeros_local_dns_records: "{{ (_routeros_gateway_dns_yaml | from_yaml) + [routeros_local_dns_record] }}"
+    _routeros_local_dns_records: "{{ (_routeros_gateway_dns_yaml | from_yaml) + (_routeros_docker_dns_yaml | from_yaml) }}"
   vars:
     _gateways_enabled: "{{ routeros_enable_cluster_gateways | default(false) | bool }}"
     _gateways: "{{ network.gateways }}"
@@ -40,6 +40,13 @@
       {% else %}
       []
       {% endif %}
+    _routeros_docker_dns_yaml: |
+      {% for app in routeros_docker_app_names %}
+      - name: "{{ app }}.local.elmurphy.com"
+        type: A
+        address: "{{ routeros_docker_host_srv_ip }}"
+        comment: "Docker app {{ app }} (managed: routeros role)"
+      {% endfor %}
     _net: "{{ routeros_vlans | items2dict(key_name='name', value_name='subnet') }}"
     _routeros_input_policy_yaml: |
       {% for interface in routeros_lan_input_interfaces %}

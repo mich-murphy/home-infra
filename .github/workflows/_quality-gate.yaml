@@ -157,6 +157,16 @@ jobs:
           promtool check rules "$work/rules.yaml"
           promtool test rules "$work/rules.test.yaml"
           SCRIPT
+      - name: Compare Docker app names with the router's DNS records
+        if: inputs.check == 'docker' || inputs.check == 'ansible'
+        run: |
+          nix shell .#kubernetes-tools --command bash -euo pipefail <<'SCRIPT'
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          git grep -h 'Host(' -- docker | grep -oE '[a-z0-9-]+[.]local[.]elmurphy[.]com' | sort -u > "$work/docker"
+          yq '.routeros_docker_app_names[] + ".local.elmurphy.com"' ansible/group_vars/routeros.yaml | sort -u > "$work/router"
+          diff -u "$work/docker" "$work/router"
+          SCRIPT
       - name: Render Compose files
         if: inputs.check == 'docker'
         env:

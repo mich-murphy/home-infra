@@ -11,7 +11,8 @@
 1. Approve these IPs and check for overlapping routes, VPN routes, static DNS, NAT and services.
    Reserve all five VIPs. Back up the router and keep OOB and MGMT recovery open. Leave Talos
    80/443 closed, no WAN forwards, no public DNS changes and no tailnet routes or grants.
-2. Apply the router role with both gateway flags false. Inspect the actual forward chain: all
+2. Apply the router role with both gateway flags false. This also replaces the Docker DNS wildcard
+   with one record per app, so check that every app name still resolves on the main Wi-Fi. Inspect the actual forward chain: all
    five explicit drops precede egress permits; no earlier unmanaged accept, dstnat or untracked
    path can bypass them. Remove stale VIP conntrack/FastTrack entries before opening access.
 3. Flux applies the base policies and the gateways as soon as they are on `main`. That opens
@@ -30,7 +31,7 @@
    Before applying, confirm there is no unintended node listener or hostPort on 80/443.
 6. Apply `kubernetes/apps/gateway-test` manually with Kustomize; Flux does not apply it. Run the
    IP tests first using SNI (`curl --resolve NAME:443:VIP https://NAME/v1/health`). Then run the
-   router role with both flags true to add the three test overrides ahead of the Docker wildcard.
+   router role with both flags true to add the three test records.
    For the KDS DNS test only, add a DNS-only public A for `gateway-test-media.local.elmurphy.com`
    to .21 after approval. No public home/admin test record is needed. Stop if any negative fails.
 
@@ -69,7 +70,7 @@ its pod IP, not the tailnet IP; verify this and source-range bypass before relyi
    Any response on a forbidden VIP fails (even TLS, redirect or 404). An allowed VIP redirects
    HTTP to the same HTTPS host/path (308), presents the wildcard cert and gives HTTP 200 for
    `/v1/health` with the matching host. Compare test A records to the table and confirm an old
-   Docker app still gets the wildcard result; KDS must get .21 through the filtered resolver.
+   Docker app still gets docker-host's address; KDS must get .21 through the filtered resolver.
 2. From DFLT send admin SNI/Host to media .20; from KDS repeat on .21. Expect 404 on both ports, not
    the admin fixture. Temporarily change the admin fixture HTTPRoute parent to `media` (keep
    `https` and the admin namespace), wait for fresh status, expect `Accepted=False`, reason
