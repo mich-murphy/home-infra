@@ -13,7 +13,7 @@ docker_packages:
 docker_log_driver: json-file
 docker_log_max_size: 20m
 docker_log_max_file: 3
-docker_live_restore: true
+docker_live_restore: false
 
 docker_image_prune_enabled: true
 docker_image_prune_until: 168h

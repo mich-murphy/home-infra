@@ -47,6 +47,12 @@ A changed source or failed readback stops the play. Inspect the current
 source before retrying; the intended fstab row may already be saved.
 See the [disposable lab](../tests/storage/README.md) for regression cases.
 
+## Shutdown order
+
+Docker's `live-restore` setting is off, so Docker stops every container before
+the network and the NFS mounts go away at shutdown. Restarting Docker therefore
+restarts every app.
+
 ## Configure a Portainer Git stack
 
 Create one Portainer Git stack for each inventory entry:
@@ -86,7 +92,7 @@ recreated after every new clone.
   network.
 - To reach the socket, mount the host's `/run` directory read-only and
   non-recursively. Don't bind `docker.sock` itself: `dockerd` recreates it on
-  restart, and `live-restore` keeps containers on the old file.
+  restart, and a container that keeps running stays on the old file.
 
 ## Network access
 
