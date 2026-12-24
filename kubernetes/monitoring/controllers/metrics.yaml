@@ -1,0 +1,303 @@
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata:
+  name: metrics
+  namespace: monitoring
+spec:
+  interval: 30m
+  url: https://prometheus-community.github.io/helm-charts
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: metrics
+  namespace: monitoring
+spec:
+  interval: 30m
+  releaseName: metrics
+  chart:
+    spec:
+      chart: kube-prometheus-stack
+      version: "96.9.5"
+      sourceRef:
+        kind: HelmRepository
+        name: metrics
+  install:
+    crds: Create
+  upgrade:
+    crds: CreateReplace
+  driftDetection:
+    mode: enabled
+  values:
+    defaultRules:
+      rules:
+        alertmanager: false
+        kubeProxy: false
+        network: false
+        windows: false
+      disabled:
+        etcdMembersDown: true
+        etcdInsufficientMembers: true
+        etcdHighNumberOfLeaderChanges: true
+        etcdMemberCommunicationSlow: true
+        KubeDaemonSetMisScheduled: true
+        KubeAggregatedAPIErrors: true
+        NodeNetworkReceiveErrs: true
+        NodeNetworkTransmitErrs: true
+        NodeCPUHighUsage: true
+      additionalRuleGroupAnnotations:
+        configReloaders: &runbook {runbook_url: https://github.com/mich-murphy/home-infra/blob/main/docs/runbooks/monitoring.md}
+        etcd: *runbook
+        general: *runbook
+        kubeApiserverSlos: *runbook
+        kubeControllerManager: *runbook
+        kubeSchedulerAlerting: *runbook
+        kubeStateMetrics: *runbook
+        kubernetesApps: *runbook
+        kubernetesResources: *runbook
+        kubernetesStorage: *runbook
+        kubernetesSystem: *runbook
+        nodeExporterAlerting: *runbook
+        prometheus: *runbook
+        prometheusOperator: *runbook
+    kubelet:
+      serviceMonitor:
+        cAdvisorInterval: 60s
+    kubeProxy:
+      enabled: false
+    kubeEtcd:
+      endpoints: [10.77.20.20]
+      serviceMonitor:
+        scrapeClass: node-metrics
+        authorization: null
+        metricRelabelings:
+          - {sourceLabels: [__name__], regex: 'etcd_debugging_.*', action: drop}
+    kubeControllerManager:
+      serviceMonitor:
+        https: true
+    kubeScheduler:
+      serviceMonitor:
+        https: true
+    kubeApiServer:
+      serviceMonitor:
+        metricRelabelings:
+          - {sourceLabels: [__name__], regex: 'apiserver_watch_events_sizes_bucket', action: drop}
+
+    alertmanager:
+      config:
+        route:
+          receiver: "null"
+          group_by: [alertname, namespace]
+          group_wait: 30s
+          group_interval: 5m
+          repeat_interval: 4h
+          routes:
+            - receiver: heartbeat
+              matchers: ['alertname="Watchdog"']
+              group_wait: 0s
+              group_interval: 30s
+              repeat_interval: 3m45s
+            - receiver: phone
+              matchers: ['alertname=~"Home.*|KubePodCrashLooping|KubeDeploymentReplicasMismatch|KubeStatefulSetReplicasMismatch|KubeAPIDown|KubePersistentVolumeFillingUp|KubeClientCertificateExpiration|KubeletClientCertificateExpiration|KubeletServerCertificateExpiration|NodeFilesystemAlmostOutOfSpace"']
+        receivers:
+          - name: "null"
+          - name: heartbeat
+            webhook_configs:
+              - url_file: /etc/alertmanager/secrets/alerting-credentials/healthchecks-url
+                send_resolved: false
+          - name: phone
+            pushover_configs:
+              - user_key_file: /etc/alertmanager/secrets/alerting-credentials/pushover-user-key
+                token_file: /etc/alertmanager/secrets/alerting-credentials/pushover-app-token
+                send_resolved: true
+                message: '{{ range .Alerts }}{{ .Annotations.summary }} {{ .Annotations.runbook_url }}
+                  {{ end }}'
+      alertmanagerSpec:
+        replicas: 1
+        secrets: [alerting-credentials]
+        resources:
+          requests: {cpu: 10m, memory: 48Mi}
+          limits: {memory: 96Mi}
+        storage:
+          volumeClaimTemplate:
+            spec:
+              storageClassName: app-lvm
+              accessModes: [ReadWriteOnce]
+              resources:
+                requests: {storage: 1Gi}
+    grafana:
+      replicas: 1
+      deploymentStrategy:
+        type: Recreate
+      rbac:
+        namespaced: true
+      admin:
+        existingSecret: grafana-admin
+        userKey: grafana-admin-user
+        passwordKey: grafana-admin-password
+      persistence:
+        enabled: true
+        storageClassName: app-lvm
+        size: 1Gi
+        annotations: {helm.sh/resource-policy: keep}
+      initChownData:
+        enabled: false
+      testFramework:
+        enabled: false
+      resources:
+        requests: {cpu: 40m, memory: 192Mi}
+        limits: {memory: 320Mi}
+      sidecar:
+        resources:
+          requests: {cpu: 5m, memory: 32Mi}
+          limits: {memory: 64Mi}
+        dashboards:
+          resource: configmap
+          searchNamespace: monitoring
+        datasources:
+          resource: configmap
+          searchNamespace: monitoring
+      additionalDataSources:
+        - name: Loki
+          uid: loki
+          type: loki
+          access: proxy
+          url: http://loki.monitoring.svc:3100
+    prometheusOperator:
+      resources:
+        requests: {cpu: 30m, memory: 96Mi}
+        limits: {memory: 192Mi}
+      admissionWebhooks:
+        patch:
+          resources:
+            requests: {cpu: 10m, memory: 24Mi}
+            limits: {memory: 64Mi}
+      prometheusConfigReloader:
+        resources:
+          requests: {cpu: 5m, memory: 24Mi}
+          limits: {memory: 48Mi}
+    prometheus:
+      serviceAccount:
+        name: home-prometheus
+        createTokenSecret: false
+      controlPlaneScrapeClass:
+        enabled: true
+      prometheusSpec:
+        replicas: 1
+        scrapeInterval: 60s
+        evaluationInterval: 60s
+        retention: 7d
+        retentionSize: 2GB
+        enforcedSampleLimit: 20000
+        scrapeClasses:
+          - name: node-metrics
+        podMonitorSelectorNilUsesHelmValues: false
+        serviceMonitorSelectorNilUsesHelmValues: false
+        ruleSelectorNilUsesHelmValues: false
+        resources:
+          requests: {cpu: 120m, memory: 480Mi}
+          limits: {memory: 896Mi}
+        storageSpec:
+          volumeClaimTemplate:
+            spec:
+              storageClassName: app-lvm
+              accessModes: [ReadWriteOnce]
+              resources:
+                requests: {storage: 4Gi}
+    prometheus-node-exporter:
+      namespaceOverride: node-metrics
+      resources:
+        requests: {cpu: 15m, memory: 32Mi}
+        limits: {memory: 64Mi}
+    kube-state-metrics:
+      collectorsExclude: [secrets]
+      resources:
+        requests: {cpu: 20m, memory: 64Mi}
+        limits: {memory: 128Mi}
+      rbac:
+        extraRules:
+          - apiGroups: [source.toolkit.fluxcd.io]
+            resources: [gitrepositories, helmcharts, helmrepositories]
+            verbs: [list, watch]
+          - apiGroups: [kustomize.toolkit.fluxcd.io]
+            resources: [kustomizations]
+            verbs: [list, watch]
+          - apiGroups: [helm.toolkit.fluxcd.io]
+            resources: [helmreleases]
+            verbs: [list, watch]
+          - apiGroups: [volsync.backube]
+            resources: [replicationsources]
+            verbs: [list, watch]
+      customResourceState:
+        enabled: true
+        config:
+          kind: CustomResourceStateMetrics
+          spec:
+            resources:
+              - groupVersionKind: {group: source.toolkit.fluxcd.io, version: v1, kind: GitRepository}
+                metricNamePrefix: home_flux
+                labelsFromPath: &fluxLabels
+                  name: [metadata, name]
+                  namespace: [metadata, namespace]
+                metrics: &fluxReady
+                  - name: ready
+                    help: Flux Ready condition.
+                    each:
+                      type: StateSet
+                      stateSet:
+                        labelName: ready
+                        list: ["True", "False", "Unknown"]
+                        path: [status, conditions, "[type=Ready]", status]
+              - groupVersionKind: {group: source.toolkit.fluxcd.io, version: v1, kind: HelmChart}
+                metricNamePrefix: home_flux
+                labelsFromPath: *fluxLabels
+                metrics: *fluxReady
+              - groupVersionKind: {group: source.toolkit.fluxcd.io, version: v1, kind: HelmRepository}
+                metricNamePrefix: home_flux
+                labelsFromPath: *fluxLabels
+                metrics: *fluxReady
+              - groupVersionKind: {group: kustomize.toolkit.fluxcd.io, version: v1, kind: Kustomization}
+                metricNamePrefix: home_flux
+                labelsFromPath: *fluxLabels
+                metrics: *fluxReady
+              - groupVersionKind: {group: helm.toolkit.fluxcd.io, version: v2, kind: HelmRelease}
+                metricNamePrefix: home_flux
+                labelsFromPath: *fluxLabels
+                metrics: *fluxReady
+              - groupVersionKind: {group: volsync.backube, version: v1alpha1, kind: ReplicationSource}
+                metricNamePrefix: home_backup
+                labelsFromPath:
+                  name: [metadata, name]
+                  namespace: [metadata, namespace]
+                metrics:
+                  - name: created_timestamp_seconds
+                    help: Creation time of a ReplicationSource.
+                    each:
+                      type: Gauge
+                      gauge:
+                        path: [metadata, creationTimestamp]
+                    errorLogV: 10
+                  - name: last_success_timestamp_seconds
+                    help: Last successful ReplicationSource sync time.
+                    each:
+                      type: Gauge
+                      gauge:
+                        path: [status, lastSyncTime]
+                    errorLogV: 10
+                  - name: error
+                    help: VolSync Synchronizing condition reason.
+                    each:
+                      type: StateSet
+                      stateSet:
+                        labelName: reason
+                        list: [Error]
+                        path: [status, conditions, "[type=Synchronizing]", reason]
+                  - name: mover_result
+                    help: Latest VolSync mover result.
+                    each:
+                      type: StateSet
+                      stateSet:
+                        labelName: result
+                        list: [Failed, Successful]
+                        path: [status, latestMoverStatus, result]
+                    errorLogV: 10

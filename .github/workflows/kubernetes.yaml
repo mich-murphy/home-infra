@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - "kubernetes/**"
+      - "tests/monitoring/**"
       - ".github/workflows/_quality-gate.yaml"
       - ".github/workflows/kubernetes.yaml"
       - "flake.lock"

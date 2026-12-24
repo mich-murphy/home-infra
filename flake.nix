@@ -76,6 +76,7 @@
           pkgs.kubeconform
           pkgs.kubernetes-helm
           pkgs.kustomize
+          pkgs.prometheus.cli
           pkgs.yq-go
         ];
       };

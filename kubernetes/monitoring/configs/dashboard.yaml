@@ -1,0 +1,26 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: home-rollouts-dashboard
+  namespace: monitoring
+  labels:
+    grafana_dashboard: "1"
+data:
+  home-rollouts.json: |
+    {
+      "uid": "home-rollouts",
+      "title": "Home: memory and Flux changes",
+      "schemaVersion": 41,
+      "time": {"from": "now-6h", "to": "now"},
+      "annotations": {"list": [{
+        "name": "Flux changes", "enable": true, "iconColor": "#5794F2",
+        "datasource": {"type": "loki", "uid": "loki"},
+        "target": {"refId": "Anno", "queryType": "range",
+          "expr": "{job=\"kubernetes-events\"} | logfmt | type=\"Normal\" | ((kind=\"Kustomization\" and action=\"Apply\") or (kind=\"HelmRelease\" and reason=~\"InstallSucceeded|UpgradeSucceeded|RollbackSucceeded\")) | line_format \"{{.kind}} {{.namespace}}/{{.name}} {{.msg}}\""}
+      }]},
+      "panels": [{"id": 1, "type": "timeseries", "title": "Node memory available (%)",
+        "gridPos": {"x": 0, "y": 0, "w": 24, "h": 9},
+        "datasource": {"type": "prometheus", "uid": "prometheus"},
+        "targets": [{"refId": "A", "expr": "100 * node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes"}]
+      }]
+    }

@@ -1,0 +1,83 @@
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata:
+  name: alloy
+  namespace: monitoring
+spec:
+  interval: 30m
+  url: https://grafana.github.io/helm-charts
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: alloy
+  namespace: monitoring
+spec:
+  interval: 30m
+  releaseName: alloy
+  chart:
+    spec:
+      chart: alloy
+      version: "1.17.0"
+      sourceRef:
+        kind: HelmRepository
+        name: alloy
+  install:
+    crds: Create
+  upgrade:
+    crds: CreateReplace
+  driftDetection:
+    mode: enabled
+  values:
+    crds:
+      create: false
+    controller:
+      type: deployment
+      replicas: 1
+      updateStrategy:
+        type: Recreate
+    configReloader:
+      enabled: false
+    rbac:
+      rules:
+        - apiGroups: [""]
+          resources: [pods, pods/log, events]
+          verbs: [get, list, watch]
+    alloy:
+      resources:
+        requests: {cpu: 35m, memory: 160Mi}
+        limits: {memory: 256Mi}
+      configMap:
+        content: |
+          discovery.kubernetes "pods" {
+            role = "pod"
+          }
+          discovery.relabel "logs" {
+            targets = discovery.kubernetes.pods.targets
+            rule {
+              source_labels = ["__meta_kubernetes_namespace"]
+              target_label  = "namespace"
+            }
+            rule {
+              source_labels = ["__meta_kubernetes_pod_name"]
+              target_label  = "pod"
+            }
+            rule {
+              source_labels = ["__meta_kubernetes_pod_container_name"]
+              target_label  = "container"
+            }
+          }
+          loki.source.kubernetes "pods" {
+            targets    = discovery.relabel.logs.output
+            forward_to = [loki.write.home.receiver]
+          }
+          loki.source.kubernetes_events "events" {
+            job_name   = "kubernetes-events"
+            forward_to = [loki.write.home.receiver]
+          }
+          loki.write "home" {
+            endpoint {
+              url        = "http://loki.monitoring.svc:3100/loki/api/v1/push"
+              batch_size = "128KiB"
+            }
+          }

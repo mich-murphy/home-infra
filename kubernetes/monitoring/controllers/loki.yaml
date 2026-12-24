@@ -1,0 +1,87 @@
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata:
+  name: loki
+  namespace: monitoring
+spec:
+  interval: 30m
+  url: https://grafana-community.github.io/helm-charts
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: loki
+  namespace: monitoring
+spec:
+  interval: 30m
+  releaseName: loki
+  chart:
+    spec:
+      chart: loki
+      version: "22.6.1"
+      sourceRef:
+        kind: HelmRepository
+        name: loki
+  install:
+    crds: Create
+  upgrade:
+    crds: CreateReplace
+  driftDetection:
+    mode: enabled
+  values:
+    deploymentMode: Monolithic
+    loki:
+      auth_enabled: false
+      commonConfig:
+        replication_factor: 1
+      storage:
+        type: filesystem
+      schemaConfig:
+        configs:
+          - from: "2024-01-01"
+            store: tsdb
+            object_store: filesystem
+            schema: v13
+            index:
+              prefix: index_
+              period: 24h
+      ingester:
+        wal:
+          replay_memory_ceiling: 134217728
+      compactor:
+        retention_enabled: true
+        delete_request_store: filesystem
+        working_directory: /var/loki/compactor
+      limits_config:
+        retention_period: 168h
+        ingestion_rate_mb: 0.0625
+        ingestion_burst_size_mb: 2
+        max_global_streams_per_user: 500
+        max_line_size: 64KB
+        max_query_parallelism: 2
+        tsdb_max_query_parallelism: 2
+    singleBinary:
+      sidecar: false
+      replicas: 1
+      persistence:
+        storageClass: app-lvm
+        size: 4Gi
+      resources:
+        requests: {cpu: 80m, memory: 320Mi}
+        limits: {memory: 576Mi}
+    read:
+      replicas: 0
+    write:
+      replicas: 0
+    backend:
+      replicas: 0
+    chunksCache:
+      enabled: false
+    resultsCache:
+      enabled: false
+    lokiCanary:
+      enabled: false
+    gateway:
+      enabled: false
+    test:
+      enabled: false
