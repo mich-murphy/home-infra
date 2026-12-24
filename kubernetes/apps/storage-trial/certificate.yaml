@@ -1,0 +1,11 @@
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: dns01-trial
+  namespace: storage-trial
+spec:
+  secretName: dns01-trial-tls
+  dnsNames: [storage-trial.local.elmurphy.com]
+  issuerRef:
+    name: letsencrypt-staging
+    kind: ClusterIssuer

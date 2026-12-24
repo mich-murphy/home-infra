@@ -1,0 +1,26 @@
+apiVersion: volsync.backube/v1alpha1
+kind: ReplicationSource
+metadata:
+  name: trial-backup
+  namespace: storage-trial
+spec:
+  sourcePVC: trial-source
+  trigger:
+    manual: backup-1
+  restic:
+    repository: restic-trial
+    copyMethod: Snapshot
+    volumeSnapshotClassName: app-lvm
+    storageClassName: app-lvm
+    cacheStorageClassName: app-lvm
+    cacheCapacity: 1Gi
+    pruneIntervalDays: 30
+    retain:
+      daily: 30
+    moverSecurityContext:
+      runAsUser: 1000
+      runAsGroup: 1000
+      fsGroup: 1000
+    moverResources:
+      requests: {cpu: 50m, memory: 128Mi}
+      limits: {memory: 384Mi}

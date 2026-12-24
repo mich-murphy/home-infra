@@ -1,0 +1,55 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: openebs
+  labels:
+    pod-security.kubernetes.io/enforce: privileged
+---
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata:
+  name: lvm-localpv
+  namespace: openebs
+spec:
+  interval: 30m
+  url: https://openebs.github.io/lvm-localpv
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: lvm-localpv
+  namespace: openebs
+spec:
+  interval: 30m
+  releaseName: lvm-localpv
+  dependsOn:
+    - name: snapshot-controller
+      namespace: snapshot-system
+  chart:
+    spec:
+      chart: lvm-localpv
+      version: "1.10.1"
+      sourceRef:
+        kind: HelmRepository
+        name: lvm-localpv
+  driftDetection:
+    mode: enabled
+  values:
+    lvmPlugin:
+      metricsPort: 0
+    analytics:
+      enabled: false
+    crds:
+      csi:
+        volumeSnapshots:
+          enabled: false
+    lvmController:
+      snapshotController:
+        enabled: false
+      resources:
+        requests: {cpu: 10m, memory: 32Mi}
+        limits: {memory: 96Mi}
+    lvmNode:
+      resources:
+        requests: {cpu: 10m, memory: 32Mi}
+        limits: {memory: 96Mi}
