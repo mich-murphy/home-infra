@@ -82,7 +82,7 @@ resource "proxmox_virtual_environment_vm" "talos" {
     file_format  = "raw"
     interface    = "scsi1"
     serial       = "talos-app-lvm"
-    size         = 16
+    size         = 100
     discard      = "on"
     backup       = false
   }
