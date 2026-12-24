@@ -78,7 +78,7 @@ before any app moves.
 | VM | OVMF, q35, `host` CPU, VirtIO SCSI (not Single), no ballooning | [Talos guidance for Proxmox][talos-pve]. |
 | Machine config | `talosctl` patches in Git, secrets in 1Password | No extra tool. talhelper is archived. |
 | VM provisioning | OpenTofu, in a new root with its own state | The old root state is lost, so a new root can't touch the live VMs. |
-| GitOps | Flux with `flux bootstrap` | Already known here, and fewer moving parts than Flux Operator. The Flux MCP server needs the operator, so AI agents use the read-only `flux` CLI instead. |
+| GitOps | Flux, with its install files in Git | Already known here, and fewer moving parts than Flux Operator. `flux bootstrap` isn't used, because it pushes to `main`, and an admin account can bypass the pull request rule. The repo is public, so Flux reads it without a key. The Flux MCP server needs the operator, so AI agents use the read-only `flux` CLI instead. |
 | App packaging | bjw-s app-template, plain manifests for exceptions | June's hand-written manifests repeated the same six files per app. |
 | Network | Cilium 1.20.x, replacing kube-proxy | One component for pod networking, policy, load balancing, and ingress. The single-node Talos bug that pinned the June design is [closed][cilium-46010]. |
 | Service addresses | Cilium LB IPAM, with a fixed route on the MikroTik router for each address | With one node, the next hop never changes, so BGP would add a moving part for no gain. The addresses sit outside every existing subnet, so all traffic to them passes the router's firewall. Cilium BGP becomes the choice if a second node is added. L2 announcements are still [beta][cilium-l2]. |
@@ -141,9 +141,11 @@ The `admin` gateway is the exception:
   get a rule that leaves out all private ranges.
 - **qBittorrent's peer port has its own address**, separate from the three gateways.
   The router forwards only that port to it.
-- **The Talos and Kubernetes APIs accept only MGMT and the Proxmox host.** Talos's own
-  firewall enforces this, because devices on the same VLAN bypass the router. From
-  outside, you connect through Proxmox, which works when the cluster doesn't.
+- **From outside the cluster, the Talos and Kubernetes APIs accept only MGMT**, which
+  includes the Proxmox host. Talos's own firewall enforces this, because devices on the
+  same VLAN bypass the router. Away from home, you connect through Proxmox, which works
+  when the cluster doesn't. That firewall lets pods reach the Kubernetes API, because
+  controllers need it, so app policies have to block it.
 - **Per-gateway source ranges use an alpha Cilium resource.** Read its release notes
   before each Cilium upgrade, and upgrade one minor version at a time.
 

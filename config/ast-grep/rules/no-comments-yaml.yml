@@ -1,6 +1,8 @@
 id: no-comments-yaml
 language: yaml
 severity: error
+ignores:
+  - "**/flux-system/gotk-components.yaml"
 message: Comments are banned; encode the constraint or delete the comment.
 note: Make the config or a test express the constraint instead, or move operational notes to docs/. Allowed - bare http(s) links, SHA-pin version tags after uses (such as "# v7.0.1"), Renovate datasource annotations, and yaml-language-server $schema directives.
 rule:

@@ -1,0 +1,21 @@
+apiVersion: v1alpha1
+kind: NetworkDefaultActionConfig
+ingress: block
+---
+apiVersion: v1alpha1
+kind: NetworkRuleConfig
+name: management-apis
+portSelector:
+  ports: [50000, 6443]
+  protocol: tcp
+ingress:
+  - subnet: 10.77.1.0/24
+---
+apiVersion: v1alpha1
+kind: NetworkRuleConfig
+name: pods-to-node
+portSelector:
+  ports: [4244, 6443, 10250]
+  protocol: tcp
+ingress:
+  - subnet: 10.244.0.0/16
