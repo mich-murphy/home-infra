@@ -78,8 +78,9 @@ resource "proxmox_virtual_environment_vm" "talos" {
   }
 
   network_device {
-    bridge  = "vmbr0"
-    model   = "virtio"
-    vlan_id = local.srv.id
+    bridge      = "vmbr0"
+    mac_address = local.network.infrastructure.talos_mac
+    model       = "virtio"
+    vlan_id     = local.srv.id
   }
 }

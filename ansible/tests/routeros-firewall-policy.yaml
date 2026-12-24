@@ -46,6 +46,17 @@
         - 'KDS -> Docker host media HTTPS (managed: routeros role)'
         - 'MGMT -> Docker host HTTPS (managed: routeros role)'
 
+    - name: Admit only MGMT to the Talos and Kubernetes APIs
+      vars:
+        talos_rules: "{{ _routeros_forward_policy | selectattr('dst-address', 'defined') | selectattr('dst-address', 'equalto', network.infrastructure.talos) | list }}"
+      ansible.builtin.assert:
+        that:
+          - talos_rules | length == 1
+          - talos_rules[0].action == 'accept'
+          - talos_rules[0]['src-address'] == network.mgmt.subnet
+          - talos_rules[0].protocol == 'tcp'
+          - talos_rules[0]['dst-port'] | string == '6443,50000'
+
     - name: Leave connection-state handling and masquerade to defconf
       ansible.builtin.assert:
         that:
