@@ -63,8 +63,8 @@ resource "proxmox_virtual_environment_vm" "truenas" {
     type    = "host"
   }
   memory {
-    dedicated = 10240
-    floating  = 10240
+    dedicated = 8192
+    floating  = 8192
   }
   disk {
     datastore_id = "local-zfs"
@@ -151,8 +151,8 @@ resource "proxmox_virtual_environment_vm" "cloud_init_docker_host" {
     type    = "host"
   }
   memory {
-    dedicated = 10240
-    floating  = 10240
+    dedicated = 8192
+    floating  = 8192
   }
   initialization {
     datastore_id        = "local-zfs"
