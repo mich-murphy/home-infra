@@ -117,6 +117,7 @@ routeros_mgmt_reservations: []
 routeros_srv_reservations:
   - { name: truenas, mac: "{{ routeros_truenas_mac }}", ip: "{{ routeros_truenas_host }}" }
   - { name: docker-host, mac: "{{ routeros_docker_host_mac }}", ip: "{{ routeros_docker_host_srv_ip }}" }
+  - { name: talos, mac: "{{ network.infrastructure.talos_mac }}", ip: "{{ network.infrastructure.talos }}" }
 
 routeros_enable_dmz: true
 

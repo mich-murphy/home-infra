@@ -126,6 +126,7 @@ The strict configuration enforces these rules:
 - The wildcard name in `routeros_local_dns_record` resolves to docker-host's SRV
   address on the LAN.
   MGMT, DFLT, and KDS can reach it on TCP 443.
+- Only MGMT can reach the Talos VM from another subnet, on TCP 6443 and 50000.
 - IPv6 is turned off system-wide. Nothing on the network uses it through the
   router, and Tailscale connects over IPv4. RouterOS keeps an existing SLAAC
   configuration until the next reboot.

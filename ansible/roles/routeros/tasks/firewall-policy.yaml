@@ -119,6 +119,13 @@
         action: accept
         comment: "MGMT -> Docker host HTTPS (managed: routeros role)"
       - chain: forward
+        src-address: "{{ routeros_mgmt_subnet }}"
+        dst-address: "{{ network.infrastructure.talos }}"
+        protocol: tcp
+        dst-port: 6443,50000
+        action: accept
+        comment: "MGMT -> Talos and Kubernetes APIs (managed: routeros role)"
+      - chain: forward
         src-address: "{{ _net.srv }}"
         dst-address: "{{ routeros_unifi_ctrl }}"
         action: accept
