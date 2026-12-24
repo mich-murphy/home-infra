@@ -3,11 +3,25 @@ kind: StorageClass
 metadata:
   name: app-lvm
 provisioner: local.csi.openebs.io
-volumeBindingMode: WaitForFirstConsumer
+volumeBindingMode: Immediate
 reclaimPolicy: Delete
 parameters:
   volgroup: app-storage
   thinProvision: "yes"
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: thin-pool-size
+  namespace: openebs
+  annotations:
+    kustomize.toolkit.fluxcd.io/prune: disabled
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: app-lvm
+  resources:
+    requests:
+      storage: 95Gi
 ---
 apiVersion: snapshot.storage.k8s.io/v1
 kind: VolumeSnapshotClass

@@ -5,6 +5,7 @@ metadata:
   namespace: flux-system
 spec:
   interval: 30m
+  retryInterval: 2m
   path: ./kubernetes/infrastructure/controllers/gateway-api
   sourceRef:
     kind: GitRepository
@@ -19,6 +20,7 @@ metadata:
   namespace: flux-system
 spec:
   interval: 30m
+  retryInterval: 2m
   path: ./kubernetes/infrastructure/controllers/cilium
   sourceRef:
     kind: GitRepository
@@ -35,6 +37,7 @@ metadata:
   namespace: flux-system
 spec:
   interval: 30m
+  retryInterval: 2m
   path: ./kubernetes/infrastructure/controllers/platform
   sourceRef:
     kind: GitRepository
@@ -51,6 +54,7 @@ metadata:
   namespace: flux-system
 spec:
   interval: 30m
+  retryInterval: 2m
   path: ./kubernetes/infrastructure/configs/secrets-and-storage
   sourceRef:
     kind: GitRepository
@@ -71,6 +75,7 @@ metadata:
   namespace: flux-system
 spec:
   interval: 30m
+  retryInterval: 2m
   path: ./kubernetes/infrastructure/configs/issuers
   sourceRef:
     kind: GitRepository
