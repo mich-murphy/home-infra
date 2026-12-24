@@ -36,6 +36,8 @@ spec:
         network: false
         windows: false
       disabled:
+        Watchdog: true
+        InfoInhibitor: true
         etcdMembersDown: true
         etcdInsufficientMembers: true
         etcdHighNumberOfLeaderChanges: true
@@ -89,47 +91,7 @@ spec:
             action: drop
 
     alertmanager:
-      config:
-        route:
-          receiver: "null"
-          group_by: [alertname, namespace]
-          group_wait: 30s
-          group_interval: 5m
-          repeat_interval: 4h
-          routes:
-            - receiver: heartbeat
-              matchers: ['alertname="Watchdog"']
-              group_wait: 0s
-              group_interval: 30s
-              repeat_interval: 3m45s
-            - receiver: phone
-              matchers: ['alertname=~"Home.*|KubePodCrashLooping|KubeDeploymentReplicasMismatch|KubeStatefulSetReplicasMismatch|KubeAPIDown|KubePersistentVolumeFillingUp|KubeClientCertificateExpiration|KubeletClientCertificateExpiration|KubeletServerCertificateExpiration|NodeFilesystemAlmostOutOfSpace"']
-        receivers:
-          - name: "null"
-          - name: heartbeat
-            webhook_configs:
-              - url_file: /etc/alertmanager/secrets/alerting-credentials/healthchecks-url
-                send_resolved: false
-          - name: phone
-            pushover_configs:
-              - user_key_file: /etc/alertmanager/secrets/alerting-credentials/pushover-user-key
-                token_file: /etc/alertmanager/secrets/alerting-credentials/pushover-app-token
-                send_resolved: true
-                message: '{{ range .Alerts }}{{ .Annotations.summary }} {{ .Annotations.runbook_url }}
-                  {{ end }}'
-      alertmanagerSpec:
-        replicas: 1
-        secrets: [alerting-credentials]
-        resources:
-          requests: {cpu: 10m, memory: 48Mi}
-          limits: {memory: 96Mi}
-        storage:
-          volumeClaimTemplate:
-            spec:
-              storageClassName: app-lvm
-              accessModes: [ReadWriteOnce]
-              resources:
-                requests: {storage: 1Gi}
+      enabled: false
     grafana:
       replicas: 1
       deploymentStrategy:
@@ -162,6 +124,8 @@ spec:
           searchNamespace: monitoring
         datasources:
           resource: configmap
+          alertmanager:
+            enabled: false
           searchNamespace: monitoring
       additionalDataSources:
         - name: Loki

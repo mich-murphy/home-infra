@@ -1,6 +1,7 @@
 # Home monitoring alerts
 
-Check Prometheus Targets and Alertmanager first. If a target is missing from
+Alerts show in Grafana, and nothing sends them to you. Check the firing alerts and
+Prometheus Targets first. If a target is missing from
 Targets altogether, inspect its Monitor selector and namespace as well as the
 workload. An absent series is not a healthy reading. Use the affected namespace,
 claim, Flux object or container from the alert labels; do not copy logs or
@@ -9,7 +10,6 @@ runbooks](https://runbooks.prometheus-operator.dev/).
 
 | Alert | Check and respond |
 | --- | --- |
-| Watchdog / Healthchecks overdue | From outside the cluster, confirm VM and router health first. If they are up, check Prometheus rules, Alertmanager notification errors, the ESO Secret status, DNS and HTTPS egress. Confirm resumed pings and phone recovery. Do not paste the ping URL into logs. |
 | HomeNodeMemoryLow | Check node MemAvailable and host available RAM separately; check pod working sets and recent OOMs. Stop the trial on a C3 breach. Do not increase limits or VM RAM without host headroom. |
 | HomeMonitoringVolumeFilling / KubePersistentVolumeFillingUp / NodeFilesystemAlmostOutOfSpace | Identify the PVC or host filesystem. Check actual size, ingestion, Loki compactor and Prometheus WAL/head. Reduce ingestion first. Do not delete chunks, WALs or PVCs as a first response. |
 | HomeLVMPoolFilling / HomeLVMPoolMetricsMissing | Inspect both data and metadata with `lvs` in the existing OpenEBS plugin container. Stop new writers/snapshots until there is headroom; an approved pool extension must account for free VG extents and disk space. Freespace in individual filesystems is not thin-pool headroom. |
