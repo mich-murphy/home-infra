@@ -121,6 +121,17 @@ jobs:
               --version "$(yq -N 'select(.kind == "HelmRelease") | .spec.chart.spec.version' "${release}")" \
               --kube-version 1.36.8 --api-versions gateway.networking.k8s.io/v1/GatewayClass --values - |
             validate_piped
+          validate kubernetes/apps/storage-trial/*.yaml
+          for release in kubernetes/infrastructure/controllers/platform/*.yaml; do
+            [[ "${release##*/}" == kustomization.yaml ]] && continue
+            chart=$(yq -N 'select(.kind == "HelmRelease") | .spec.chart.spec.chart' "${release}")
+            version=$(yq -N 'select(.kind == "HelmRelease") | .spec.chart.spec.version' "${release}")
+            namespace=$(yq -N 'select(.kind == "HelmRelease") | .metadata.namespace' "${release}")
+            repo=$(yq -N 'select(.kind == "HelmRepository") | .spec.url' "${release}")
+            yq 'select(.kind == "HelmRelease") | .spec.values' "${release}" |
+              helm template "${chart}" "${chart}" --repo "${repo}" --namespace "${namespace}" \
+                --version "${version}" --kube-version 1.36.8 --include-crds --values - | validate_piped
+          done
           SCRIPT
       - name: Render Compose files
         if: inputs.check == 'docker'

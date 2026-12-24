@@ -1,0 +1,43 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: storage-trial
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: trial-source
+  namespace: storage-trial
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: app-lvm
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: restic-trial
+  namespace: storage-trial
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    name: home-platform
+    kind: ClusterSecretStore
+  target:
+    name: restic-trial
+    deletionPolicy: Retain
+  data:
+    - secretKey: RESTIC_REPOSITORY
+      remoteRef:
+        key: restic-trial/repository
+    - secretKey: RESTIC_PASSWORD
+      remoteRef:
+        key: restic-trial/password
+    - secretKey: B2_ACCOUNT_ID
+      remoteRef:
+        key: restic-trial/key-id
+    - secretKey: B2_ACCOUNT_KEY
+      remoteRef:
+        key: restic-trial/application-key

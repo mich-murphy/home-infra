@@ -1,0 +1,40 @@
+apiVersion: volsync.backube/v1alpha1
+kind: ReplicationDestination
+metadata:
+  name: trial-restore
+  namespace: storage-trial
+spec:
+  trigger:
+    manual: restore-1
+  restic:
+    repository: restic-trial
+    copyMethod: Snapshot
+    volumeSnapshotClassName: app-lvm
+    storageClassName: app-lvm
+    cacheStorageClassName: app-lvm
+    cacheCapacity: 1Gi
+    capacity: 1Gi
+    accessModes: [ReadWriteOnce]
+    moverSecurityContext:
+      runAsUser: 1000
+      runAsGroup: 1000
+      fsGroup: 1000
+    moverResources:
+      requests: {cpu: 50m, memory: 128Mi}
+      limits: {memory: 384Mi}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: trial-b2-restore
+  namespace: storage-trial
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: app-lvm
+  dataSourceRef:
+    apiGroup: volsync.backube
+    kind: ReplicationDestination
+    name: trial-restore
+  resources:
+    requests:
+      storage: 1Gi

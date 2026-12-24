@@ -1,0 +1,18 @@
+apiVersion: v1alpha1
+kind: KernelModuleConfig
+name: dm_thin_pool
+---
+apiVersion: v1alpha1
+kind: RawVolumeConfig
+name: app-storage
+provisioning:
+  diskSelector:
+    match: disk.serial == "talos-app-lvm" && !system_disk
+  minSize: 8GiB
+---
+apiVersion: v1alpha1
+kind: LVMVolumeGroupConfig
+name: app-storage
+provisioning:
+  volumeSelector:
+    match: volume_id == "r-app-storage"

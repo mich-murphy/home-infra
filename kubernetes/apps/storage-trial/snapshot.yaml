@@ -1,0 +1,25 @@
+apiVersion: snapshot.storage.k8s.io/v1
+kind: VolumeSnapshot
+metadata:
+  name: trial-before-change
+  namespace: storage-trial
+spec:
+  volumeSnapshotClassName: app-lvm
+  source:
+    persistentVolumeClaimName: trial-source
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: trial-local-restore
+  namespace: storage-trial
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: app-lvm
+  dataSource:
+    apiGroup: snapshot.storage.k8s.io
+    kind: VolumeSnapshot
+    name: trial-before-change
+  resources:
+    requests:
+      storage: 1Gi

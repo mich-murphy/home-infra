@@ -77,6 +77,16 @@ resource "proxmox_virtual_environment_vm" "talos" {
     backup       = false
   }
 
+  disk {
+    datastore_id = "local-zfs"
+    file_format  = "raw"
+    interface    = "scsi1"
+    serial       = "talos-app-lvm"
+    size         = 16
+    discard      = "on"
+    backup       = false
+  }
+
   network_device {
     bridge      = "vmbr0"
     mac_address = local.network.infrastructure.talos_mac
