@@ -53,7 +53,7 @@ spec:
   endpoints:
     - port: metrics
       metricRelabelings:
-        - {sourceLabels: [__name__], regex: 'lvm_lv_(used_percent|mda_used_percent)', action: keep}
+        - {sourceLabels: [__name__], regex: 'lvm_lv_mda_used_percent', action: keep}
 ---
 apiVersion: monitoring.coreos.com/v1
 kind: PodMonitor

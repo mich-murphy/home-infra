@@ -49,9 +49,11 @@ during the monitoring soak, not by filling the thin pool.
 - Scrape health: the [Prometheus v3.17.0 scraper](https://github.com/prometheus/prometheus/blob/v3.17.0/scrape/scrape.go) generates `up`; the [Operator v0.96.0 generator](https://github.com/prometheus-operator/prometheus-operator/blob/v0.96.0/pkg/prometheus/promcfg.go)
   assigns the discovered Kubernetes target's `namespace` for these monitors.
 - OpenEBS: [LVM 1.10.1 collector](https://github.com/openebs/lvm-localpv/blob/v1.10.1/pkg/collector/lv_collector.go)
-  exports `lvm_lv_used_percent` and `lvm_lv_mda_used_percent`, including `vg`
-  and `segtype`. The `app-storage` VG comes from the storage PR; the driver
-  names the pool segment `thin-pool`. `usage` is derived from the metric name.
+  exports `lvm_lv_mda_used_percent`, including `vg` and `segtype`, but exports no
+  `lvm_lv_*` series while any snapshot exists. Pool data usage therefore comes
+  from the driver's `LVMNode` object, and pool metadata usage from the last
+  reading in the past day. If `HomeLVMPoolMetricsMissing` fires, look for a
+  leftover `VolumeSnapshot` first.
 - PVCs: [kubelet 1.36.8 volume collector](https://github.com/kubernetes/kubernetes/blob/v1.36.8/pkg/kubelet/metrics/collectors/volume_stats.go)
   exports `kubelet_volume_stats_available_bytes` and `kubelet_volume_stats_capacity_bytes`
   with workload `namespace` and `persistentvolumeclaim`.

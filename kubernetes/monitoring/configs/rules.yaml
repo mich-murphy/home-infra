@@ -17,8 +17,11 @@ spec:
             runbook_url: &runbook https://github.com/mich-murphy/home-infra/blob/main/docs/runbooks/monitoring.md
         - alert: HomeLVMPoolFilling
           expr: >-
-            label_replace({__name__=~"lvm_lv_(used_percent|mda_used_percent)",vg="app-storage",segtype="thin-pool"} > 75,
-              "usage", "$1", "__name__", "lvm_lv_(.*)")
+            label_replace(100 * (1 - max by(name) (home_lvm_thin_pool_free_bytes)
+              / max by(name) (home_lvm_thin_pool_size_bytes)), "usage", "data", "", "") > 75
+            or label_replace(max by(name)
+              (last_over_time(lvm_lv_mda_used_percent{vg="app-storage",segtype="thin-pool"}[1d])),
+              "usage", "metadata", "", "") > 75
           for: 5m
           labels: {severity: warning}
           annotations:
@@ -26,8 +29,8 @@ spec:
             runbook_url: *runbook
         - alert: HomeLVMPoolMetricsMissing
           expr: >-
-            (absent(lvm_lv_used_percent{vg="app-storage",segtype="thin-pool"})
-              or absent(lvm_lv_mda_used_percent{vg="app-storage",segtype="thin-pool"}))
+            (absent(home_lvm_thin_pool_free_bytes)
+              or absent_over_time(lvm_lv_mda_used_percent{vg="app-storage",segtype="thin-pool"}[1d]))
             and on() (kube_persistentvolumeclaim_status_phase{namespace="openebs",persistentvolumeclaim="thin-pool-size",phase="Bound"} == 1)
           for: 15m
           labels: {severity: warning}

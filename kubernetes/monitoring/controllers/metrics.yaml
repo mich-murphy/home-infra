@@ -81,7 +81,12 @@ spec:
     kubeApiServer:
       serviceMonitor:
         metricRelabelings:
-          - {sourceLabels: [__name__], regex: 'apiserver_watch_events_sizes_bucket', action: drop}
+          - sourceLabels: [__name__]
+            regex: '(apiserver_request_body_size_bytes|apiserver_request_duration_seconds|apiserver_response_sizes|apiserver_watch_cache_read_wait_seconds|apiserver_watch_events_sizes|apiserver_watch_list_duration_seconds|etcd_request_duration_seconds)_bucket'
+            action: drop
+          - sourceLabels: [__name__, le]
+            regex: 'apiserver_request_sli_duration_seconds_bucket;(0\.15|0\.2|0\.3|0\.35|0\.4|0\.45|0\.6|0\.7|0\.8|0\.9|1\.25|1\.5|1\.75|2|3|3\.5|4|4\.5|6|7|8|9|15|20|40|45|50)(\.0)?'
+            action: drop
 
     alertmanager:
       config:
@@ -145,12 +150,13 @@ spec:
       testFramework:
         enabled: false
       resources:
-        requests: {cpu: 40m, memory: 192Mi}
-        limits: {memory: 320Mi}
+        requests: {cpu: 40m, memory: 256Mi}
+        limits: {memory: 448Mi}
       sidecar:
+        useUniqueHealthPorts: true
         resources:
-          requests: {cpu: 5m, memory: 32Mi}
-          limits: {memory: 64Mi}
+          requests: {cpu: 5m, memory: 80Mi}
+          limits: {memory: 160Mi}
         dashboards:
           resource: configmap
           searchNamespace: monitoring
@@ -225,6 +231,9 @@ spec:
           - apiGroups: [helm.toolkit.fluxcd.io]
             resources: [helmreleases]
             verbs: [list, watch]
+          - apiGroups: [local.openebs.io]
+            resources: [lvmnodes]
+            verbs: [list, watch]
           - apiGroups: [volsync.backube]
             resources: [replicationsources]
             verbs: [list, watch]
@@ -264,6 +273,25 @@ spec:
                 metricNamePrefix: home_flux
                 labelsFromPath: *fluxLabels
                 metrics: *fluxReady
+              - groupVersionKind: {group: local.openebs.io, version: v1alpha1, kind: LVMNode}
+                metricNamePrefix: home_lvm
+                metrics:
+                  - name: thin_pool_size_bytes
+                    help: Size of the app storage thin pool.
+                    each:
+                      type: Gauge
+                      gauge:
+                        path: &thinPools [volumeGroups, "[name=app-storage]", thinPools]
+                        labelsFromPath: {name: [name]}
+                        valueFrom: [size]
+                  - name: thin_pool_free_bytes
+                    help: Free data space in the app storage thin pool.
+                    each:
+                      type: Gauge
+                      gauge:
+                        path: *thinPools
+                        labelsFromPath: {name: [name]}
+                        valueFrom: [free]
               - groupVersionKind: {group: volsync.backube, version: v1alpha1, kind: ReplicationSource}
                 metricNamePrefix: home_backup
                 labelsFromPath:

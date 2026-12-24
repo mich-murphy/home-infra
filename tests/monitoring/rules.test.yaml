@@ -16,9 +16,10 @@ tests:
       - {series: 'node_memory_MemTotal_bytes{instance="node"}', values: '100+0x20'}
       - {series: 'node_memory_MemAvailable_bytes{instance="boundary"}', values: '15+0x20'}
       - {series: 'node_memory_MemTotal_bytes{instance="boundary"}', values: '100+0x20'}
-      - {series: 'lvm_lv_used_percent{vg="app-storage",segtype="thin-pool",name="pool"}', values: '76+0x20'}
+      - {series: 'home_lvm_thin_pool_size_bytes{name="pool"}', values: '100+0x20'}
+      - {series: 'home_lvm_thin_pool_free_bytes{name="pool"}', values: '24+0x20'}
       - {series: 'lvm_lv_mda_used_percent{vg="app-storage",segtype="thin-pool",name="pool"}', values: '85+0x20'}
-      - {series: 'lvm_lv_used_percent{vg="app-storage",segtype="thin",name="volume"}', values: '99+0x20'}
+      - {series: 'lvm_lv_mda_used_percent{vg="app-storage",segtype="thin",name="volume"}', values: '99+0x20'}
       - {series: 'up{namespace="kube-system",job="kube-etcd",instance="node"}', values: '0+0x20'}
       - {series: 'up{namespace="default",job="apiserver",instance="api"}', values: '0+0x20'}
       - {series: 'up{namespace="default",job="apiserver",instance="healthy-api"}', values: '1+0x20'}
@@ -61,9 +62,9 @@ tests:
       - eval_time: 20m
         alertname: HomeLVMPoolFilling
         exp_alerts:
-          - exp_labels: {vg: app-storage, segtype: thin-pool, name: pool, severity: warning, usage: used_percent}
+          - exp_labels: {name: pool, severity: warning, usage: data}
             exp_annotations: &lvm {summary: LVM thin-pool data or metadata exceeds 75%., runbook_url: *runbook}
-          - exp_labels: {vg: app-storage, segtype: thin-pool, name: pool, severity: warning, usage: mda_used_percent}
+          - exp_labels: {name: pool, severity: warning, usage: metadata}
             exp_annotations: *lvm
       - eval_time: 20m
         alertname: HomeMetricsTargetDown
@@ -132,22 +133,30 @@ tests:
             exp_annotations: *backup
   - interval: 1m
     input_series:
-      - {series: 'kube_persistentvolumeclaim_status_phase{namespace="openebs",persistentvolumeclaim="thin-pool-size",phase="Bound"}', values: '1+0x45'}
-      - {series: 'up{namespace="openebs",job="lvm-localpv-node-service"}', values: '1+0x45'}
-      - {series: 'lvm_lv_used_percent{vg="app-storage",segtype="thin-pool"}', values: '25+0x4 stale _x15 25+0x24'}
-      - {series: 'lvm_lv_mda_used_percent{vg="app-storage",segtype="thin-pool"}', values: '5+0x22 stale'}
-      - {series: 'lvm_lv_mda_used_percent{vg="other",segtype="thin-pool"}', values: '5+0x45'}
+      - {series: 'kube_persistentvolumeclaim_status_phase{namespace="openebs",persistentvolumeclaim="thin-pool-size",phase="Bound"}', values: '1+0x1530'}
+      - {series: 'home_lvm_thin_pool_free_bytes{name="pool"}', values: '95+0x4 stale _x15 95+0x1510'}
+      - {series: 'home_lvm_thin_pool_size_bytes{name="pool"}', values: '100+0x1530'}
+      - {series: 'lvm_lv_mda_used_percent{vg="app-storage",segtype="thin-pool",name="pool"}', values: '80+0x60 stale'}
+      - {series: 'lvm_lv_mda_used_percent{vg="other",segtype="thin-pool",name="pool"}', values: '5+0x1530'}
     alert_rule_test:
-      - {eval_time: 4m, alertname: HomeLVMPoolMetricsMissing, exp_alerts: []}
       - {eval_time: 19m, alertname: HomeLVMPoolMetricsMissing, exp_alerts: []}
       - eval_time: 20m
         alertname: HomeLVMPoolMetricsMissing
-        exp_alerts: &missingPool
-          - exp_labels: {vg: app-storage, segtype: thin-pool, severity: warning}
-            exp_annotations: {summary: LVM thin-pool data or metadata metrics are missing., runbook_url: *runbook}
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations: &missingPool {summary: LVM thin-pool data or metadata metrics are missing., runbook_url: *runbook}
       - {eval_time: 22m, alertname: HomeLVMPoolMetricsMissing, exp_alerts: []}
-      - {eval_time: 37m, alertname: HomeLVMPoolMetricsMissing, exp_alerts: []}
-      - {eval_time: 38m, alertname: HomeLVMPoolMetricsMissing, exp_alerts: *missingPool}
+      - eval_time: 12h
+        alertname: HomeLVMPoolFilling
+        exp_alerts:
+          - exp_labels: {name: pool, severity: warning, usage: metadata}
+            exp_annotations: *lvm
+      - {eval_time: 25h10m, alertname: HomeLVMPoolMetricsMissing, exp_alerts: []}
+      - eval_time: 25h20m
+        alertname: HomeLVMPoolMetricsMissing
+        exp_alerts:
+          - exp_labels: {vg: app-storage, segtype: thin-pool, severity: warning}
+            exp_annotations: *missingPool
   - interval: 1m
     input_series:
       - {series: 'home_backup_last_success_timestamp_seconds{namespace="apps",name="terminal"}', values: '60+0x20'}
