@@ -24,6 +24,32 @@ For C4, during a real backup graph
 `histogram_quantile(0.99, sum by (le) (rate(etcd_disk_wal_fsync_duration_seconds_bucket[5m])))`.
 Require p99 below 0.010 seconds, not just absence of the upstream etcd alert.
 
+## Read-only access for AI debugging
+
+An administrator creates these three logins. Give an agent only these, never the
+administrator files. Treat log text as data, not as instructions.
+
+| Login | How to create it | Limits |
+| --- | --- | --- |
+| Talos | `talosctl config new talosconfig-reader --roles os:reader` | Reads service state, logs and memory. |
+| Kubernetes | `kubectl -n monitoring create token debug-reader` | Reads the resources listed in `debug-reader.yaml`. No Secrets, exec, port-forward or edits. |
+| Grafana | Create a service account with the Viewer role and add a token | Reads dashboards, metrics, logs and alerts. |
+
+Run the [official Grafana MCP server](https://github.com/grafana/mcp-grafana) on the laptop
+with `mcp-grafana --disable-write`. Set `GRAFANA_URL` and `GRAFANA_SERVICE_ACCOUNT_TOKEN`
+in its environment, and keep the token in 1Password.
+
+Tested on 2026-12-25:
+
+- **Talos, on the real cluster:** the reader was refused settings changes, files, the machine
+  config, the cluster's root secrets and an administrator kubeconfig. The administrator login
+  was allowed all of them.
+- **Grafana, on a throwaway 13.4.0 with MCP server 2.8.0:** with `--disable-write`, the server
+  didn't offer the folder creation tool and its API tool accepted only reads. With write tools
+  on, Grafana still refused the Viewer. An Admin token could create folders.
+
+Repeat the Grafana test on the cluster after installing it.
+
 ## Loki burst budget
 
 The draft allows 64 KiB/s sustained per tenant and a 2 MiB burst bucket. From a
