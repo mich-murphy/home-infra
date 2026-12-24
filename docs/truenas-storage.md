@@ -71,19 +71,36 @@ writes bypass Nextcloud's file cache.
 - Daily ZFS snapshots of `photos`, `owncloud`, `media/music`, and
   `media/audiobooks`, kept for 7 days.
 - Daily recursive snapshots of `slow/backups` at 06:00, kept for 14 days.
-- Daily cloud sync to Backblaze B2 at 00:00 for `photos`, `owncloud`, and
-  `music`. Backblaze [server-side encryption](https://www.backblaze.com/docs/cloud-storage-server-side-encryption)
-  protects data at rest. TrueNAS client-side encryption is off. The photos
-  task includes `photos/backups`, so Immich dumps need separate encryption
-  before upload if the provider must not be able to read them.
+- Daily encrypted cloud sync to a Backblaze B2 bucket from 01:00, for `owncloud`,
+  `photos`, `media/audiobooks`, and `media/music`. TrueNAS encrypts the files before
+  upload, so Backblaze can see their names but not their contents. The B2 key can't
+  permanently delete files, and the bucket keeps old versions for 30 days. The key,
+  password, and salt are in the 1Password item `backblaze-home-files`.
+- The older daily sync at 00:00 for `photos`, `owncloud`, and `media/music` uses only
+  Backblaze's [server-side encryption](https://www.backblaze.com/docs/cloud-storage-server-side-encryption).
+  It stays on until a restore from every encrypted copy has worked.
 - Native email alerts use SMTP on port 587 with STARTTLS, at the WARNING
   level.
 
-On 2026-12-17, all three B2 sync tasks reported `403` (cap exceeded) before
-the upgrade. The alerts remained after reboot. Check for successful syncs
-before relying on these offsite copies.
+No replication task exists, so the only copy outside this pool is in B2.
 
-No replication task exists, and nobody has tested a restore from B2.
+### Backblaze caps
+
+Backblaze refuses requests with a `403` once a cap is reached. Storage has one cap, and
+daily downloads and Class B transactions have their own. The daily ones
+[reset at midnight GMT](https://www.backblaze.com/docs/cloud-storage-data-caps-and-alerts).
+Before a large restore, raise both daily caps on the Caps & Alerts page.
+
+- The storage cap was stopping all three older syncs on 2026-12-17, and still was at
+  midnight on 2026-12-25. They succeeded once the cap was raised that day.
+- On 2026-12-25, the download cap stopped a backup test shortly after a 1.7 GB restore.
+  Restic has to read from B2 to make a backup, so this cap can stop backups too.
+
+### Restore tests
+
+| Date | Data | Result |
+| --- | --- | --- |
+| 2026-12-25 | Encrypted `owncloud` | Restored to a laptop with rclone, using only the 1Password item. All 1,138 files matched the live copy by SHA-256. File permissions weren't checked. |
 
 ## Resolved: SSD link errors on PHY 3
 
