@@ -104,17 +104,23 @@ jobs:
               -schema-location default \
               -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' "$@"
           }
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          validate_piped() {
+            cat > "$work/piped.yaml"
+            validate "$work/piped.yaml"
+          }
           validate kubernetes/clusters/home/*.yaml
           git ls-files 'kubernetes/**/kustomization.yaml' | while read -r file; do
             echo "Building ${file}"
-            kustomize build "$(dirname "${file}")" | validate -
+            kustomize build "$(dirname "${file}")" | validate_piped
           done
           release=kubernetes/infrastructure/controllers/cilium/release.yaml
           yq 'select(.kind == "HelmRelease") | .spec.values' "${release}" |
             helm template cilium cilium --repo https://helm.cilium.io/ --namespace kube-system \
               --version "$(yq -N 'select(.kind == "HelmRelease") | .spec.chart.spec.version' "${release}")" \
               --kube-version 1.36.8 --api-versions gateway.networking.k8s.io/v1/GatewayClass --values - |
-            validate -
+            validate_piped
           SCRIPT
       - name: Render Compose files
         if: inputs.check == 'docker'
