@@ -91,10 +91,13 @@ recreated after every new clone.
 ## Network access
 
 - The router lets MGMT, DFLT, and KDS reach the Docker host on TCP 443 only.
-- In Traefik, the TrueNAS route uses `mgmt-and-tailnet-only`, which restricts
-  access to MGMT and administrator Tailscale devices. The Plex and Jellyfin
-  routes have no allowlist. Every other app route uses `kds-media-only`, which
-  blocks KDS.
+- In Traefik, the TrueNAS, Traefik dashboard, and Pinchflat routes use
+  `mgmt-and-tailnet-only`, which restricts access to MGMT and administrator
+  Tailscale devices. The Plex and Jellyfin routes have no allowlist. Every
+  other app route uses `kds-media-only`, which blocks KDS.
+- Ansible turns off Tailscale source NAT on the Docker host. With it on, Traefik
+  sees every tailnet client as the Docker gateway, so an allowlist can't tell
+  administrator devices from other tailnet users.
 - Port 8096 for Jellyfin accepts connections only from the Tailscale range
   through `tailscale0`.
 - Ansible allows only the addresses in `docker_published_ports` and

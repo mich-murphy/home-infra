@@ -26,3 +26,16 @@
 
 - name: Apply Docker published-port policy before exposing containers
   ansible.builtin.meta: flush_handlers
+
+- name: Read Tailscale preferences
+  ansible.builtin.command:
+    cmd: tailscale debug prefs
+  register: docker_tailscale_prefs
+  changed_when: false
+  check_mode: false
+
+- name: Preserve tailnet client addresses for Traefik allowlists
+  ansible.builtin.command:
+    cmd: tailscale set --snat-subnet-routes=false
+  changed_when: true
+  when: not (docker_tailscale_prefs.stdout | from_json).NoSNAT
