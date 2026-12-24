@@ -106,30 +106,39 @@ jobs:
           }
           work=$(mktemp -d)
           trap 'rm -rf "$work"' EXIT
-          validate_piped() {
-            cat > "$work/piped.yaml"
-            validate "$work/piped.yaml"
+          render() {
+            cat > "$work/next.yaml"
+            validate "$work/next.yaml"
+            { echo '---'; cat "$work/next.yaml"; } >> "$work/rendered.yaml"
           }
-          validate kubernetes/clusters/home/*.yaml
+          yq '.' kubernetes/clusters/home/*.yaml | render
           git ls-files 'kubernetes/**/kustomization.yaml' | while read -r file; do
             echo "Building ${file}"
-            kustomize build "$(dirname "${file}")" | validate_piped
+            kustomize build "$(dirname "${file}")" | render
           done
           release=kubernetes/infrastructure/controllers/cilium/release.yaml
           yq 'select(.kind == "HelmRelease") | .spec.values' "${release}" |
             helm template cilium cilium --repo https://helm.cilium.io/ --namespace kube-system \
               --version "$(yq -N 'select(.kind == "HelmRelease") | .spec.chart.spec.version' "${release}")" \
               --kube-version 1.36.8 --api-versions gateway.networking.k8s.io/v1/GatewayClass --values - |
-            validate_piped
-          validate kubernetes/apps/storage-trial/*.yaml
-          for app in kubernetes/apps/*/; do
-            if [[ -f "${app}kustomization.yaml" ]]; then
-              kustomize build "${app}"
-            else
-              yq '.' "${app}"*.yaml
-            fi
-          done | yq -o=json -I=0 '.' - | jq -es '
+            render
+          yq '.' kubernetes/apps/storage-trial/*.yaml | render
+          for release in kubernetes/infrastructure/controllers/platform/*.yaml kubernetes/monitoring/controllers/*.yaml; do
+            [[ "${release##*/}" == kustomization.yaml ]] && continue
+            chart=$(yq -N 'select(.kind == "HelmRelease") | .spec.chart.spec.chart' "${release}")
+            version=$(yq -N 'select(.kind == "HelmRelease") | .spec.chart.spec.version' "${release}")
+            namespace=$(yq -N 'select(.kind == "HelmRelease") | .metadata.namespace' "${release}")
+            name=$(yq -N 'select(.kind == "HelmRelease") | .spec.releaseName' "${release}")
+            repo=$(yq -N 'select(.kind == "HelmRepository") | .spec.url' "${release}")
+            yq 'select(.kind == "HelmRelease") | .spec.values' "${release}" |
+              helm template "${name}" "${chart}" --repo "${repo}" --namespace "${namespace}" \
+                --version "${version}" --kube-version 1.36.8 --include-crds --values - | render
+          done
+          yq -o=json -I=0 '.' "$work/rendered.yaml" | jq -es '
             map(select(.kind == "Namespace")) as $namespaces |
+            all(.[];
+              (.kind | IN("Ingress", "GRPCRoute", "TCPRoute", "TLSRoute", "UDPRoute", "ListenerSet") | not) and
+              (.kind != "Service" or (.spec.type | IN("LoadBalancer", "NodePort") | not))) and
             all(.[] | select(.kind == "HTTPRoute");
               .metadata.labels["access.elmurphy.com/class"] as $class |
               .metadata.namespace as $namespace |
@@ -143,17 +152,6 @@ jobs:
                 (.kind // "Gateway") == "Gateway" and
                 .namespace == "gateways" and .name == $class and
                 (.sectionName == "https" or (.sectionName == "http" and $redirect)))))'
-          for release in kubernetes/infrastructure/controllers/platform/*.yaml kubernetes/monitoring/controllers/*.yaml; do
-            [[ "${release##*/}" == kustomization.yaml ]] && continue
-            chart=$(yq -N 'select(.kind == "HelmRelease") | .spec.chart.spec.chart' "${release}")
-            version=$(yq -N 'select(.kind == "HelmRelease") | .spec.chart.spec.version' "${release}")
-            namespace=$(yq -N 'select(.kind == "HelmRelease") | .metadata.namespace' "${release}")
-            name=$(yq -N 'select(.kind == "HelmRelease") | .spec.releaseName' "${release}")
-            repo=$(yq -N 'select(.kind == "HelmRepository") | .spec.url' "${release}")
-            yq 'select(.kind == "HelmRelease") | .spec.values' "${release}" |
-              helm template "${name}" "${chart}" --repo "${repo}" --namespace "${namespace}" \
-                --version "${version}" --kube-version 1.36.8 --include-crds --values - | validate_piped
-          done
           yq '.spec' kubernetes/monitoring/configs/rules.yaml > "$work/rules.yaml"
           cp tests/monitoring/rules.test.yaml "$work/"
           promtool check rules "$work/rules.yaml"

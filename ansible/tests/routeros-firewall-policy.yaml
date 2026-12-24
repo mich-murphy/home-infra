@@ -173,6 +173,7 @@
           - allowed | map(attribute='dst-address') | list == ['10.77.80.10', '10.77.80.20', '10.77.80.20', '10.77.80.21', '10.77.80.30']
           - allowed | map(attribute='in-interface') | list == ['vlan30-dflt', 'vlan30-dflt', 'vlan50-kds', 'vlan50-kds', 'bridge']
           - allowed | map(attribute='src-address') | list == ['10.77.30.0/24', '10.77.30.0/24', '10.77.50.0/24', '10.77.50.0/24', '10.77.1.0/24']
+          - allowed | map(attribute='out-interface') | unique == ['vlan20-srv']
           - allowed | map(attribute='protocol') | unique == ['tcp']
           - allowed | map(attribute='dst-port') | unique == ['80,443']
           - drops | map(attribute='dst-address') | sort == network.gateways.values() | sort

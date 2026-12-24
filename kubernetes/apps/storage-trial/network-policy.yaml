@@ -9,6 +9,7 @@ spec:
       - key: io.cilium.k8s.policy.serviceaccount
         operator: In
         values: [volsync-src-trial-backup, volsync-dst-trial-restore]
+  enableDefaultDeny: {egress: false}
   egress:
     - toCIDRSet:
         - cidr: 0.0.0.0/0

@@ -40,6 +40,7 @@
   community.routeros.api_modify:
     path: ip route
     handle_absent_entries: remove
+    handle_entries_content: remove_as_much_as_possible
     restrict:
       - field: comment
         regex: "^Cluster gateway .*managed: routeros role.*"

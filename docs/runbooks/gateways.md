@@ -14,7 +14,9 @@
 2. Apply the router role with both gateway flags false. Inspect the actual forward chain: all
    five explicit drops precede egress permits; no earlier unmanaged accept, dstnat or untracked
    path can bypass them. Remove stale VIP conntrack/FastTrack entries before opening access.
-3. Apply `network-policy` through Flux after platform/secrets/storage. If the storage trial is
+3. Flux applies the base policies and the gateways as soon as they are on `main`. That opens
+   nothing by itself: Talos blocks 80/443 and the router has no routes until step 5.
+   Apply `network-policy` through Flux after platform/secrets/storage. If the storage trial is
    still in use, apply its new `network-policy.yaml` **before** base egress isolation; verify its
    VolSync jobs still reach B2. Reconcile the gateway step after policy and issuers.
 4. Confirm Cilium has realized both base policies, all platform controllers are healthy, and
@@ -39,6 +41,9 @@ Keep app users out of trusted platform namespaces; enforce restricted Pod Securi
 host networking, host ports, privilege or NodePorts. Controllers retain ordinary platform access;
 the shared ingress deny covers platform pods too, including gateway-based health probes from pods.
 MGMT can directly probe only admin; decide the Proxmox blackbox path for home/media separately.
+
+**Known gap:** `no-pods-through-gateways` stops pods reaching any app (403), but a plain HTTP
+request still gets the 308 redirect, because no backend is involved. It carries no app content.
 
 **When Pocket ID moves:** apps that log in through it need one gateway. Add
 `{key: k8s:access.elmurphy.com/gateway-client, operator: DoesNotExist}` to the peer selector in
@@ -75,7 +80,7 @@ its pod IP, not the tailnet IP; verify this and source-range bypass before relyi
    and the resolved Kubernetes service IP on 443. Also temporarily expose the media fixture
    as a NodePort Service on the isolated VM and try the allocated port on the node. Record
    Hubble policy verdicts and confirm its EndpointSlice is healthy; a missing listener is not
-   a pass. Fail on any forbidden TCP connection, except a gateway policy-generated HTTP 403
+   a pass. Fail on any forbidden TCP connection, except the 308 redirect on port 80, or a gateway policy-generated HTTP 403
    or TLS denial with a confirmed policy verdict. Remove the test Service and probe namespace.
 4. From DFLT on media .20, connect to `wss://gateway-test-media.local.elmurphy.com/c5/ws` with
    `websocat`. Publish a unique message by POST to `/c5`; pass on upgrade and receipt of that
