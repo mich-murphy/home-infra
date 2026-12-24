@@ -175,3 +175,20 @@ reached untagged through the bridge PVID 1. Follow these rules:
 - A DMZ guest must use `vmbr1`. If it gets a MGMT lease, the DMZ port is still
   in the bridge or the cabling is wrong. Fix that before you turn on
   `default-drop`.
+
+## Cluster gateways
+
+Follow the staged gates in `docs/runbooks/gateways.md` before enabling
+`routeros_enable_cluster_gateways`. The role puts its explicit gateway drops
+before WAN egress even when the flag is off. With the flag on it installs the
+source/interface/port permits ahead of those drops, then the five static host
+routes via Talos. Neither the default-drop recovery flag nor enabling DNS
+permits other sources to reach the gateway addresses.
+
+Set `routeros_enable_gateway_test_dns` as well to add the three exact test A
+records ahead of the existing Docker wildcard. KDS keeps its filtered resolver
+and does not use these records. Later, replace the test records with an exact
+record for each app as it moves; leave the wildcard in place for Docker apps.
+Run reconciliation with both flags off to remove the test records, routes and
+permits and keep the explicit drops. Check for stale connection tracking and
+unmanaged rules, routes or DNS records before opening or reopening access.

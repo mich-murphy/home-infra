@@ -136,3 +136,46 @@
       ansible.builtin.assert:
         that:
           - _routeros_forward_policy == strict_forward_policy[:-1]
+
+    - name: Keep routes and test DNS off by default
+      ansible.builtin.assert:
+        that:
+          - _routeros_gateway_routes == []
+          - _routeros_local_dns_records == [routeros_local_dns_record]
+          - _routeros_forward_policy | selectattr('comment', 'search', ' -> cluster gateway ') | list | length == 0
+
+    - name: Stage the gateways and test DNS
+      ansible.builtin.set_fact:
+        routeros_enable_cluster_gateways: true
+        routeros_enable_gateway_test_dns: true
+
+    - name: Derive policy with gateways enabled and default drop still off
+      ansible.builtin.include_tasks: ../roles/routeros/tasks/firewall-policy.yaml
+
+    - name: Verify gateway routes and exact DNS records before the wildcard
+      ansible.builtin.assert:
+        that:
+          - _routeros_gateway_routes | map(attribute='dst-address') | sort == ['10.77.80.10/32', '10.77.80.11/32', '10.77.80.20/32', '10.77.80.21/32', '10.77.80.30/32']
+          - _routeros_gateway_routes | map(attribute='gateway') | unique == [network.infrastructure.talos]
+          - _routeros_gateway_routes | map(attribute='routing-table') | unique == ['main']
+          - _routeros_gateway_routes | map(attribute='disabled') | unique == [false]
+          - _routeros_local_dns_records | map(attribute='name') | list == ['gateway-test-home.local.elmurphy.com', 'gateway-test-media.local.elmurphy.com', 'gateway-test-admin.local.elmurphy.com', 'local.elmurphy.com']
+          - _routeros_local_dns_records | map(attribute='address') | list == ['10.77.80.10', '10.77.80.20', '10.77.80.30', network.infrastructure.docker_host]
+          - _routeros_local_dns_records[:-1] | map(attribute='match-subdomain', default=false) | select('true') | list | length == 0
+
+    - name: Verify the complete gateway allow matrix and terminal drops
+      vars:
+        gateway_rules: "{{ _routeros_forward_policy | selectattr('comment', 'search', 'cluster gateway') | list }}"
+        allowed: "{{ gateway_rules | selectattr('action', 'eq', 'accept') | list }}"
+        drops: "{{ gateway_rules | selectattr('action', 'eq', 'drop') | list }}"
+      ansible.builtin.assert:
+        that:
+          - allowed | map(attribute='dst-address') | list == ['10.77.80.10', '10.77.80.20', '10.77.80.20', '10.77.80.21', '10.77.80.30']
+          - allowed | map(attribute='in-interface') | list == ['vlan30-dflt', 'vlan30-dflt', 'vlan50-kds', 'vlan50-kds', 'bridge']
+          - allowed | map(attribute='src-address') | list == ['10.77.30.0/24', '10.77.30.0/24', '10.77.50.0/24', '10.77.50.0/24', '10.77.1.0/24']
+          - allowed | map(attribute='protocol') | unique == ['tcp']
+          - allowed | map(attribute='dst-port') | unique == ['80,443']
+          - drops | map(attribute='dst-address') | sort == network.gateways.values() | sort
+          - gateway_rules == allowed + drops
+          - "comments.index(drops[-1].comment) < comments.index('MGMT admins -> WAN (managed: routeros role)')"
+          - "comments.index('GST drop internal routing (managed: routeros role)') < comments.index(allowed[0].comment)"

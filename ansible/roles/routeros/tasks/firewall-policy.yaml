@@ -5,7 +5,41 @@
     _routeros_forward_policy: "{{ _routeros_forward_policy_yaml | from_yaml }}"
     _routeros_kds_dns_policy: "{{ _routeros_kds_dns_policy_yaml | from_yaml }}"
     _routeros_qbittorrent_dstnat_policy: "{{ _routeros_qbittorrent_dstnat_policy_yaml | from_yaml }}"
+    _routeros_gateway_routes: "{{ _routeros_gateway_routes_yaml | from_yaml }}"
+    _routeros_local_dns_records: "{{ (_routeros_gateway_dns_yaml | from_yaml) + [routeros_local_dns_record] }}"
   vars:
+    _gateways_enabled: "{{ routeros_enable_cluster_gateways | default(false) | bool }}"
+    _gateways: "{{ network.gateways }}"
+    _interfaces: "{{ dict(routeros_vlans | map(attribute='name') | zip(routeros_router_lan_interfaces)) }}"
+    _gateway_access:
+      - {source: dflt, door: home_lan}
+      - {source: dflt, door: media_lan}
+      - {source: kds, door: media_lan}
+      - {source: kds, door: media_tail}
+      - {source: mgmt, door: admin}
+    _routeros_gateway_routes_yaml: |
+      {% if _gateways_enabled %}
+      {% for door, address in _gateways.items() %}
+      - dst-address: "{{ address }}/32"
+        gateway: "{{ network.infrastructure.talos }}"
+        routing-table: main
+        disabled: false
+        comment: "Cluster gateway {{ door }} (managed: routeros role)"
+      {% endfor %}
+      {% else %}
+      []
+      {% endif %}
+    _routeros_gateway_dns_yaml: |
+      {% if _gateways_enabled and routeros_enable_gateway_test_dns | default(false) | bool %}
+      {% for door, key in {'home': 'home_lan', 'media': 'media_lan', 'admin': 'admin'}.items() %}
+      - name: "gateway-test-{{ door }}.local.elmurphy.com"
+        type: A
+        address: "{{ _gateways[key] }}"
+        comment: "Cluster gateway test {{ door }} (managed: routeros role)"
+      {% endfor %}
+      {% else %}
+      []
+      {% endif %}
     _net: "{{ routeros_vlans | items2dict(key_name='name', value_name='subnet') }}"
     _routeros_input_policy_yaml: |
       {% for interface in routeros_lan_input_interfaces %}
@@ -135,6 +169,24 @@
         dst-address-list: internal
         action: drop
         comment: "GST drop internal routing (managed: routeros role)"
+      {% if _gateways_enabled %}
+      {% for entry in _gateway_access %}
+      - chain: forward
+        in-interface: "{{ routeros_bridge if entry.source == 'mgmt' else _interfaces[entry.source] }}"
+        src-address: "{{ routeros_mgmt_subnet if entry.source == 'mgmt' else _net[entry.source] }}"
+        dst-address: "{{ _gateways[entry.door] }}"
+        protocol: tcp
+        dst-port: "80,443"
+        action: accept
+        comment: "{{ entry.source }} -> cluster gateway {{ entry.door }} (managed: routeros role)"
+      {% endfor %}
+      {% endif %}
+      {% for door, address in _gateways.items() %}
+      - chain: forward
+        dst-address: "{{ address }}"
+        action: drop
+        comment: "Drop other traffic to cluster gateway {{ door }} (managed: routeros role)"
+      {% endfor %}
       - chain: forward
         src-address-list: internal
         dst-address-list: internal

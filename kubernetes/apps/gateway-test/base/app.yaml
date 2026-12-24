@@ -1,0 +1,64 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: echo
+spec:
+  selector:
+    matchLabels: {app: gateway-test}
+  template:
+    metadata:
+      labels: {app: gateway-test}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: ntfy
+          image: binwiederhier/ntfy:v2.39.0@sha256:0d9454429e6ae94723076da75068319e9ad6a9a0d1a4cf73004ba9f21a48e16d
+          args: [serve]
+          env:
+            - name: NTFY_LISTEN_HTTP
+              value: ':8080'
+            - name: NTFY_ATTACHMENT_CACHE_DIR
+              value: /tmp/attachments
+            - name: NTFY_ATTACHMENT_FILE_SIZE_LIMIT
+              value: 128M
+            - name: NTFY_ATTACHMENT_TOTAL_SIZE_LIMIT
+              value: 256M
+          ports:
+            - {name: http, containerPort: 8080}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {memory: 128Mi}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: tmp
+          emptyDir: {sizeLimit: 256Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: echo
+spec:
+  selector: {app: gateway-test}
+  ports:
+    - {port: 8080, targetPort: http}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: gateway-traffic-only
+spec:
+  endpointSelector:
+    matchLabels: {app: gateway-test}
+  ingress:
+    - fromEntities: [ingress]

@@ -122,6 +122,27 @@ jobs:
               --kube-version 1.36.8 --api-versions gateway.networking.k8s.io/v1/GatewayClass --values - |
             validate_piped
           validate kubernetes/apps/storage-trial/*.yaml
+          for app in kubernetes/apps/*/; do
+            if [[ -f "${app}kustomization.yaml" ]]; then
+              kustomize build "${app}"
+            else
+              yq '.' "${app}"*.yaml
+            fi
+          done | yq -o=json -I=0 '.' - | jq -es '
+            map(select(.kind == "Namespace")) as $namespaces |
+            all(.[] | select(.kind == "HTTPRoute");
+              .metadata.labels["access.elmurphy.com/class"] as $class |
+              .metadata.namespace as $namespace |
+              (all(.spec.rules[]?; (.backendRefs // [] | length) == 0 and
+                (.filters | length == 1 and .[0].type == "RequestRedirect" and
+                 .[0].requestRedirect.scheme == "https"))) as $redirect |
+              (["home", "media", "admin"] | index($class)) != null and
+              any($namespaces[]; .metadata.name == $namespace and .metadata.labels["access.elmurphy.com/class"] == $class) and
+              (.spec.parentRefs | length > 0 and all(.[];
+                (.group // "gateway.networking.k8s.io") == "gateway.networking.k8s.io" and
+                (.kind // "Gateway") == "Gateway" and
+                .namespace == "gateways" and .name == $class and
+                (.sectionName == "https" or (.sectionName == "http" and $redirect)))))'
           for release in kubernetes/infrastructure/controllers/platform/*.yaml kubernetes/monitoring/controllers/*.yaml; do
             [[ "${release##*/}" == kustomization.yaml ]] && continue
             chart=$(yq -N 'select(.kind == "HelmRelease") | .spec.chart.spec.chart' "${release}")

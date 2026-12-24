@@ -437,6 +437,9 @@
 - name: Assert the LAN service record and MGMT-only L2 services
   ansible.builtin.assert:
     that:
+      - _managed_dns | map(attribute='name') | list == _routeros_local_dns_records | map(attribute='name') | list
+      - _managed_dns | map(attribute='address') | list == _routeros_local_dns_records | map(attribute='address') | list
+      - _managed_dns | rejectattr('disabled', 'true') | list | length == _managed_dns | length
       - _dns | length == 1
       - (_dns | first).address == routeros_docker_host_srv_ip
       - (_dns | first)['match-subdomain'] | bool
@@ -447,6 +450,9 @@
       - (_routeros_verify_hardening.results[6].msg | first)['disable-ipv6'] | bool
     fail_msg: LAN DNS record, MGMT-only MAC server / discovery settings, or disabled IPv6 are wrong.
   vars:
+    _managed_dns: >-
+      {{ _routeros_verify_hardening.results[2].msg | select('mapping') | selectattr('comment', 'defined')
+         | selectattr('comment', 'search', 'managed: routeros role') | list }}
     _dns: >-
       {{
         _routeros_verify_hardening.results[2].msg
