@@ -1,0 +1,381 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Home cluster: proposed architecture</title>
+<style>
+:root{
+  --bg:#fff;--panel:#f7f6f2;--fg:#0f1214;--muted:#5f5d55;--edge:#b3b0a6;--hair:#dedbd1;
+  --hot:#9f5510;--hot-bg:#fbeedd;--nas:#2f6283;--nas-bg:#e3eef5;--dock:#8b887d;--host:#45443f;
+  --ok:#2c6e49;--no:#a3312a;--on:#fff;
+  --mono:"Monaspace Argon","Monaspace Neon",ui-monospace,SFMono-Regular,Menlo,monospace;
+  --sans:system-ui,-apple-system,"Segoe UI",sans-serif;
+}
+@media(prefers-color-scheme:dark){:root{
+  --bg:#0d1117;--panel:#151b22;--fg:#e6e2d6;--muted:#a39f93;--edge:#4c545b;--hair:#2a3138;
+  --hot:#e7a15a;--hot-bg:#33240f;--nas:#7db4d6;--nas-bg:#142a38;--dock:#8d8a80;--host:#5d6469;
+  --ok:#74c295;--no:#ee8b82;--on:#0d1117;
+}}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+body{margin:0;background:var(--bg);color:var(--fg);font:18px/1.5 var(--sans)}
+a{color:var(--hot)}
+:focus-visible{outline:3px solid var(--hot);outline-offset:3px}
+.wrap{max-width:1320px;margin:0 auto;padding:0 32px}
+header{padding:56px 0 20px}
+h1{font:600 46px/1.1 var(--mono);letter-spacing:-.02em;margin:0 0 14px;text-wrap:balance}
+h2{font:600 32px/1.2 var(--mono);letter-spacing:-.015em;margin:0 0 8px;text-wrap:balance}
+header p,section>p{max-width:62ch;margin:0;color:var(--muted)}
+nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--hair)}
+nav .wrap{display:flex;gap:26px;overflow-x:auto;padding-top:12px;padding-bottom:12px}
+nav a{font:500 15px var(--mono);color:var(--fg);text-decoration:none;white-space:nowrap}
+nav a:hover{color:var(--hot);text-decoration:underline}
+section{padding:64px 0 24px;scroll-margin-top:44px}
+.fig{margin:28px 0 0;overflow-x:auto;padding-bottom:6px}
+.note{font-size:16px;color:var(--muted);max-width:74ch;margin:16px 0 0}
+svg.i{width:30px;height:30px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+/* arrows */
+.ar{position:relative;height:3px;background:var(--edge);align-self:center;margin:0 6px}
+.ar::after{content:"";position:absolute;right:-2px;top:-5.5px;border:7px solid transparent;border-left:11px solid var(--edge);border-right:0}
+.ar.l::after{right:auto;left:-2px;border:7px solid transparent;border-right:11px solid var(--edge);border-left:0}
+.ar span{position:absolute;left:0;right:0;bottom:9px;text-align:center;font:500 13px/1.2 var(--mono);color:var(--muted)}
+
+/* 1 system */
+.sys{display:grid;min-width:1130px;
+  grid-template-columns:190px 80px 30px 150px 44px 1fr 30px 100px 170px;
+  grid-template-rows:auto auto auto auto auto 18px auto 22px;row-gap:14px}
+.host{grid-column:3/8;grid-row:1/9;border:2px solid var(--edge);border-radius:18px;background:var(--panel)}
+.clus{grid-column:3/8;grid-row:2/7;margin:0 14px;border:3px solid var(--hot);border-radius:14px;background:var(--bg)}
+.sys .lab{grid-column:4/7;font:600 17px var(--mono);padding-top:14px;z-index:1}
+.sys .lab.c{color:var(--hot);padding-top:12px}
+.who{display:flex;flex-direction:column;justify-content:center;gap:8px;font:600 18px/1.25 var(--sans)}
+.who div{display:flex;align-items:center;gap:10px}
+.door{z-index:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;border-radius:12px;
+  background:var(--hot);color:var(--on);font:600 19px/1.15 var(--mono);padding:16px 8px;text-align:center}
+.door small{font:500 13.5px/1.25 var(--sans)}
+.apps{z-index:1;display:flex;flex-wrap:wrap;gap:9px;align-content:center;padding:16px;border:1.5px solid var(--edge);border-radius:12px;background:var(--panel)}
+.apps b{font:500 16px/1 var(--sans);padding:11px 14px;border-radius:8px;background:var(--bg);border:1px solid var(--edge)}
+.disks{grid-column:4/7;grid-row:7;display:grid;grid-template-columns:1fr 1fr;gap:16px;z-index:1}
+.disk{display:flex;gap:14px;align-items:center;border-radius:12px;padding:18px;background:var(--nas-bg);border:2px solid var(--nas)}
+.disk svg{width:42px;height:42px;color:var(--nas)}
+.disk strong{display:block;font:600 18px/1.25 var(--mono)}
+.disk span{font-size:16px;color:var(--muted)}
+.out{grid-column:9;display:flex;flex-direction:column;justify-content:center;gap:4px;border:1.5px dashed var(--edge);border-radius:12px;padding:16px;font:600 18px/1.25 var(--mono)}
+.out small{font:400 15px/1.3 var(--sans);color:var(--muted)}
+
+/* 2 ram */
+.key{display:flex;flex-wrap:wrap;gap:8px 24px;font:500 16px var(--sans);margin:24px 0 0;padding:0;list-style:none}
+.key li{display:flex;align-items:center;gap:9px}
+.key i{width:22px;height:22px;border-radius:5px}
+.ram{display:grid;grid-template-columns:215px 1fr;gap:12px 20px;min-width:940px;margin-top:20px}
+.ram .st{align-self:center;font:600 17px/1.25 var(--sans)}
+.ram .st small{display:block;font-weight:400;font-size:15px;color:var(--muted)}
+.bar{display:flex;gap:3px;height:64px}
+.bar i{display:grid;place-items:center;font:600 20px var(--mono);font-style:normal;border-radius:7px;min-width:0;color:#fff}
+.nas{background:#2f6283}.dock{background:#716e64}.tal{background:#9f5510}.hst{background:#33322e}
+.spr{background:repeating-linear-gradient(135deg,transparent 0 7px,var(--hair) 7px 9px);border:1.5px solid var(--edge)}
+.bar i.spr{color:var(--fg)}
+@media(prefers-color-scheme:dark){.hst{background:#4a5157}.tal{background:#a85c17}}
+.ram hr{grid-column:1/-1;width:100%;border:0;border-top:1.5px dashed var(--edge);margin:6px 0}
+
+/* 3 order */
+.order{display:grid;grid-template-columns:48px 330px 1fr;gap:12px 18px;align-items:center;min-width:900px}
+.order .n{font:600 26px var(--mono);color:var(--hot);text-align:right}
+.order .w{font:600 18px/1.3 var(--sans)}
+.order .w small{display:block;font-weight:400;font-size:15.5px;color:var(--muted)}
+.order .m{display:flex;align-items:center;gap:12px;font:500 16px var(--mono)}
+.order .m i{height:46px;border-radius:7px;background:#9f5510;flex:none}
+.order .m.x i{background:#716e64}
+
+/* 4 isolation */
+.iso{display:grid;grid-template-columns:330px 1fr;min-width:900px}
+.bad{display:flex;flex-direction:column;justify-content:center;gap:10px;padding:28px;border-radius:16px;background:var(--hot-bg);border:3px solid var(--hot)}
+.bad strong{font:600 27px/1.15 var(--mono)}
+.reach{display:grid;gap:12px}
+.reach div{display:grid;grid-template-columns:150px 1fr;align-items:center}
+.reach .ln{height:3px;background:var(--ok);position:relative}
+.reach .ln b{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:var(--ok);color:var(--on);font:700 18px/1 var(--mono)}
+.reach .x .ln{background:repeating-linear-gradient(90deg,var(--no) 0 8px,transparent 8px 16px)}
+.reach .x .ln b{background:var(--no)}
+.reach p{margin:0;padding:15px 20px;border:1.5px solid var(--edge);border-radius:10px;font:600 18px var(--sans)}
+.reach .x p{color:var(--muted);border-style:dashed}
+
+/* 5 data */
+.data{display:grid;grid-template-columns:260px 60px 1fr 90px 190px 80px 170px;row-gap:14px;min-width:1130px}
+.data .k,.data .h{padding:20px;border-radius:12px;font:600 18px/1.3 var(--sans);display:flex;flex-direction:column;justify-content:center}
+.data small{font-weight:400;font-size:15.5px;color:var(--muted)}
+.data .k{border:1.5px solid var(--edge);background:var(--panel)}
+.data .h{border:2px solid var(--nas);background:var(--nas-bg)}
+.enc,.b2{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;border-radius:14px;font:600 19px/1.25 var(--mono);padding:16px}
+.enc{grid-column:5;grid-row:1/4;background:#33322e;color:#fff}
+.b2{grid-column:7;grid-row:1/4;border:2px dashed var(--edge)}
+.enc svg,.b2 svg{width:48px;height:48px}
+.enc small{color:#d8d5ca}
+.pg{display:grid;grid-template-columns:150px repeat(6,1fr);gap:10px 5px;min-width:760px;max-width:980px;align-items:center;font:600 18px var(--sans)}
+.pg .v{text-align:center;font:600 18px var(--mono);color:var(--muted)}
+.pg .r{height:46px;border-radius:8px;background:#2f6283;color:#fff;display:flex;align-items:center;padding:0 16px;font-size:16px}
+.pg .r.now{background:#9f5510;justify-content:center;padding:0}
+h3{font:600 23px/1.25 var(--mono);margin:46px 0 0}
+
+/* 6 gitops */
+.git{display:grid;grid-template-columns:1fr 56px 1fr 56px 1fr 56px 1fr;min-width:960px}
+.step{border:1.5px solid var(--edge);border-radius:14px;padding:24px 18px;background:var(--panel);font:600 20px/1.25 var(--mono)}
+.step svg{width:40px;height:40px;display:block;margin-bottom:14px;color:var(--hot)}
+.step small{display:block;margin-top:6px;font:400 16px/1.4 var(--sans);color:var(--muted)}
+
+/* layout */
+.tree{margin:0;padding:24px 28px;border:1.5px solid var(--edge);border-radius:14px;background:var(--panel);font:500 17px/1.75 var(--mono);width:max-content;min-width:min(100%,760px)}
+.tree b{color:var(--hot);font-weight:600}
+.tree span{color:var(--muted);font-family:var(--sans);font-weight:400}
+
+/* 7 choices */
+.pick{display:grid;min-width:1080px;grid-template-columns:150px 270px 250px 1fr;border-top:2px solid var(--fg)}
+.pick>*{padding:18px 16px 18px 0;border-bottom:1px solid var(--hair)}
+.pick .hd{font:600 15px var(--mono);color:var(--muted);padding:12px 0}
+.pick .t{font:600 17px/1.3 var(--sans)}
+.pick .yes b{display:inline-block;background:#9f5510;color:#fff;border-radius:9px;padding:9px 14px;font:600 17px/1.25 var(--mono)}
+.pick .yes em{display:block;font:500 14.5px var(--sans);margin-top:8px;color:var(--ok)}
+.pick .yes em.tr{color:var(--hot)}
+.pick .alt{font-size:16.5px;color:var(--muted)}
+.pick .alt s{display:block}
+.pick .why{font-size:16.5px;max-width:56ch}
+.pick .why a{font-size:15px;white-space:nowrap;margin-right:12px}
+.pick .why span{display:block;margin-top:5px}
+footer{padding:40px 0 80px;color:var(--muted);font-size:15.5px}
+@media(max-width:700px){.wrap{padding:0 18px}h1{font-size:33px}h2{font-size:26px}header{padding-top:36px}section{padding-top:48px}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="p" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.5 3.5-7 8-7s8 2.500 8 7"/></symbol>
+  <symbol id="d" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.700 3.600 3 8 3s8-1.300 8-3V5M4 12c0 1.700 3.600 3 8 3s8-1.300 8-3"/></symbol>
+  <symbol id="k" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+  <symbol id="c" viewBox="0 0 24 24"><path d="M7 19a5 5 0 0 1-.5-9.970A6 6 0 0 1 18 10.500 4.300 4.300 0 0 1 17.500 19z"/></symbol>
+  <symbol id="g" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2.500"/><circle cx="6" cy="19" r="2.500"/><circle cx="18" cy="9" r="2.500"/><path d="M6 7.500v9M18 11.500c0 4-12 1.500-12 5"/></symbol>
+  <symbol id="t" viewBox="0 0 24 24"><path d="M4 12.500l5 5L20 6.500"/></symbol>
+  <symbol id="r" viewBox="0 0 24 24"><path d="M20 11A8 8 0 0 0 5.600 6.500L4 8M4 4v4h4M4 13a8 8 0 0 0 14.400 4.500L20 16M20 20v-4h-4"/></symbol>
+</svg>
+
+<nav aria-label="Sections"><div class="wrap">
+  <a href="#system">System</a><a href="#routes">Home and away</a><a href="#memory">Memory</a><a href="#order">Move order</a><a href="#isolation">Isolation</a><a href="#data">Data</a><a href="#monitoring">Monitoring</a><a href="#gitops">GitOps</a><a href="#choices">Tool choices</a>
+</div></nav>
+
+<main class="wrap">
+<header>
+  <h1>One server, one cluster, three doors</h1>
+  <p>Proposed design for review, 24 December 2026. Nothing here has been built yet.</p>
+</header>
+
+<section id="system">
+  <h2>The whole system</h2>
+  <p>Each group of people gets its own door. Cilium runs all three, and each has its own address, so the network can block it.</p>
+  <div class="fig"><div class="sys">
+    <div class="host"></div><div class="clus"></div>
+    <div class="lab" style="grid-row:1">Proxmox server, 32 GB</div>
+    <div class="lab c" style="grid-row:2">Talos cluster</div>
+
+    <div class="who" style="grid-column:1;grid-row:3"><div><svg class="i"><use href="#p"/></svg>You</div></div>
+    <div class="ar" style="grid-column:2/4;grid-row:3;z-index:2"></div>
+    <div class="door" style="grid-column:4;grid-row:3">Admin<small>your devices and a login</small></div>
+    <div class="ar" style="grid-column:5;grid-row:3;z-index:1"></div>
+    <div class="apps" style="grid-column:6;grid-row:3"><b>Radarr</b><b>Sonarr</b><b>Lidarr</b><b>Prowlarr</b><b>qBittorrent</b><b>qbitwebui</b><b>SABnzbd</b><b>Pinchflat</b><b>Tautulli</b></div>
+
+    <div class="who" style="grid-column:1;grid-row:4"><div><svg class="i"><use href="#p"/></svg>You</div><div><svg class="i"><use href="#p"/></svg>Main Wi-Fi</div><div><svg class="i"><use href="#p"/></svg>People you share with</div></div>
+    <div class="ar" style="grid-column:2/4;grid-row:4;z-index:2"></div>
+    <div class="door" style="grid-column:4;grid-row:4">Home<small>a login</small></div>
+    <div class="ar" style="grid-column:5;grid-row:4;z-index:1"></div>
+    <div class="apps" style="grid-column:6;grid-row:4"><b>Immich</b><b>Nextcloud</b><b>Miniflux</b><b>Audiobookshelf</b><b>CouchDB</b><b>Pocket ID</b></div>
+
+    <div class="who" style="grid-column:1;grid-row:5"><div><svg class="i"><use href="#p"/></svg>Everyone above</div><div><svg class="i"><use href="#p"/></svg>Friends</div><div><svg class="i"><use href="#p"/></svg>Kids' Wi-Fi</div></div>
+    <div class="ar" style="grid-column:2/4;grid-row:5;z-index:2"></div>
+    <div class="door" style="grid-column:4;grid-row:5">Media<small>the app's own login</small></div>
+    <div class="ar" style="grid-column:5;grid-row:5;z-index:1"></div>
+    <div class="apps" style="grid-column:6;grid-row:5"><b>Plex</b><b>Jellyfin</b><b>Seerr</b></div>
+
+    <div class="disks">
+      <div class="disk"><svg class="i"><use href="#d"/></svg><div><strong>Fast disks</strong><span>App data and databases</span></div></div>
+      <div class="disk"><svg class="i"><use href="#d"/></svg><div><strong>Big disks</strong><span>Photos, files, music, films</span></div></div>
+    </div>
+
+    <div class="ar l" style="grid-column:7/9;grid-row:3;z-index:2"><span>Flux pulls</span></div>
+    <div class="out" style="grid-row:3">GitHub<small>All settings</small></div>
+    <div class="ar l" style="grid-column:7/9;grid-row:4;z-index:2"><span>secrets</span></div>
+    <div class="out" style="grid-row:4">1Password<small>All passwords</small></div>
+    <div class="ar" style="grid-column:7/9;grid-row:7;z-index:2"><span>encrypted</span></div>
+    <div class="out" style="grid-row:7">Backblaze B2<small>Off-site backup</small></div>
+  </div></div>
+</section>
+
+<section id="routes">
+  <h2>Home and away</h2>
+  <p>At home, traffic takes the direct route. Away from home, it uses Tailscale.</p>
+  <div class="fig"><div class="pick" style="min-width:760px;grid-template-columns:150px 1fr 1fr">
+    <div class="hd">Door</div><div class="hd">At home</div><div class="hd">Away</div>
+    <div class="t">Admin</div><div class="why">Tailscale, or the management network</div><div class="why">Tailscale, your devices only</div>
+    <div class="t">Home</div><div class="why">Direct through your router</div><div class="why">Tailscale</div>
+    <div class="t">Media</div><div class="why">Direct through your router</div><div class="why">Tailscale, friends included</div>
+  </div></div>
+  <p class="note">Admin differs for security. Your router only knows that a device is on the Wi-Fi, but Tailscale knows whose device it is.</p>
+</section>
+
+<section id="memory">
+  <h2>Sharing 32 GB while both run</h2>
+  <p>Docker shrinks as apps leave, and the cluster takes the space. Figures are GiB.</p>
+  <ul class="key"><li><i class="nas"></i>TrueNAS</li><li><i class="dock"></i>Docker</li><li><i class="tal"></i>Cluster</li><li><i class="hst"></i>Proxmox and disk cache</li><li><i class="spr"></i>Spare</li></ul>
+  <div class="fig" style="margin-top:0"><div class="ram" id="ram"></div></div>
+  <p class="note">These are targets. Today's row was measured on the server. The server must always keep 2 GiB spare, so I resize one VM at a time and stop if memory runs short. UniFi needs 3 GiB when it's on, so it can't run beside both platforms.</p>
+</section>
+
+<section id="order">
+  <h2>Downloads move first</h2>
+  <p>After a small pilot, they free the most memory and are the easiest to replace. Bars show idle memory on Docker today.</p>
+  <div class="fig"><div class="order" id="ord"></div></div>
+</section>
+
+<section id="isolation">
+  <h2>If qBittorrent were hacked</h2>
+  <p>It's the only app open to the internet, so it's the best test of the walls between apps.</p>
+  <div class="fig"><div class="iso">
+    <div class="bad"><strong>qBittorrent</strong>Own namespace, no cluster access, no host access</div>
+    <div class="reach">
+      <div><span class="ln"><b>✓</b></span><p>The internet</p></div>
+      <div><span class="ln"><b>✓</b></span><p>Its own downloads folder</p></div>
+      <div class="x"><span class="ln"><b>✕</b></span><p>Photos and Nextcloud files</p></div>
+      <div class="x"><span class="ln"><b>✕</b></span><p>Other apps and their databases</p></div>
+      <div class="x"><span class="ln"><b>✕</b></span><p>Router, TrueNAS, and home devices</p></div>
+      <div class="x"><span class="ln"><b>✕</b></span><p>Cluster controls and passwords</p></div>
+    </div>
+  </div></div>
+  <p class="note">Every app gets the same default: all traffic is blocked until a rule in Git allows it. I test each blocked line before an app counts as moved.</p>
+  <p class="note">One limit: an app can't tell which Cilium door a request came through. The doors are kept apart by their addresses, by who may reach each one, and by each door accepting only the apps labelled for it.</p>
+</section>
+
+<section id="data">
+  <h2>Where data lives</h2>
+  <p>Small databases stay on fast local disks. Large files stay where they are today.</p>
+  <div class="fig"><div class="data">
+    <div class="k" style="grid-row:1">App data<small>Radarr, Plex, Pocket ID, and others</small></div>
+    <div class="ar" style="grid-row:1;grid-column:2"></div>
+    <div class="h" style="grid-row:1;grid-column:3">One fast volume per app<small>OpenEBS LVM, with snapshots</small></div>
+    <div class="ar" style="grid-row:1;grid-column:4"><span>VolSync</span></div>
+    <div class="k" style="grid-row:2">PostgreSQL<small>Immich, Nextcloud, Miniflux</small></div>
+    <div class="ar" style="grid-row:2;grid-column:2"></div>
+    <div class="h" style="grid-row:2;grid-column:3">One database server per app<small>Plain PostgreSQL, kept with its app</small></div>
+    <div class="ar" style="grid-row:2;grid-column:4"><span>dump</span></div>
+    <div class="k" style="grid-row:3">Large files<small>Photos, files, music, audiobooks</small></div>
+    <div class="ar" style="grid-row:3;grid-column:2"></div>
+    <div class="h" style="grid-row:3;grid-column:3">Big disks over NFS<small>Each app sees only its own folder</small></div>
+    <div class="ar" style="grid-row:3;grid-column:4"><span>TrueNAS</span></div>
+    <div class="enc"><svg class="i"><use href="#k"/></svg>Encrypted at home<small style="font:400 15.500px/1.350 var(--sans)">restic for apps, TrueNAS for large files</small></div>
+    <div class="ar" style="grid-row:1/4;grid-column:6"></div>
+    <div class="b2"><svg class="i"><use href="#c"/></svg>Backblaze B2<small style="font:400 15.500px/1.350 var(--sans)">about US$7 a month for 1 TB</small></div>
+  </div></div>
+  <p class="note">Films and TV aren't backed up, because they can be downloaded again. Large files are backed up by TrueNAS itself, so that still works when the cluster is down. Immich and Nextcloud save their database dumps beside their files, so each pair is backed up and restored together.</p>
+  <p class="note"><strong>Accepted risk:</strong> there's no second copy at home. If the big disks fail, Backblaze is the only copy.</p>
+
+  <h3>Why not one shared PostgreSQL?</h3>
+  <div class="fig"><div class="pg">
+    <span></span><span class="v">14</span><span class="v">15</span><span class="v">16</span><span class="v">17</span><span class="v">18</span><span class="v">19</span>
+    <span>Immich</span><span class="r" style="grid-column:2/8">supported, but needs a special vector add-on</span>
+    <span>Nextcloud</span><span class="r" style="grid-column:2/7">supported</span><span></span>
+    <span>Miniflux</span><span class="r" style="grid-column:2/7">supported</span><span class="r now">runs this today</span>
+  </div></div>
+  <p class="note">Sharing would mean moving Miniflux back a version and tying all three apps to one upgrade and one restore. All three databases together use under 300 MiB today, so there's little memory to win back.</p>
+  <p class="note"><strong>Already done:</strong> Immich's database moved from version 14 to 19 on 24 December, while still on Docker. Its row counts stayed the same.</p>
+</section>
+
+<section id="monitoring">
+  <h2>Knowing when something breaks</h2>
+  <p>One set of tools covers health checks, metrics, logs, and alerts.</p>
+  <div class="fig"><div class="git">
+    <div class="step"><svg class="i"><use href="#t"/></svg>Check<small>Every app's page, disks, backups, certificates</small></div><div class="ar"></div>
+    <div class="step"><svg class="i"><use href="#d"/></svg>Grafana<small>Shows 7 days of measurements from Prometheus and logs from Loki, side by side</small></div><div class="ar"></div>
+    <div class="step"><svg class="i"><use href="#p"/></svg>Your phone<small>Alerts that link to the fix</small></div><div class="ar l"></div>
+    <div class="step"><svg class="i"><use href="#c"/></svg>Healthchecks.io<small>Outside your home. It alerts you if the whole server goes silent.</small></div>
+  </div></div>
+  <h3>What an AI agent can do</h3>
+  <div class="fig"><div class="iso">
+    <div class="bad"><strong>AI agent</strong>Runs on your laptop with its own read-only accounts</div>
+    <div class="reach">
+      <div><span class="ln"><b>✓</b></span><p>Read metrics, logs, and alerts in Grafana</p></div>
+      <div><span class="ln"><b>✓</b></span><p>See app status and blocked connections</p></div>
+      <div><span class="ln"><b>✓</b></span><p>Propose a fix as a pull request</p></div>
+      <div class="x"><span class="ln"><b>✕</b></span><p>Change the cluster directly</p></div>
+      <div class="x"><span class="ln"><b>✕</b></span><p>Open the cluster's stored passwords</p></div>
+    </div>
+  </div></div>
+  <p class="note">Monitoring, logs included, is estimated at 1.4–2.7 GiB. I measure it on the empty cluster before any app moves.</p>
+</section>
+
+<section id="gitops">
+  <h2>How a change goes live</h2>
+  <p>Nobody edits the cluster by hand, including me.</p>
+  <div class="fig"><div class="git">
+    <div class="step"><svg class="i"><use href="#g"/></svg>Change<small>You, me, or an update from Renovate</small></div><div class="ar"></div>
+    <div class="step"><svg class="i"><use href="#t"/></svg>Checks<small>Valid config, safe settings, no leaked secrets</small></div><div class="ar"></div>
+    <div class="step"><svg class="i"><use href="#p"/></svg>Merge<small>Merging is what deploys it</small></div><div class="ar"></div>
+    <div class="step"><svg class="i"><use href="#r"/></svg>Flux applies it<small>It also undoes changes made outside Git</small></div>
+  </div></div>
+  <h3>Where everything is kept</h3>
+  <div class="fig"><pre class="tree"><b>kubernetes/</b>
+  <b>clusters/home/</b>   <span>what gets applied, and in which order</span>
+  <b>infrastructure/</b>  <span>Cilium, certificates, secrets, storage</span>
+  <b>monitoring/</b>      <span>Prometheus, Grafana, Loki, alerts</span>
+  <b>apps/&lt;name&gt;/</b>     <span>one folder per app, with its database</span>
+<b>talos/</b>             <span>cluster machine settings</span>
+<b>tofu/talos/</b>        <span>the virtual machine</span>
+<b>docs/runbooks/</b>     <span>one page per alert or recovery task</span></pre></div>
+</section>
+
+<section id="choices">
+  <h2>Tool choices</h2>
+  <p>"Needs a trial" means the documentation supports it, but it hasn't been proven on your server.</p>
+  <div class="fig"><div class="pick" id="pick"></div></div>
+</section>
+
+<footer>Container memory was measured on docker-host on 24 December. Some comparisons come from research agents' reading of the linked sources; the platform overhead figures come from November's test cluster.</footer>
+</main>
+
+<script>
+const ram=[
+ ["Today","measured 24 December",10,10,0,5,6],
+ ["Build the empty cluster","both platforms run",8,8,6,5,4],
+ ["Pilot","",8,8,7,5,3],
+ ["Downloads moved","",8,6,9,5,3],
+ ["Photos and files moved","",8,4,11,5,3],
+ ["Docker removed","after your sign-off",8,0,15,5,3]];
+const cls=["nas","dock","tal","hst","spr"],nm=["TrueNAS","Docker","Cluster","Proxmox","Spare"];
+document.getElementById("ram").innerHTML=ram.map(r=>!r?"<hr>":`<div class="st">${r[0]}${r[1]?`<small>${r[1]}</small>`:""}</div><div class="bar" role="img" aria-label="${r.slice(2).map((v,i)=>nm[i]+" "+v+" GiB").join(", ")}">${r.slice(2).map((v,i)=>v?`<i class="${cls[i]}" style="flex:${v} 1 0">${v}</i>`:"").join("")}</div>`).join("");
+const ord=[
+ ["Pilot: Miniflux, Audiobookshelf","You decide here whether to continue",145],
+ ["Downloads","Radarr, Sonarr, Lidarr, Prowlarr, Recyclarr, qBittorrent, qbitwebui, SABnzbd",1342],
+ ["Immich","Photos stay on the big disks",1025],
+ ["Nextcloud","With Collabora",502],
+ ["Small apps","CouchDB, Pinchflat, Tautulli, Seerr",583],
+ ["Pocket ID","Moves alone, because logins depend on it",28],
+ ["Plex and Jellyfin","The graphics chip moves with them",481],
+ ["Not moved, replaced","Traefik, Portainer, Beszel, socket proxy",192]];
+document.getElementById("ord").innerHTML=ord.map((o,i)=>`<div class="n">${i==7?"":i}</div><div class="w">${o[0]}<small>${o[1]}</small></div><div class="m ${i==7?"x":""}"><i style="width:${Math.max(o[2]/1342*78,.6)}%"></i>${o[2]} MiB</div>`).join("");
+const L=(t,u)=>`<a href="${u}">${t}</a>`;
+const pick=[
+ ["Cluster shape","One Talos VM","ok","Three VMs","Three copies on one server still fail together, and each needs its own memory. Your 2025 cluster showed the cost.",L("etcd","https://etcd.io/docs/v3.6/faq/")],
+ ["Network","Cilium","ok","Flannel, Calico","It gives the strongest rules between apps. It used about 730 MiB in November, which is the price of the isolation.",L("Cilium","https://docs.cilium.io/en/v1.20/security/policy/intro/")],
+ ["Doors","Cilium Gateway","tr","Envoy Gateway, Traefik","Built into Cilium, so there's nothing extra to run, and it served pages correctly here in November. Envoy Gateway separates the doors better, but reserves 1.75 GiB by default.",L("Cilium","https://docs.cilium.io/en/v1.20/network/servicemesh/gateway-api/gateway-api/")+L("Envoy Gateway","https://gateway.envoyproxy.io/v1.10/tasks/operations/deployment-mode/")],
+ ["Door addresses","Cilium, with fixed routes on your MikroTik","tr","Cilium BGP, Cilium L2, MetalLB","With one node the route never changes, so BGP adds a moving part for no gain. It becomes the choice if you add a second node. L2 is still marked beta.",L("Cilium addresses","https://docs.cilium.io/en/v1.20/network/lb-ipam/")+L("Cilium L2","https://docs.cilium.io/en/v1.20/network/l2-announcements/")],
+ ["Logins","Pocket ID","tr","Cilium external auth","Apps that support it connect directly. oauth2-proxy sits in front of apps with no login. Cilium's own version is still experimental.",L("Pocket ID","https://pocket-id.org/docs/")],
+ ["App disks","OpenEBS LVM","tr","Mayastor, Longhorn, Ceph","Mayastor's own docs ask for at least three nodes and 3 GiB per node. Its benefit is copying data between servers, and you have one. If the LVM trial fails, local-path is the fallback.",L("Mayastor","https://openebs.io/docs/quickstart-guide/prerequisites")+L("LVM","https://github.com/openebs/lvm-localpv")],
+ ["PostgreSQL","Plain PostgreSQL, one per app","ok","CloudNativePG, one shared server","It's closest to what you run today. CloudNativePG's main strength is failover, which needs a second server, and with one it blocks cluster upgrades by default. The cost is doing major upgrades by hand.",L("CloudNativePG","https://github.com/cloudnative-pg/cloudnative-pg/blob/v1.31.0/docs/src/kubernetes_upgrade.md")+L("Immich","https://github.com/immich-app/base-images/blob/main/postgres/README.md")],
+ ["Backups","VolSync and restic to B2","tr","Kopiur, K8up","restic is the option VolSync provides for backups; its others copy or sync. It encrypts before upload and works with B2. Kopiur is popular but only about six months old.",L("Backblaze","https://www.backblaze.com/docs/cloud-storage-integrate-restic-with-backblaze-b2")+L("VolSync","https://volsync.readthedocs.io/en/stable/usage/restic/index.html")],
+ ["GitOps","Flux","ok","Argo CD","You already know it, and all four home clusters I reviewed use it.",L("Flux","https://fluxcd.io/flux/installation/")],
+ ["Secrets","External Secrets with 1Password","ok","SOPS","No cluster secret goes into your public repository, even encrypted.",L("External Secrets","https://external-secrets.io/latest/provider/1password-sdk")],
+ ["Monitoring","Prometheus, Grafana, and Loki","tr","Gatus, Tempo","One set of tools for health checks, metrics, logs, and alerts, with an official read-only connection for AI agents. The trial measures its memory.",L("Chart","https://github.com/prometheus-community/helm-charts/tree/main/charts/kube-prometheus-stack")+L("Grafana MCP","https://github.com/grafana/mcp-grafana")],
+ ["TrueNAS","Keep its own VM","ok","Fold into Proxmox or the cluster","It's a whole operating system, so it can't run as a cluster app. Kept separate, your files and their backups still work when the cluster is down.",L("TrueNAS","https://www.truenas.com/docs/scale/25.10/gettingstarted/scalehardwareguide/")],
+ ["Proxmox","Keep","ok","Talos directly on the server","Removing it frees little memory and loses whole-machine snapshots, your easiest way back.",L("Talos","https://docs.siderolabs.com/talos/v1.15/platform-specific-installations/virtualized-platforms/proxmox")],
+ ["UniFi","Keep its VM, normally off","ok","Run it in the cluster","Ubiquiti says UniFi OS Server isn't available as a standalone container.",L("Ubiquiti","https://help.ui.com/hc/en-us/articles/34210126298775-Self-Hosting-UniFi")]];
+document.getElementById("pick").innerHTML=`<div class="hd">Topic</div><div class="hd">Pick</div><div class="hd">Not chosen</div><div class="hd">Why</div>`+pick.map(p=>`<div class="t">${p[0]}</div><div class="yes"><b>${p[1]}</b><em class="${p[2]}">${p[2]=="ok"?"Ready to use":"Needs a trial"}</em></div><div class="alt">${p[3]}</div><div class="why">${p[4]}<span>${p[5]}</span></div>`).join("");
+</script>
+</body>
+</html>
