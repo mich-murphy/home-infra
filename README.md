@@ -101,6 +101,7 @@ The following table shows where to find the main files:
 - [Docker hardening policy](docs/docker-hardening.md)
 - [TrueNAS storage](docs/truenas-storage.md)
 - [Proxmox host](docs/proxmox-host.md)
+- [Install the cluster](docs/runbooks/install-cluster.md)
 - [Checks and CI](docs/checks.md)
 
 ## Get help
