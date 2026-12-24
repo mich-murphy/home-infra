@@ -17,6 +17,9 @@
   "dependencyDashboard": {
     "osvVulnerabilitySummary": "unresolved"
   },
+  "flux": {
+    "managerFilePatterns": ["/^kubernetes/.+\\.ya?ml$/"]
+  },
   "major": {
     "automerge": false
   },
@@ -143,6 +146,11 @@
       "groupName": null,
       "automerge": false,
       "dependencyDashboardApproval": true
+    },
+    {
+      "description": "Merging a cluster change deploys it, so a person merges every one",
+      "matchFileNames": ["kubernetes/**", "talos/**", "tofu/**"],
+      "automerge": false
     }
   ]
 }

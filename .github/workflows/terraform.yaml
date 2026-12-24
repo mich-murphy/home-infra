@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - "terraform/**"
+      - "tofu/**"
       - "network/**"
       - "tests/terraform-cloud-init.sh"
       - ".github/workflows/_quality-gate.yaml"

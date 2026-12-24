@@ -70,6 +70,16 @@
       ast-grep = pkgs.ast-grep;
       comment-tools = pkgs.python3.withPackages (ps: [ps.tree-sitter-language-pack]);
       docker-compose = pkgs.docker-compose;
+      kubernetes-tools = pkgs.buildEnv {
+        name = "kubernetes-tools";
+        paths = [
+          pkgs.kubeconform
+          pkgs.kubernetes-helm
+          pkgs.kustomize
+          pkgs.yq-go
+        ];
+      };
+      opentofu = pkgs.opentofu;
       property-tools = pkgs.buildEnv {
         name = "property-tools";
         paths = [
@@ -108,6 +118,8 @@
           self.packages.${system}.actionlint
           self.packages.${system}.ast-grep
           self.packages.${system}.docker-compose
+          self.packages.${system}.kubernetes-tools
+          self.packages.${system}.opentofu
           self.packages.${system}.shellcheck
         ];
       };
