@@ -123,7 +123,7 @@ jobs:
               --kube-version 1.36.8 --api-versions gateway.networking.k8s.io/v1/GatewayClass --values - |
             render
           yq '.' kubernetes/apps/storage-trial/*.yaml | render
-          for release in kubernetes/infrastructure/controllers/platform/*.yaml kubernetes/monitoring/controllers/*.yaml; do
+          for release in kubernetes/infrastructure/controllers/platform/*.yaml kubernetes/monitoring/controllers/*.yaml kubernetes/apps/*/release.yaml; do
             [[ "${release##*/}" == kustomization.yaml ]] && continue
             chart=$(yq -N 'select(.kind == "HelmRelease") | .spec.chart.spec.chart' "${release}")
             version=$(yq -N 'select(.kind == "HelmRelease") | .spec.chart.spec.version' "${release}")
