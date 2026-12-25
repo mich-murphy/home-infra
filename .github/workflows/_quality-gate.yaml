@@ -100,6 +100,8 @@ jobs:
         run: |
           nix shell .#kubernetes-tools --command bash -euo pipefail <<'SCRIPT'
           schemas=$(nix build --no-link --print-out-paths .#kubernetes-schemas)
+          check-flux-kustomizations --self-test
+          check-flux-kustomizations
           validate() {
             kubeconform -strict -summary -kubernetes-version 1.36.0 -skip CustomResourceDefinition \
               -schema-location "$schemas/core/{{.NormalizedKubernetesVersion}}-standalone{{.StrictSuffix}}/{{.ResourceKind}}{{.KindSuffix}}.json" \

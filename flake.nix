@@ -77,6 +77,19 @@
           hash = "sha256-tS6Pj+2Uz3CyOxmDKvoHYychULFZE89gCdd1jdIfmzo=";
         };
       };
+
+    checkFluxKustomizationsFor = pkgs:
+      pkgs.buildGoModule {
+        pname = "check-flux-kustomizations";
+        version = "0.1.0";
+        src = ./tools/check-flux-kustomizations;
+        vendorHash = "sha256-oP+5FIGDQkHidc0E4cihwaFDxS21JB1AK2EHWHT2Y7w=";
+        nativeBuildInputs = [pkgs.makeWrapper];
+        postInstall = ''
+          wrapProgram $out/bin/check-flux-kustomizations \
+            --suffix PATH : ${pkgs.lib.makeBinPath [pkgs.kustomize]}
+        '';
+      };
   in {
     packages = forAllSystems ({
       pkgs,
@@ -91,6 +104,7 @@
       kubernetes-tools = pkgs.buildEnv {
         name = "kubernetes-tools";
         paths = [
+          (checkFluxKustomizationsFor pkgs)
           pkgs.kubeconform
           pkgs.kubernetes-helm
           pkgs.kustomize
