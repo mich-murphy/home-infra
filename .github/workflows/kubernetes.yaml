@@ -6,6 +6,8 @@ on:
       - main
     paths:
       - "kubernetes/**"
+      - "kubernetes/version"
+      - "scripts/check-kubernetes-version.py"
       - "tests/monitoring/**"
       - "tools/check-flux-kustomizations/**"
       - ".github/workflows/_quality-gate.yaml"
