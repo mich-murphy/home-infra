@@ -10,6 +10,10 @@
     comments: "{{ _routeros_forward_policy | map(attribute='comment') | list }}"
     rules: "{{ dict(comments | zip(_routeros_forward_policy)) }}"
   tasks:
+    - name: Start with the gateways off
+      ansible.builtin.set_fact:
+        routeros_enable_cluster_gateways: false
+
     - name: Derive strict firewall policy
       ansible.builtin.import_tasks: ../roles/routeros/tasks/firewall-policy.yaml
 
@@ -138,7 +142,7 @@
         that:
           - _routeros_forward_policy == strict_forward_policy[:-1]
 
-    - name: Keep gateway routes and DNS off by default
+    - name: Remove gateway routes and DNS when the flag is off
       ansible.builtin.assert:
         that:
           - _routeros_gateway_routes == []
