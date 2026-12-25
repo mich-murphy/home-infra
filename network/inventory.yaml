@@ -23,3 +23,9 @@ network:
     - { id: 30, name: dflt, display_name: Mad Villainy, subnet: 10.77.30.0/24, gateway: 10.77.30.1, pool_start: 10.77.30.50, pool_end: 10.77.30.250, wireless: true }
     - { id: 50, name: kds, subnet: 10.77.50.0/24, gateway: 10.77.50.1, pool_start: 10.77.50.50, pool_end: 10.77.50.250, wireless: true, dns: 1.1.1.3 }
     - { id: 60, name: gst, subnet: 10.77.60.0/24, gateway: 10.77.60.1, pool_start: 10.77.60.50, pool_end: 10.77.60.250, wireless: true, dns: 1.1.1.1 }
+  gateways:
+    home_lan: 10.77.80.10
+    home_tail: 10.77.80.11
+    media_lan: 10.77.80.20
+    media_tail: 10.77.80.21
+    admin: 10.77.80.30

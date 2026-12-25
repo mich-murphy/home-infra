@@ -30,10 +30,21 @@
 
 - name: Derive RouterOS firewall and NAT intent
   ansible.builtin.import_tasks: firewall-policy.yaml
-  tags: [firewall, verify]
+  tags: [firewall, dns, verify]
 
 - name: Firewall address-lists, filter matrix and NAT
   ansible.builtin.import_tasks: firewall.yaml
+  tags: [firewall]
+
+- name: Reconcile static routes after the forward policy
+  community.routeros.api_modify:
+    path: ip route
+    handle_absent_entries: remove
+    handle_entries_content: remove_as_much_as_possible
+    restrict:
+      - field: comment
+        regex: "^Cluster gateway .*managed: routeros role.*"
+    data: "{{ _routeros_gateway_routes }}"
   tags: [firewall]
 
 - name: LAN DNS overrides

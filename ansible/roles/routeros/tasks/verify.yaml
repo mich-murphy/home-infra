@@ -54,8 +54,15 @@
 - name: Verify forward filter rules
   community.routeros.api:
     path: ip firewall filter
-    query: ".id chain action comment src-address dst-address WHERE chain == forward"
+    query: ".id chain action comment disabled in-interface out-interface src-address dst-address protocol dst-port WHERE chain == forward"
   register: _routeros_verify_forward_filter
+  check_mode: false
+
+- name: Verify static routes
+  community.routeros.api:
+    path: ip route
+    query: ".id dst-address gateway routing-table disabled active comment"
+  register: _routeros_verify_routes
   check_mode: false
 
 - name: Verify input filter rules
@@ -326,6 +333,43 @@
     _expected_managed_forward_comments: >-
       {{ _routeros_forward_policy | map(attribute='comment') | list }}
 
+- name: Assert every cluster gateway rule matches the policy
+  ansible.builtin.assert:
+    that:
+      - _rules | length == 1
+      - item | dict2items | difference(_rules | first | dict2items) | length == 0
+      - not ((_rules | first).disabled | default(false) | bool)
+    fail_msg: "Cluster gateway rule is missing, disabled or different: {{ item.comment }}"
+  loop: "{{ _routeros_forward_policy | selectattr('comment', 'search', 'cluster gateway') | list }}"
+  loop_control:
+    label: "{{ item.comment }}"
+  vars:
+    _rules: >-
+      {{
+        _routeros_verify_forward_filter.msg
+        | select('mapping')
+        | selectattr('comment', 'defined')
+        | selectattr('comment', 'equalto', item.comment)
+        | list
+      }}
+
+- name: Assert only the intended cluster gateway routes exist and are active
+  ansible.builtin.assert:
+    that:
+      - _routes | map(attribute='dst-address') | sort == _routeros_gateway_routes | map(attribute='dst-address') | sort
+      - _routes | rejectattr('gateway', 'equalto', network.infrastructure.talos) | list | length == 0
+      - _routes | map(attribute='active', default=false) | map('bool') | reject | list | length == 0
+    fail_msg: Cluster gateway routes are missing, inactive, unexpected or use the wrong next hop.
+  vars:
+    _routes: >-
+      {{
+        _routeros_verify_routes.msg
+        | select('mapping')
+        | selectattr('dst-address', 'defined')
+        | selectattr('dst-address', 'in', network.gateways.values() | map('regex_replace', '$', '/32') | list)
+        | list
+      }}
+
 - name: Assert no unmanaged accepts are above default drop
   ansible.builtin.assert:
     that:
@@ -437,21 +481,26 @@
 - name: Assert the LAN service record and MGMT-only L2 services
   ansible.builtin.assert:
     that:
-      - _dns | length == 1
-      - (_dns | first).address == routeros_docker_host_srv_ip
-      - (_dns | first)['match-subdomain'] | bool
-      - not ((_dns | first).disabled | default(false) | bool)
+      - _managed_dns | length == _routeros_local_dns_records | length
+      - >-
+        _managed_dns | items2dict(key_name='name', value_name='address')
+        == _routeros_local_dns_records | items2dict(key_name='name', value_name='address')
+      - _managed_dns | rejectattr('disabled', 'true') | list | length == _managed_dns | length
+      - _local_dns | map(attribute='match-subdomain', default=false) | map('bool') | select | list | length == 0
       - (_routeros_verify_hardening.results[3].msg | first)['allowed-interface-list'] == routeros_mgmt_interface_list
       - (_routeros_verify_hardening.results[4].msg | first)['allowed-interface-list'] == routeros_mgmt_interface_list
       - (_routeros_verify_hardening.results[5].msg | first)['discover-interface-list'] == routeros_mgmt_interface_list
       - (_routeros_verify_hardening.results[6].msg | first)['disable-ipv6'] | bool
-    fail_msg: LAN DNS record, MGMT-only MAC server / discovery settings, or disabled IPv6 are wrong.
+    fail_msg: LAN DNS records, MGMT-only MAC server / discovery settings, or disabled IPv6 are wrong.
   vars:
-    _dns: >-
+    _managed_dns: >-
+      {{ _routeros_verify_hardening.results[2].msg | select('mapping') | selectattr('comment', 'defined')
+         | selectattr('comment', 'search', 'managed: routeros role') | list }}
+    _local_dns: >-
       {{
         _routeros_verify_hardening.results[2].msg
         | select('mapping')
         | selectattr('name', 'defined')
-        | selectattr('name', 'equalto', routeros_local_dns_record.name)
+        | selectattr('name', 'search', 'elmurphy[.]com$')
         | list
       }}

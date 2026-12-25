@@ -1,0 +1,67 @@
+# Gateways and network policy
+
+| Gateway | Router DNS | Tailscale and public DNS | Who connects directly |
+| --- | --- | --- | --- |
+| `home` | 10.77.80.10 | 10.77.80.11 | DFLT to .10 |
+| `media` | 10.77.80.20 | 10.77.80.21 | DFLT and KDS to .20, KDS also to .21 |
+| `admin` | 10.77.80.30 | 10.77.80.30 | MGMT |
+
+The router and each gateway's source ranges keep the networks apart. Talos can't, because
+it doesn't see which gateway address a request used.
+
+## Turn the gateways on
+
+1. Export the router's configuration, and keep the OOB port free for recovery.
+1. Apply the router role with `routeros_enable_cluster_gateways` off. This replaces the
+   `*.local.elmurphy.com` wildcard with one record per Docker app and adds the drop rules.
+   Check that every Docker app name still resolves on the main Wi-Fi.
+1. Merge the gateways. They stay closed, because Talos blocks ports 80 and 443 and the
+   router has no routes to them. Check that all three Gateways are `Programmed`, the
+   certificate is `Ready`, and no gateway Service has a node port.
+1. Turn on `routeros_enable_cluster_gateways` and apply the router role again.
+1. Apply `talos/firewall.patch.yaml`, and then run the checks below.
+
+## Check who can reach what
+
+Run these again after the router or the node restarts, and after a Cilium upgrade. No app
+needs to be running: a gateway answers an unknown name with a valid certificate and 404.
+
+1. From each network, request all five addresses:
+
+   ```sh
+   curl -sS -o /dev/null -w '%{http_code}\n' --connect-timeout 5 \
+     --resolve check.local.elmurphy.com:443:<address> https://check.local.elmurphy.com/
+   ```
+
+   Only the addresses in the last column of the table may answer. SRV, guest Wi-Fi, and
+   the internet must get no answer from any of them.
+1. Ask `home` and `media` for `grafana.local.elmurphy.com`. Expect 404.
+1. Apply a route from an `admin` namespace that names the `media` gateway. Expect
+   `NotAllowedByListeners`, and then delete it.
+1. From an ordinary pod, try each gateway, TrueNAS, and both cluster APIs. Only DNS may
+   work.
+
+## Add an app
+
+- Label its namespace and routes with `access.elmurphy.com/class`. CI rejects a route
+  whose class, namespace, and gateway don't match, but it can't tell that an admin app was
+  given the wrong class.
+- Copy Grafana's two routes and its ingress rule from `kubernetes/monitoring/configs/route.yaml`.
+  Don't list ports in the rule for the `ingress` identity.
+- Pods can use only DNS until a policy allows more. For internet access, copy the ranges in
+  `kubernetes/apps/storage-trial/network-policy.yaml`, which leave out home networks.
+- Use the `app-data` storage class. It keeps the volume if its claim is deleted.
+
+## Pods that need a gateway
+
+Pods can't use any gateway. Over plain HTTP they still get the redirect, which carries no
+app content. An app that logs in through Pocket ID needs an exception to
+`no-pods-through-gateways`. Limit it to that app, and allow only Pocket ID in the app's own
+egress policy, because Cilium decides by the pods behind the gateway and not by its address.
+
+## Undo
+
+1. Remove the `lan-gateways` rule from Talos. This closes every gateway.
+1. Apply the router role with the flag off. It removes the routes and permits, and keeps
+   the drop rules.
+1. Remove the gateways from Git, and then the base policies.

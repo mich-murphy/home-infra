@@ -123,8 +123,10 @@ The strict configuration enforces these rules:
   directly.
 - KDS DNS on port 53 goes to the filtering resolver in `network/inventory.yaml`.
   The router drops DNS over TLS and DNS over QUIC from KDS.
-- The wildcard name in `routeros_local_dns_record` resolves to docker-host's SRV
-  address on the LAN.
+- Each name in `routeros_docker_app_names` resolves to docker-host's SRV address
+  on the LAN. Add new Docker apps to that list. There is no wildcard, because
+  RouterOS lets one win over a record for a single app. A name that isn't listed
+  goes to public DNS.
   MGMT, DFLT, and KDS can reach it on TCP 443.
 - Only MGMT can reach the Talos VM from another subnet, on TCP 6443 and 50000.
 - IPv6 is turned off system-wide. Nothing on the network uses it through the
@@ -175,3 +177,20 @@ reached untagged through the bridge PVID 1. Follow these rules:
 - A DMZ guest must use `vmbr1`. If it gets a MGMT lease, the DMZ port is still
   in the bridge or the cabling is wrong. Fix that before you turn on
   `default-drop`.
+
+## Cluster gateways
+
+Follow the staged gates in `docs/runbooks/gateways.md` before enabling
+`routeros_enable_cluster_gateways`. The role puts its explicit gateway drops
+before WAN egress even when the flag is off. With the flag on it installs the
+source/interface/port permits ahead of those drops, then the five static host
+routes via Talos. Neither the default-drop recovery flag nor enabling DNS
+permits other sources to reach the gateway addresses.
+
+KDS keeps its filtered resolver and does not use these records. When an app moves,
+take its name out of `routeros_docker_app_names` and add it to
+`routeros_gateway_apps` with its gateway address name from `network/inventory.yaml`. Those records exist only while the
+gateway flag is on. Records last 5 minutes, so clients follow a move quickly.
+Run reconciliation with the flag off to remove the gateway records, routes and
+permits and keep the explicit drops. Check for stale connection tracking and
+unmanaged rules, routes or DNS records before opening or reopening access.

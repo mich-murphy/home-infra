@@ -1,5 +1,8 @@
 # Home monitoring alerts
 
+Grafana is at `https://grafana.local.elmurphy.com` on the `admin` gateway. If the gateway is
+down, run `kubectl -n monitoring port-forward svc/metrics-grafana 3000:80`.
+
 Alerts show in Grafana, and nothing sends them to you. Most come from
 kube-prometheus-stack and link to the
 [upstream runbooks](https://runbooks.prometheus-operator.dev/). The alerts below are the
@@ -14,7 +17,7 @@ is missing altogether raises no alert.
 | HomeLVMPoolMetricsMissing | Look for a leftover `VolumeSnapshot` first. OpenEBS LVM 1.10.1 [exports no volume metrics][lvm-collector] while any snapshot exists. |
 | HomeBackupUnhealthy | Read the `ReplicationSource` conditions, then the mover Job's logs. Fix the cause, run the backup again, and restore from it. A deleted `ReplicationSource` raises no alert. |
 | HomeCertificateExpiring | Check the certificate's issuer, order, and challenge. To see what a client receives, run `openssl s_client -connect <address>:443 -servername <name>`. |
-| HomeLogLinesLost | The `reason` label says why. Find the noisy source before raising a limit. |
+| HomeLogLinesLost | The `reason` label says why. Loki's own rate-limit count is left out, because Alloy retries those lines. If the reason is `rate_limited`, the retries ran out. Find the noisy source before raising a limit. |
 
 These problems raise no alert here:
 

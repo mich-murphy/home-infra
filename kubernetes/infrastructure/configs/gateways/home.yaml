@@ -1,0 +1,58 @@
+apiVersion: cilium.io/v2alpha1
+kind: CiliumGatewayClassConfig
+metadata:
+  name: home
+  namespace: gateways
+spec:
+  service:
+    type: LoadBalancer
+    allocateLoadBalancerNodePorts: false
+    loadBalancerSourceRanges: [10.77.30.0/24]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: cilium-home
+spec:
+  controllerName: io.cilium/gateway-controller
+  parametersRef:
+    group: cilium.io
+    kind: CiliumGatewayClassConfig
+    name: home
+    namespace: gateways
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: home
+  namespace: gateways
+spec:
+  gatewayClassName: cilium-home
+  addresses:
+    - {type: IPAddress, value: 10.77.80.10}
+    - {type: IPAddress, value: 10.77.80.11}
+  listeners:
+    - name: http
+      protocol: HTTP
+      port: 80
+      hostname: '*.local.elmurphy.com'
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              access.elmurphy.com/class: home
+    - name: https
+      protocol: HTTPS
+      port: 443
+      hostname: '*.local.elmurphy.com'
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: wildcard-tls
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              access.elmurphy.com/class: home

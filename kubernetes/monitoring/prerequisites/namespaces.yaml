@@ -2,6 +2,8 @@ apiVersion: v1
 kind: Namespace
 metadata:
   name: monitoring
+  labels:
+    access.elmurphy.com/class: admin
 ---
 apiVersion: v1
 kind: Namespace

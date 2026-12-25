@@ -7,5 +7,4 @@
     restrict:
       - field: comment
         regex: ".*managed: routeros role.*"
-    data:
-      - "{{ routeros_local_dns_record }}"
+    data: "{{ _routeros_local_dns_records }}"
