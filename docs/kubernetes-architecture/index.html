@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Home cluster: proposed architecture</title>
+<title>Home cluster: architecture</title>
 <style>
 :root{
   --bg:#fff;--panel:#f7f6f2;--fg:#0f1214;--muted:#5f5d55;--edge:#b3b0a6;--hair:#dedbd1;
@@ -166,7 +166,7 @@ footer{padding:40px 0 80px;color:var(--muted);font-size:15.5px}
 <main class="wrap">
 <header>
   <h1>One server, one cluster, three doors</h1>
-  <p>Proposed design for review, 24 December 2026. Nothing here has been built yet.</p>
+  <p>Agreed design, updated 25 December 2026. The empty cluster is running, and every app is still on Docker.</p>
 </header>
 
 <section id="system">
@@ -292,9 +292,7 @@ footer{padding:40px 0 80px;color:var(--muted);font-size:15.5px}
   <p>One set of tools covers health checks, metrics, logs, and alerts.</p>
   <div class="fig"><div class="git">
     <div class="step"><svg class="i"><use href="#t"/></svg>Check<small>Every app's page, disks, backups, certificates</small></div><div class="ar"></div>
-    <div class="step"><svg class="i"><use href="#d"/></svg>Grafana<small>Shows 7 days of measurements from Prometheus and logs from Loki, side by side</small></div><div class="ar"></div>
-    <div class="step"><svg class="i"><use href="#p"/></svg>Your phone<small>Alerts that link to the fix</small></div><div class="ar l"></div>
-    <div class="step"><svg class="i"><use href="#c"/></svg>Healthchecks.io<small>Outside your home. It alerts you if the whole server goes silent.</small></div>
+    <div class="step"><svg class="i"><use href="#d"/></svg>Grafana<small>Shows 7 days of measurements from Prometheus and logs from Loki, side by side. Alerts show here too</small></div>
   </div></div>
   <h3>What an AI agent can do</h3>
   <div class="fig"><div class="iso">

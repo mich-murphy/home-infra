@@ -102,6 +102,7 @@ The following table shows where to find the main files:
 - [TrueNAS storage](docs/truenas-storage.md)
 - [Proxmox host](docs/proxmox-host.md)
 - [Install the cluster](docs/runbooks/install-cluster.md)
+- [Recovery kit](docs/runbooks/recovery-kit.md)
 - [Checks and CI](docs/checks.md)
 
 ## Get help

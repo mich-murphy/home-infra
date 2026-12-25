@@ -101,6 +101,7 @@ Before a large restore, raise both daily caps on the Caps & Alerts page.
 | Date | Data | Result |
 | --- | --- | --- |
 | 2026-12-25 | Encrypted `owncloud` | Restored to a laptop with rclone, using only the 1Password item. All 1,138 files matched the live copy by SHA-256. File permissions weren't checked. |
+| 2026-12-25 | One folder of encrypted `owncloud` | Restored with the commands in the [recovery kit](runbooks/recovery-kit.md). All 49 files matched the live copy by SHA-256. |
 
 ## Resolved: SSD link errors on PHY 3
 
