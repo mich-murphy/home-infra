@@ -7,6 +7,7 @@ on:
     paths:
       - "kubernetes/**"
       - "tests/monitoring/**"
+      - "tools/check-flux-kustomizations/**"
       - ".github/workflows/_quality-gate.yaml"
       - ".github/workflows/kubernetes.yaml"
       - "flake.lock"
