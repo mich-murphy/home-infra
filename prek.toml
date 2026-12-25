@@ -133,10 +133,10 @@ hooks = [
   },
   {
     id = "check-agent-notes",
-    name = "no dated reminders in agent instructions",
+    name = "no dated reminders or progress logs in markdown",
     language = "system",
     entry = "nix shell .#comment-tools --command scripts/check-agent-notes.py",
-    files = '(^|/)(AGENTS|CLAUDE|GEMINI)\.md$|^(\.agents/|\.cursor/rules/|\.github/copilot-instructions\.md$)',
+    files = '\.(md|markdown)$|^(\.agents/|\.cursor/rules/)',
     pass_filenames = false,
     priority = 10,
   },
