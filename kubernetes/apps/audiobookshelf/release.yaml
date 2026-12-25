@@ -1,0 +1,99 @@
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata:
+  name: bjw-s
+  namespace: audiobookshelf
+spec:
+  interval: 30m
+  url: https://bjw-s-labs.github.io/helm-charts
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: audiobookshelf
+  namespace: audiobookshelf
+spec:
+  interval: 30m
+  releaseName: audiobookshelf
+  chart:
+    spec:
+      chart: app-template
+      version: "5.4.0"
+      sourceRef:
+        kind: HelmRepository
+        name: bjw-s
+  driftDetection:
+    mode: enabled
+  values:
+    controllers:
+      app:
+        strategy: Recreate
+        pod:
+          terminationGracePeriodSeconds: 60
+          securityContext:
+            runAsNonRoot: false
+            runAsUser: 0
+            runAsGroup: 0
+            seccompProfile: {type: RuntimeDefault}
+        containers:
+          app:
+            image:
+              repository: ghcr.io/advplyr/audiobookshelf
+              tag: 2.38.0
+              digest: sha256:60064c23f32fd9099fd39e82c5132c51701d1221135bbca04cd099b589e1edc3
+            env:
+              TZ: Australia/Melbourne
+            probes:
+              startup: &probe
+                enabled: true
+                type: HTTP
+                path: /
+                port: 80
+                spec:
+                  periodSeconds: 10
+                  timeoutSeconds: 5
+                  failureThreshold: 12
+              liveness:
+                <<: *probe
+                spec:
+                  periodSeconds: 30
+                  timeoutSeconds: 5
+                  failureThreshold: 3
+              readiness:
+                <<: *probe
+                spec:
+                  periodSeconds: 10
+                  timeoutSeconds: 5
+                  failureThreshold: 3
+            securityContext:
+              allowPrivilegeEscalation: false
+              capabilities: {drop: [ALL], add: [NET_BIND_SERVICE]}
+            resources:
+              requests: {cpu: 10m, memory: 96Mi}
+              limits: {memory: 384Mi}
+    service:
+      app:
+        controller: app
+        ports:
+          http: {port: 80}
+    persistence:
+      config:
+        type: persistentVolumeClaim
+        storageClass: app-data
+        accessMode: ReadWriteOnce
+        size: 2Gi
+        retain: true
+        globalMounts:
+          - path: /config
+      metadata:
+        type: persistentVolumeClaim
+        storageClass: app-data
+        accessMode: ReadWriteOnce
+        size: 3Gi
+        retain: true
+        globalMounts:
+          - path: /metadata
+      audiobooks:
+        existingClaim: audiobookshelf-audiobooks
+        globalMounts:
+          - {path: /data/audiobooks, readOnly: true}
