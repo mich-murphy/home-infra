@@ -119,6 +119,8 @@ routeros_docker_app_names:
   - traefik
   - truenas
 
+routeros_enable_cluster_gateways: true
+
 routeros_gateway_apps:
   grafana: admin
 
