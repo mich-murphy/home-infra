@@ -59,6 +59,11 @@ jobs:
         run: |
           nix shell .#comment-tools --command scripts/check-agent-notes.py --self-test
           nix shell .#comment-tools --command scripts/check-agent-notes.py
+      - name: Check Kubernetes version consistency
+        if: inputs.check == 'comments' || inputs.check == 'kubernetes'
+        run: |
+          nix shell .#comment-tools --command scripts/check-kubernetes-version.py --self-test
+          nix shell .#comment-tools --command scripts/check-kubernetes-version.py
       - name: Test repository properties
         if: inputs.check == 'comments'
         run: |
@@ -99,11 +104,12 @@ jobs:
         if: inputs.check == 'kubernetes'
         run: |
           nix shell .#kubernetes-tools --command bash -euo pipefail <<'SCRIPT'
+          kube_version=$(<kubernetes/version)
           schemas=$(nix build --no-link --print-out-paths .#kubernetes-schemas)
           check-flux-kustomizations --self-test
           check-flux-kustomizations
           validate() {
-            kubeconform -strict -summary -kubernetes-version 1.36.0 -skip CustomResourceDefinition \
+            kubeconform -strict -summary -kubernetes-version "${kube_version}" -skip CustomResourceDefinition \
               -schema-location "$schemas/core/{{.NormalizedKubernetesVersion}}-standalone{{.StrictSuffix}}/{{.ResourceKind}}{{.KindSuffix}}.json" \
               -schema-location "$schemas/crds/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" "$@"
           }
@@ -121,7 +127,7 @@ jobs:
           yq 'select(.kind == "HelmRelease") | .spec.values' "${release}" |
             helm template cilium cilium --repo https://helm.cilium.io/ --namespace kube-system \
               --version "$(yq -N 'select(.kind == "HelmRelease") | .spec.chart.spec.version' "${release}")" \
-              --kube-version 1.36.8 --api-versions gateway.networking.k8s.io/v1/GatewayClass --values - |
+              --kube-version "${kube_version}" --api-versions gateway.networking.k8s.io/v1/GatewayClass --values - |
             render
           yq '.' kubernetes/apps/storage-trial/*.yaml | render
           for release in kubernetes/infrastructure/controllers/platform/*.yaml kubernetes/monitoring/controllers/*.yaml kubernetes/apps/*/release.yaml; do
@@ -133,7 +139,7 @@ jobs:
             repo=$(yq -N 'select(.kind == "HelmRepository") | .spec.url' "${release}")
             yq 'select(.kind == "HelmRelease") | .spec.values' "${release}" |
               helm template "${name}" "${chart}" --repo "${repo}" --namespace "${namespace}" \
-                --version "${version}" --kube-version 1.36.8 --include-crds --values - | render
+                --version "${version}" --kube-version "${kube_version}" --include-crds --values - | render
           done
           validate "$work/rendered.yaml"
           yq -o=json -I=0 '.' "$work/rendered.yaml" | jq -es '

@@ -103,7 +103,7 @@ OpenTofu keeps its state in `tofu/talos/terraform.tfstate`. Git ignores it, so k
      patches+=(--config-patch-control-plane "@$patch")
    done
    "$PRIVATE/talosctl" gen config talos-home https://10.77.20.20:6443 \
-     --with-secrets "$PRIVATE/secrets.yaml" --kubernetes-version 1.36.8 \
+     --with-secrets "$PRIVATE/secrets.yaml" --kubernetes-version "$(<kubernetes/version)" \
      --additional-sans 127.0.0.1 --output-types controlplane,talosconfig \
      --output "$PRIVATE" "${patches[@]}"
    "$PRIVATE/talosctl" validate -m metal --strict -c "$PRIVATE/controlplane.yaml"
