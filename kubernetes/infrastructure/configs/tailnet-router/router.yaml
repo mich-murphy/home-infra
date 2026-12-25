@@ -1,0 +1,73 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: tailnet-router
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: state
+  namespace: tailnet-router
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: app-data
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tailnet-router
+  namespace: tailnet-router
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: {app.kubernetes.io/name: tailnet-router}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: tailnet-router}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: tailscale
+          image: docker.io/tailscale/tailscale:v1.106.4@sha256:f35eb2bb8142b452a8f3bd04b163406200c3a28cb11437b539efdec9bad23a9c
+          env:
+            - {name: TS_HOSTNAME, value: home-gateways}
+            - {name: TS_ROUTES, value: '10.77.80.11/32,10.77.80.21/32,10.77.80.30/32'}
+            - {name: TS_USERSPACE, value: 'true'}
+            - {name: TS_ACCEPT_DNS, value: 'false'}
+            - {name: TS_KUBE_SECRET, value: ''}
+            - {name: TS_STATE_DIR, value: /state}
+            - {name: TS_AUTH_ONCE, value: 'true'}
+            - {name: TS_ENABLE_HEALTH_CHECK, value: 'true'}
+            - {name: TS_EXTRA_ARGS, value: '--advertise-tags=tag:gateways'}
+            - {name: TS_BOOT_TIMEOUT, value: 24h}
+          readinessProbe:
+            httpGet: {path: /healthz, port: 9002}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 10m, memory: 64Mi}
+            limits: {memory: 256Mi}
+          volumeMounts:
+            - {name: state, mountPath: /state}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: state
+          persistentVolumeClaim: {claimName: state}
+        - name: tmp
+          emptyDir: {}

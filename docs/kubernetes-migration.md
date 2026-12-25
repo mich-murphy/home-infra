@@ -2,7 +2,7 @@
 
 **Status:** work started on 2026-12-24, after you wrote: "if weve got the cluster design
 locked in and the acceptance criteria and defnition of done confirmed then lets cook and
-drive this work through to completion". The empty cluster is running, and every app is
+drive this work through to completion". The cluster is running, and every live app is
 still on Docker. See [Where things stand](#where-things-stand).
 
 The goal is to run every app on a new Talos Linux cluster, built beside the
@@ -16,31 +16,33 @@ network policy. The pilot in phase 2 tests whether that's worth the cost.
 
 ## Where things stand
 
-Last updated on 2026-12-25. Update this section whenever a step finishes.
+Last updated on 2026-12-26. Update this section whenever a step finishes.
 
 | Part | State |
 | --- | --- |
 | Memory | TrueNAS and docker-host were cut to 8 GiB each on 24 December. |
 | Cluster | VM 103, `talos-home`, was built from the [install runbook](runbooks/install-cluster.md) and came back after a restart. Flux runs it from `main`. |
 | Storage, secrets, and app backups | Merged and running. The [storage trial](#app-storage-and-backups) passed on 25 December. |
-| Certificates | A Let's Encrypt staging certificate was issued. A production one hasn't been tried. |
+| TrueNAS shares | The five app shares accept the cluster node as well as docker-host. The cluster has mounted all five read-only. Writing hasn't been tested. |
+| Certificates | A production certificate for `*.local.elmurphy.com` is issued. |
 | Encrypted off-site files | Nextcloud files, photos, and audiobooks are uploaded. Music was at 17% on 25 December. Only the Nextcloud files have been [test-restored](truenas-storage.md#restore-tests). |
 | Immich backup | The first automatic backup on version 4.0.1 ran on 25 December. The file is intact, and its 11,432 asset rows match the live database. That file hasn't been restored. |
 | Recovery kit | [Written](runbooks/recovery-kit.md), but not printed. |
-| Monitoring | Ready in draft [#2180][pr-2180]. Not on the cluster. |
-| Gateways and router | Ready in draft [#2181][pr-2181], which is based on #2180. Nothing is applied. A dry run on the live router showed only the expected changes. |
+| Monitoring | Running. |
+| Gateways and router | Running. The main Wi-Fi and management checks passed. KDS, guest Wi-Fi, and Tailscale are untested. |
+| Miniflux | A restored copy runs on the cluster and matched Docker. The live one is still on Docker. |
 
 Next, in this order:
 
-1. Check that the music upload finished. Restore a sample of the photos, audiobooks, and
-   music, and compare each with the live copy.
-1. Merge #2180 and apply its Talos patches. Check that every metrics target is up, repeat the
-   read-only Grafana test, and measure memory against C3.
-1. Back up the router. Then follow the gateways runbook in #2181, which covers the merge, the
-   router, and Talos. Check that all 24 Docker app names still resolve before turning the
-   gateways on.
-1. Prove C1–C6 with a throwaway app, and then start the 7 days.
-1. Agree the pilot's limits with you, and then move Miniflux and Audiobookshelf.
+1. Join the [router pod](runbooks/gateways.md#away-from-home) to the tailnet and test access
+   away from home.
+1. Move Miniflux with a fresh copy of its data, and then the other apps one at a time.
+1. Show you the evidence for each app, and ask before retiring docker-host.
+
+Three reviews on 25 December replaced the 7-day, 14-day, and 48-hour waits below as
+conditions for moving an app. Each move needs a checked restore, one live copy at a time,
+matching data and settings, access checks, and measured memory. Off-site restore tests
+follow once the apps are running, because you asked that Backblaze not block anything.
 
 When the build is finished, remove the temporary access that the AI agent was given for it.
 
@@ -125,7 +127,7 @@ before any app moves.
 | Service addresses | Cilium LB IPAM, with a fixed route on the MikroTik router for each address | With one node, the next hop never changes, so BGP would add a moving part for no gain. The addresses sit outside every existing subnet, so all traffic to them passes the router's firewall. Cilium BGP becomes the choice if a second node is added. L2 announcements are still [beta][cilium-l2]. |
 | Ingress | Cilium Gateway API, with separate `admin`, `home`, and `media` gateways and addresses | Nothing extra to run. It served HTTP and HTTPS here in November and returned 404 for unknown hostnames. Envoy Gateway separates the gateways better, but by default it reserves 1.75 GiB. See [Network rules](#network-rules) for the trade-off. |
 | Login | Native OIDC to Pocket ID where the app supports it. oauth2-proxy sits in front of apps with no login. | Admin pages need both an allowed network and a login. Cilium's own external auth is new in 1.20 and [experimental][gep-1494] in Gateway API. |
-| Tailnet access | Tailscale operator running a subnet router pod that advertises only the gateways' Tailscale addresses. See [Home and away](#home-and-away). | Grants let friends reach only `media`. The operator was removed in February during the instability, so it's added last and tested alone. Proxmox stays on the tailnet for recovery. |
+| Tailnet access | One Tailscale subnet router pod, without the operator, that advertises only the gateways' Tailscale addresses. See [Home and away](#home-and-away). | Friends use machine sharing, which [doesn't carry subnet routes][ts-sharing]. They get a separate shared device that reaches only Plex and Seerr. Proxmox stays on the tailnet for recovery. |
 | App names | One record per app in public DNS, pointing at its gateway's Tailscale address, and one on the router, pointing at its home address | Separate records let apps move one at a time. On RouterOS a wildcard wins over an app's own record, so the router lists every Docker app by name instead. |
 | Secrets | External Secrets with the 1Password SDK, read-only vault | Existing secrets keep working if 1Password is unreachable. |
 | Media | Static NFS volumes, NFSv4, `hard` | Same behavior as today. |
@@ -143,13 +145,13 @@ The `admin` gateway is the exception:
 | Gateway | At home | Away |
 | --- | --- | --- |
 | `home` | Direct, from the main Wi-Fi | Tailscale, for you and the people you share with |
-| `media` | Direct, from the main and KDS Wi-Fi | Tailscale, friends included |
+| `media` | Direct, from the main and KDS Wi-Fi | Tailscale, your devices only |
 | `admin` | Tailscale, or directly from MGMT | Tailscale, your devices only |
 
 - **Why `admin` differs:** the router sees only that a device is on the main Wi-Fi, not
   whose it is. Tailscale checks the device and its owner. MGMT keeps a way in if
   Tailscale is down.
-- **`home` and `media` each have two addresses.** The Tailscale operator advertises only
+- **`home` and `media` each have two addresses.** The router pod advertises only
   the second one. If it advertised the home address, a device at home with Tailscale on
   could take the slower route. Cilium's gateway accepts several addresses.
 - **DNS picks the route.** The router answers with the home address, and public DNS with
@@ -432,7 +434,7 @@ wait until that second check passes.
 | C2 | It survives restarts | Restart the Talos VM, TrueNAS, the router, and the Proxmox host in turn. Everything recovers without help. |
 | C3 | Memory has headroom | At peak load, the node keeps 15% available, the host keeps 2 GiB available, and nothing is OOM-killed. |
 | C4 | The disk is fast enough | etcd WAL fsync p99 stays [under 10 ms][etcd] during a backup. |
-| C5 | Admin pages are closed | From the main Wi-Fi without Tailscale, KDS, guest, and the tailnet accounts of friends and the people you share with, every admin address fails. A phone at home with Tailscale on reaches Immich directly. Friends and KDS reach only `media`. Asking the `media` address for an admin hostname fails, and the `media` gateway refuses a route from an admin app's namespace. An ordinary pod can't reach the `admin` address, a node port, TrueNAS, or either cluster API. With Pocket ID stopped, new logins fail, and existing sessions end within a day. Large uploads and WebSockets work, and all of this still holds after the router and the node restart. |
+| C5 | Admin pages are closed | From the main Wi-Fi without Tailscale, KDS, guest, and the tailnet accounts of friends and the people you share with, every admin address fails. A phone at home with Tailscale on reaches Immich directly. KDS reaches only `media`, and friends reach only Plex and Seerr. Asking the `media` address for an admin hostname fails, and the `media` gateway refuses a route from an admin app's namespace. An ordinary pod can't reach the `admin` address, a node port, TrueNAS, or either cluster API. With Pocket ID stopped, new logins fail, and existing sessions end within a day. Large uploads and WebSockets work, and all of this still holds after the router and the node restart. |
 | C6 | Alerts show in Grafana | Stop an app and fail a backup. Each one shows as firing in Grafana, and clears once fixed. |
 | C7 | Everything restores from off-site | With the Docker VM off, restore every app into a second, empty cluster, using only Git, B2, and the paper recovery kit. TrueNAS and the 1Password login are off limits. Photos open and files sync. |
 | C8 | Nothing is lost | File checksums match, and database row counts match the source at cutover. |
@@ -482,12 +484,10 @@ nothing will ever fail, which is why rollback stays available until phase 5.
   refuses another's hostnames.
 - Restoring a backup made by the live Immich 4.0.1 server. A backup made on a copy was
   restored.
-- The subnet router pod reaching the gateway addresses, and whether devices connect to
-  it directly or through Tailscale's slower relays.
+- Whether devices connect to the subnet router pod
+  directly or through Tailscale's slower relays.
 - iGPU passthrough to a Talos VM on this server.
 
-[pr-2180]: https://github.com/mich-murphy/home-infra/pull/2180
-[pr-2181]: https://github.com/mich-murphy/home-infra/pull/2181
 [alloy-logs]: https://grafana.com/docs/alloy/latest/reference/components/loki/loki.source.kubernetes/
 [cilium-46010]: https://github.com/cilium/cilium/issues/46010
 [cilium-48706]: https://github.com/cilium/cilium/issues/48706
@@ -516,3 +516,4 @@ nothing will ever fail, which is why rollback stays available until phase 5.
 [truenas-sync]: https://www.truenas.com/docs/scale/25.10/scaletutorials/dataprotection/cloudsynctasks/
 [volsync]: https://volsync.readthedocs.io/en/stable/usage/volume-populator/index.html
 [volsync-movers]: https://volsync.readthedocs.io/en/stable/usage/index.html
+[ts-sharing]: https://tailscale.com/docs/features/sharing
