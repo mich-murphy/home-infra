@@ -3,5 +3,3 @@ kind: Kustomization
 resources:
   - scrapes.yaml
   - rules.yaml
-  - debug-reader.yaml
-  - dashboard.yaml

@@ -46,8 +46,6 @@ When the build is finished, remove the temporary access that the AI agent was gi
 
 Waiting for you:
 
-- Decide [where Blackbox Exporter runs](#monitoring-and-ai-debugging), before the first app
-  moves.
 - Raise Backblaze's [daily download caps](truenas-storage.md#backblaze-caps). A 1.7 GB
   test restore used them up on 25 December, which also stopped app backups until the reset.
 - Print the [recovery kit](runbooks/recovery-kit.md) and keep it outside the house.
@@ -133,7 +131,7 @@ before any app moves.
 | Media | Static NFS volumes, NFSv4, `hard` | Same behavior as today. |
 | Databases | One plain PostgreSQL per app, with no operator | See [Databases](#databases). Apps on SQLite stay on SQLite. |
 | GPU | Intel device plugin, shared by Plex, Jellyfin, and Immich | Only one VM can hold the iGPU, so it moves once. |
-| Monitoring | kube-prometheus-stack, Loki, Alloy, and Blackbox Exporter | One set of tools for metrics, health checks, logs, alerts, and dashboards. See [Monitoring and AI debugging](#monitoring-and-ai-debugging). |
+| Monitoring | kube-prometheus-stack, Loki, and Alloy | One set of tools for metrics, logs, alerts, and dashboards. See [Monitoring and AI debugging](#monitoring-and-ai-debugging). |
 | File storage | Keep the TrueNAS VM | Storage keeps running when the cluster restarts or is rebuilt. See [Why TrueNAS stays separate](#why-truenas-stays-separate). |
 | CI | Render every Flux resource, validate schemas, scan for secrets | The gate runs on every pull request. |
 
@@ -232,7 +230,6 @@ folder:
 | Part | Role | When |
 | --- | --- | --- |
 | Prometheus and Grafana | Metrics and dashboards, 7 days kept, 60-second interval | Phase 1 |
-| Blackbox Exporter | Checks each app's page content, its certificate, and DNS. Where it runs is undecided; see below. | Before the first app moves |
 | Exporters for Proxmox, TrueNAS, and the router | Disk health, pool state, and host memory | Phase 2 |
 | Loki and Alloy | Logs and Kubernetes events, 7 days kept to match the metrics. Alloy collects them, Loki stores them, and Grafana shows them beside the metrics. | Phase 1 |
 
@@ -247,29 +244,23 @@ default, sized at 8 GB and 1 GB. Both are turned off, along with its canary and
 gateway. Alloy reads logs through the Kubernetes API, so it needs
 [no privileged access][alloy-logs].
 
-Tempo is left out, because nothing here produces traces. Talos doesn't expose etcd,
-scheduler, or controller metrics by default, so the machine config turns them on for
-Prometheus only. Alerts for kube-proxy and multi-node setups are turned off.
+Tempo is left out, because nothing here produces traces. Talos doesn't expose etcd
+metrics by default, so the machine config turns them on, to measure disk speed for C4.
+Scheduler and controller metrics stay off. Alerts for kube-proxy, multi-node setups, and
+30-day availability are turned off.
 
-**Decision needed: where Blackbox Exporter runs.** The plan was the Proxmox host. A test on
-25 December showed that a pod can't connect to either of Proxmox's addresses. The host's own
-firewall limits 10.77.20.10 to TrueNAS file sharing, and requests to 10.77.1.100 never
-arrive. The management network also can't open the `home` and `media` gateways.
-
-- **Proxmox host:** needs an opening in the host firewall, a reply route, and router rules
-  for the two gateways. It tests the same path your devices use.
-- **Inside the cluster:** needs no Proxmox or router change. It needs an exception to the
-  rule that blocks pods from the gateways, and it doesn't test the router.
+**No service probes the apps.** You ruled that out on 25 December: "testing and validation
+is critical but this doesnt need a dedicated service running anywhere". Each app is checked
+before and after its move, from real devices on the networks that should and shouldn't
+reach it.
 
 An AI agent on your laptop gets the same evidence you do, and can't change
-anything. The setup and test results are in the monitoring runbook, which arrives with
-[#2180][pr-2180]:
+anything:
 
-- The official Grafana MCP server, with write tools off and a Viewer account.
-- A Kubernetes account that can't read Secrets, run commands in pods, or edit.
+- The official Grafana MCP server, with write tools off and a Viewer account. It was tested
+  on a throwaway Grafana, and not yet on the cluster.
 - The Talos `os:reader` role, and Cilium's Hubble for blocked connections.
-- Every alert links to its runbook in `docs/`, and each Flux deployment is marked on
-  the dashboards.
+- Every alert links to a runbook, either upstream or in `docs/`.
 
 These limits hold only if the agent can't use your administrator credentials, so those
 stay in 1Password and need your approval each time. Logs can still contain a leaked

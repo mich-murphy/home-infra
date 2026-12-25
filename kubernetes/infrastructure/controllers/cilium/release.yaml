@@ -40,15 +40,11 @@ spec:
         cleanCiliumState: [NET_ADMIN, SYS_ADMIN, SYS_RESOURCE]
     bpf:
       hostLegacyRouting: true
-    prometheus:
-      enabled: true
     operator:
       replicas: 1
     gatewayAPI:
       enabled: true
     hubble:
       enabled: true
-      metrics:
-        enabled: [drop, flow]
       relay:
         enabled: true

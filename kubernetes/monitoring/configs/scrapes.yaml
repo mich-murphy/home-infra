@@ -1,34 +1,6 @@
 apiVersion: monitoring.coreos.com/v1
 kind: PodMonitor
 metadata:
-  name: flux
-  namespace: monitoring
-spec:
-  namespaceSelector:
-    matchNames: [flux-system]
-  selector:
-    matchExpressions:
-      - {key: app, operator: In, values: [source-controller, kustomize-controller, helm-controller]}
-  podMetricsEndpoints:
-    - port: http-prom
----
-apiVersion: monitoring.coreos.com/v1
-kind: PodMonitor
-metadata:
-  name: cilium
-  namespace: monitoring
-spec:
-  namespaceSelector:
-    matchNames: [kube-system]
-  selector:
-    matchLabels: {k8s-app: cilium}
-  podMetricsEndpoints:
-    - port: prometheus
-    - port: hubble-metrics
----
-apiVersion: monitoring.coreos.com/v1
-kind: PodMonitor
-metadata:
   name: cert-manager
   namespace: monitoring
 spec:

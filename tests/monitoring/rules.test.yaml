@@ -1,111 +1,47 @@
 rule_files: [rules.yaml]
 evaluation_interval: 1m
 tests:
-  - interval: 1m
+  - name: firing and healthy series
+    interval: 1m
     input_series:
-      - {series: 'up{namespace="openebs",job="lvm-localpv-node-service",instance="healthy"}', values: '1+0x20'}
-    alert_rule_test:
-      - {eval_time: 20m, alertname: HomeMetricsTargetDown, exp_alerts: []}
-      - {eval_time: 20m, alertname: HomeLVMPoolFilling, exp_alerts: []}
-      - {eval_time: 20m, alertname: HomeLVMPoolMetricsMissing, exp_alerts: []}
-      - {eval_time: 20m, alertname: HomeBackupUnhealthy, exp_alerts: []}
-      - {eval_time: 20m, alertname: HomeLogLinesDiscarded, exp_alerts: []}
-  - interval: 1m
-    input_series:
-      - {series: 'node_memory_MemAvailable_bytes{instance="node"}', values: '14+0x20'}
-      - {series: 'node_memory_MemTotal_bytes{instance="node"}', values: '100+0x20'}
-      - {series: 'node_memory_MemAvailable_bytes{instance="boundary"}', values: '15+0x20'}
-      - {series: 'node_memory_MemTotal_bytes{instance="boundary"}', values: '100+0x20'}
       - {series: 'home_lvm_thin_pool_size_bytes{name="pool"}', values: '100+0x20'}
       - {series: 'home_lvm_thin_pool_free_bytes{name="pool"}', values: '24+0x20'}
+      - {series: 'home_lvm_thin_pool_size_bytes{name="boundary"}', values: '100+0x20'}
+      - {series: 'home_lvm_thin_pool_free_bytes{name="boundary"}', values: '25+0x20'}
       - {series: 'lvm_lv_mda_used_percent{vg="app-storage",segtype="thin-pool",name="pool"}', values: '85+0x20'}
       - {series: 'lvm_lv_mda_used_percent{vg="app-storage",segtype="thin",name="volume"}', values: '99+0x20'}
-      - {series: 'up{namespace="kube-system",job="kube-etcd",instance="node"}', values: '0+0x20'}
-      - {series: 'up{namespace="default",job="apiserver",instance="api"}', values: '0+0x20'}
-      - {series: 'up{namespace="default",job="apiserver",instance="healthy-api"}', values: '1+0x20'}
-      - {series: 'up{namespace="default",job="unrelated",instance="other"}', values: '0+0x20'}
-      - {series: 'up{namespace="openebs",job="lvm-localpv-node-service",instance="node"}', values: '1+0x20'}
       - {series: 'certmanager_certificate_expiration_timestamp_seconds{namespace="apps",name="expiring"}', values: '600000+0x20'}
       - {series: 'certmanager_certificate_expiration_timestamp_seconds{namespace="apps",name="unissued"}', values: '0+0x20'}
       - {series: 'certmanager_certificate_expiration_timestamp_seconds{namespace="apps",name="healthy"}', values: '800000+0x20'}
-      - {series: 'home_flux_ready{namespace="flux-system",name="failed",customresource_kind="Kustomization",ready="False"}', values: '1+0x20'}
-      - {series: 'home_flux_ready{namespace="flux-system",name="healthy",customresource_kind="Kustomization",ready="False"}', values: '0+0x20'}
-      - {series: 'kube_pod_container_status_restarts_total{namespace="apps",pod="crashing",uid="crash",container="app"}', values: '0+4x20'}
-      - {series: 'kube_pod_container_status_restarts_total{namespace="apps",pod="healthy",uid="healthy",container="app"}', values: '0+0x20'}
-      - {series: 'container_oom_events_total{namespace="apps",pod="direct",container="app",id="cgroup"}', values: '0+1x20'}
-      - {series: 'container_oom_events_total{namespace="apps",pod="sandbox",container="POD"}', values: '0+1x20'}
-      - {series: 'kube_pod_container_status_last_terminated_reason{namespace="apps",pod="fallback",uid="same",container="app",reason="OOMKilled"}', values: '1+0x20'}
-      - {series: 'kube_pod_container_status_last_terminated_timestamp{namespace="apps",pod="fallback",uid="same",container="app"}', values: '1000+0x20'}
-      - {series: 'kube_pod_container_status_last_terminated_reason{namespace="apps",pod="recreated",uid="old",container="app",reason="OOMKilled"}', values: '1+0x20'}
-      - {series: 'kube_pod_container_status_last_terminated_timestamp{namespace="apps",pod="recreated",uid="new",container="app"}', values: '1000+0x20'}
-      - {series: 'kubelet_volume_stats_available_bytes{namespace="monitoring",persistentvolumeclaim="loki"}', values: '24+0x20'}
-      - {series: 'kubelet_volume_stats_capacity_bytes{namespace="monitoring",persistentvolumeclaim="loki"}', values: '100+0x20'}
-      - {series: 'kubelet_volume_stats_available_bytes{namespace="monitoring",persistentvolumeclaim="healthy"}', values: '25+0x20'}
-      - {series: 'kubelet_volume_stats_capacity_bytes{namespace="monitoring",persistentvolumeclaim="healthy"}', values: '100+0x20'}
       - {series: 'loki_discarded_samples_total{reason="rate_limited",tenant="fake"}', values: '0+2x20'}
       - {series: 'loki_discarded_samples_total{reason="stream_limit",tenant="fake"}', values: '9+0x20'}
+      - {series: 'loki_write_dropped_entries_total{reason="ingester_error"}', values: '0+1x20'}
+      - {series: 'loki_write_dropped_entries_total{reason="queue_is_full"}', values: '0+0x20'}
     alert_rule_test:
-      - {eval_time: 5m, alertname: HomeNodeMemoryLow, exp_alerts: []}
       - {eval_time: 4m, alertname: HomeLVMPoolFilling, exp_alerts: []}
-      - {eval_time: 9m, alertname: HomeMetricsTargetDown, exp_alerts: []}
       - {eval_time: 14m, alertname: HomeCertificateExpiring, exp_alerts: []}
-      - {eval_time: 14m, alertname: HomeFluxReconcileFailed, exp_alerts: []}
-      - {eval_time: 0m, alertname: HomePodRestarts, exp_alerts: []}
-      - {eval_time: 0m, alertname: HomeContainerOOMKilled, exp_alerts: []}
-      - {eval_time: 9m, alertname: HomeMonitoringVolumeFilling, exp_alerts: []}
-      - {eval_time: 0m, alertname: HomeLogLinesDiscarded, exp_alerts: []}
-      - eval_time: 20m
-        alertname: HomeNodeMemoryLow
-        exp_alerts:
-          - exp_labels: {instance: node, severity: warning}
-            exp_annotations: {summary: Node memory is below the C3 headroom threshold., runbook_url: &runbook https://github.com/mich-murphy/home-infra/blob/main/docs/runbooks/monitoring.md}
+      - {eval_time: 0m, alertname: HomeLogLinesLost, exp_alerts: []}
       - eval_time: 20m
         alertname: HomeLVMPoolFilling
         exp_alerts:
           - exp_labels: {name: pool, severity: warning, usage: data}
-            exp_annotations: &lvm {summary: LVM thin-pool data or metadata exceeds 75%., runbook_url: *runbook}
+            exp_annotations: &lvm {summary: LVM thin-pool data or metadata exceeds 75%., runbook_url: &runbook https://github.com/mich-murphy/home-infra/blob/main/docs/runbooks/monitoring.md}
           - exp_labels: {name: pool, severity: warning, usage: metadata}
             exp_annotations: *lvm
-      - eval_time: 20m
-        alertname: HomeMetricsTargetDown
-        exp_alerts:
-          - exp_labels: {namespace: kube-system, instance: node, job: kube-etcd, severity: warning}
-            exp_annotations: &targetDown {summary: A discovered platform metrics target is down., runbook_url: *runbook}
-          - exp_labels: {namespace: default, instance: api, job: apiserver, severity: warning}
-            exp_annotations: *targetDown
       - eval_time: 20m
         alertname: HomeCertificateExpiring
         exp_alerts:
           - exp_labels: {namespace: apps, name: expiring, severity: warning}
             exp_annotations: {summary: A cert-manager certificate expires within seven days., runbook_url: *runbook}
       - eval_time: 20m
-        alertname: HomeFluxReconcileFailed
-        exp_alerts:
-          - exp_labels: {namespace: flux-system, name: failed, customresource_kind: Kustomization, ready: 'False', severity: warning}
-            exp_annotations: {summary: A Flux resource has been Not Ready for 15 minutes., runbook_url: *runbook}
-      - eval_time: 20m
-        alertname: HomePodRestarts
-        exp_alerts:
-          - exp_labels: {namespace: apps, pod: crashing, uid: crash, container: app, severity: warning}
-            exp_annotations: {summary: A container restarted at least three times in 15 minutes., runbook_url: *runbook}
-      - eval_time: 20m
-        alertname: HomeContainerOOMKilled
-        exp_alerts:
-          - exp_labels: {namespace: apps, pod: direct, container: app, severity: warning}
-            exp_annotations: &oom {summary: A container was OOM-killed in the last 10 minutes., runbook_url: *runbook}
-          - exp_labels: {namespace: apps, pod: fallback, container: app, severity: warning}
-            exp_annotations: *oom
-      - eval_time: 20m
-        alertname: HomeMonitoringVolumeFilling
-        exp_alerts:
-          - exp_labels: {namespace: monitoring, persistentvolumeclaim: loki, severity: warning}
-            exp_annotations: {summary: A monitoring PVC has less than 25% free., runbook_url: *runbook}
-      - eval_time: 20m
-        alertname: HomeLogLinesDiscarded
+        alertname: HomeLogLinesLost
         exp_alerts:
           - exp_labels: {reason: rate_limited, severity: warning}
-            exp_annotations: {summary: Loki is discarding log lines., runbook_url: *runbook}
-  - interval: 1m
+            exp_annotations: &logs {summary: "Loki is discarding log lines, or Alloy failed to deliver them.", runbook_url: *runbook}
+          - exp_labels: {reason: ingester_error, severity: warning}
+            exp_annotations: *logs
+  - name: backup age
+    interval: 1m
     input_series:
       - {series: 'home_backup_last_success_timestamp_seconds{namespace="apps",name="aged"}', values: '600+0x1860'}
       - {series: 'home_backup_error{namespace="apps",name="aged",reason="Error"}', values: '0+0x1860'}
@@ -131,7 +67,22 @@ tests:
             exp_annotations: *backup
           - exp_labels: {namespace: apps, name: failed, severity: warning}
             exp_annotations: *backup
-  - interval: 1m
+  - name: failed backup clears after a success
+    interval: 1m
+    input_series:
+      - {series: 'home_backup_last_success_timestamp_seconds{namespace="apps",name="terminal"}', values: '60+0x20'}
+      - {series: 'home_backup_mover_result{namespace="apps",name="terminal",result="Failed"}', values: '1+0x7 0+0x12'}
+      - {series: 'home_backup_mover_result{namespace="apps",name="terminal",result="Successful"}', values: '0+0x7 1+0x12'}
+    alert_rule_test:
+      - {eval_time: 4m, alertname: HomeBackupUnhealthy, exp_alerts: []}
+      - eval_time: 6m
+        alertname: HomeBackupUnhealthy
+        exp_alerts:
+          - exp_labels: {namespace: apps, name: terminal, severity: warning}
+            exp_annotations: *backup
+      - {eval_time: 13m, alertname: HomeBackupUnhealthy, exp_alerts: []}
+  - name: missing pool metrics
+    interval: 1m
     input_series:
       - {series: 'kube_persistentvolumeclaim_status_phase{namespace="openebs",persistentvolumeclaim="thin-pool-size",phase="Bound"}', values: '1+0x1530'}
       - {series: 'home_lvm_thin_pool_free_bytes{name="pool"}', values: '95+0x4 stale _x15 95+0x1510'}
@@ -157,33 +108,3 @@ tests:
         exp_alerts:
           - exp_labels: {vg: app-storage, segtype: thin-pool, severity: warning}
             exp_annotations: *missingPool
-  - interval: 1m
-    input_series:
-      - {series: 'home_backup_last_success_timestamp_seconds{namespace="apps",name="terminal"}', values: '60+0x20'}
-      - {series: 'home_backup_error{namespace="apps",name="terminal",reason="Error"}', values: '0+0x20'}
-      - {series: 'home_backup_mover_result{namespace="apps",name="terminal",result="Failed"}', values: '1+0x7 0+0x12'}
-      - {series: 'home_backup_mover_result{namespace="apps",name="terminal",result="Successful"}', values: '0+0x7 1+0x12'}
-      - {series: 'home_backup_created_timestamp_seconds{namespace="apps",name="slow-first"}', values: '1+0x20'}
-      - {series: 'kube_job_status_failed{namespace="apps",job_name="volsync-src-slow-first"}', values: '0+0x20'}
-      - {series: 'kube_job_owner{namespace="apps",job_name="volsync-src-slow-first",owner_kind="ReplicationSource",owner_is_controller="true",owner_name="slow-first"}', values: '1+0x20'}
-      - {series: 'kube_job_status_failed{namespace="apps",job_name="volsync-src-transient"}', values: '0 1 2 2 2 stale'}
-      - {series: 'kube_job_status_succeeded{namespace="apps",job_name="volsync-src-transient"}', values: '0+0x3 1 stale'}
-      - {series: 'kube_job_owner{namespace="apps",job_name="volsync-src-transient",owner_kind="ReplicationSource",owner_is_controller="true",owner_name="transient"}', values: '1+0x4 stale'}
-      - {series: 'kube_job_status_failed{namespace="apps",job_name="volsync-src-hash"}', values: '0 1 2 3 4 stale _ 0 1 2 3 4'}
-      - {series: 'kube_job_status_succeeded{namespace="apps",job_name="volsync-src-hash"}', values: '0+0x4 stale _ 0+0x4 1 stale'}
-      - {series: 'kube_job_owner{namespace="apps",job_name="volsync-src-hash",owner_kind="ReplicationSource",owner_is_controller="true",owner_name="recreated-job"}', values: '1+0x4 stale _ 1+0x5 stale'}
-      - {series: 'kube_job_status_failed{namespace="apps",job_name="volsync-src-unrelated"}', values: '8+0x20'}
-      - {series: 'kube_job_owner{namespace="apps",job_name="volsync-src-unrelated",owner_kind="CronJob",owner_is_controller="true",owner_name="unrelated"}', values: '1+0x20'}
-    alert_rule_test:
-      - {eval_time: 4m, alertname: HomeBackupUnhealthy, exp_alerts: []}
-      - eval_time: 6m
-        alertname: HomeBackupUnhealthy
-        exp_alerts:
-          - exp_labels: {namespace: apps, name: terminal, severity: warning}
-            exp_annotations: *backup
-      - eval_time: 8m
-        alertname: HomeBackupUnhealthy
-        exp_alerts:
-          - exp_labels: {namespace: apps, name: recreated-job, severity: warning}
-            exp_annotations: *backup
-      - {eval_time: 13m, alertname: HomeBackupUnhealthy, exp_alerts: []}

@@ -32,12 +32,17 @@ spec:
     defaultRules:
       rules:
         alertmanager: false
+        kubeApiserverAvailability: false
+        kubeApiserverBurnrate: false
+        kubeApiserverHistogram: false
+        kubeApiserverSlos: false
         kubeProxy: false
         network: false
         windows: false
       disabled:
         Watchdog: true
         InfoInhibitor: true
+        PrometheusNotConnectedToAlertmanagers: true
         etcdMembersDown: true
         etcdInsufficientMembers: true
         etcdHighNumberOfLeaderChanges: true
@@ -47,21 +52,6 @@ spec:
         NodeNetworkReceiveErrs: true
         NodeNetworkTransmitErrs: true
         NodeCPUHighUsage: true
-      additionalRuleGroupAnnotations:
-        configReloaders: &runbook {runbook_url: https://github.com/mich-murphy/home-infra/blob/main/docs/runbooks/monitoring.md}
-        etcd: *runbook
-        general: *runbook
-        kubeApiserverSlos: *runbook
-        kubeControllerManager: *runbook
-        kubeSchedulerAlerting: *runbook
-        kubeStateMetrics: *runbook
-        kubernetesApps: *runbook
-        kubernetesResources: *runbook
-        kubernetesStorage: *runbook
-        kubernetesSystem: *runbook
-        nodeExporterAlerting: *runbook
-        prometheus: *runbook
-        prometheusOperator: *runbook
     kubelet:
       serviceMonitor:
         cAdvisorInterval: 60s
@@ -75,19 +65,14 @@ spec:
         metricRelabelings:
           - {sourceLabels: [__name__], regex: 'etcd_debugging_.*', action: drop}
     kubeControllerManager:
-      serviceMonitor:
-        https: true
+      enabled: false
     kubeScheduler:
-      serviceMonitor:
-        https: true
+      enabled: false
     kubeApiServer:
       serviceMonitor:
         metricRelabelings:
           - sourceLabels: [__name__]
-            regex: '(apiserver_request_body_size_bytes|apiserver_request_duration_seconds|apiserver_response_sizes|apiserver_watch_cache_read_wait_seconds|apiserver_watch_events_sizes|apiserver_watch_list_duration_seconds|etcd_request_duration_seconds)_bucket'
-            action: drop
-          - sourceLabels: [__name__, le]
-            regex: 'apiserver_request_sli_duration_seconds_bucket;(0\.15|0\.2|0\.3|0\.35|0\.4|0\.45|0\.6|0\.7|0\.8|0\.9|1\.25|1\.5|1\.75|2|3|3\.5|4|4\.5|6|7|8|9|15|20|40|45|50)(\.0)?'
+            regex: '(apiserver_request_body_size_bytes|apiserver_request_duration_seconds|apiserver_request_sli_duration_seconds|apiserver_response_sizes|apiserver_watch_cache_read_wait_seconds|apiserver_watch_events_sizes|apiserver_watch_list_duration_seconds|etcd_request_duration_seconds)_bucket'
             action: drop
 
     alertmanager:
@@ -186,15 +171,6 @@ spec:
         limits: {memory: 128Mi}
       rbac:
         extraRules:
-          - apiGroups: [source.toolkit.fluxcd.io]
-            resources: [gitrepositories, helmcharts, helmrepositories]
-            verbs: [list, watch]
-          - apiGroups: [kustomize.toolkit.fluxcd.io]
-            resources: [kustomizations]
-            verbs: [list, watch]
-          - apiGroups: [helm.toolkit.fluxcd.io]
-            resources: [helmreleases]
-            verbs: [list, watch]
           - apiGroups: [local.openebs.io]
             resources: [lvmnodes]
             verbs: [list, watch]
@@ -207,36 +183,6 @@ spec:
           kind: CustomResourceStateMetrics
           spec:
             resources:
-              - groupVersionKind: {group: source.toolkit.fluxcd.io, version: v1, kind: GitRepository}
-                metricNamePrefix: home_flux
-                labelsFromPath: &fluxLabels
-                  name: [metadata, name]
-                  namespace: [metadata, namespace]
-                metrics: &fluxReady
-                  - name: ready
-                    help: Flux Ready condition.
-                    each:
-                      type: StateSet
-                      stateSet:
-                        labelName: ready
-                        list: ["True", "False", "Unknown"]
-                        path: [status, conditions, "[type=Ready]", status]
-              - groupVersionKind: {group: source.toolkit.fluxcd.io, version: v1, kind: HelmChart}
-                metricNamePrefix: home_flux
-                labelsFromPath: *fluxLabels
-                metrics: *fluxReady
-              - groupVersionKind: {group: source.toolkit.fluxcd.io, version: v1, kind: HelmRepository}
-                metricNamePrefix: home_flux
-                labelsFromPath: *fluxLabels
-                metrics: *fluxReady
-              - groupVersionKind: {group: kustomize.toolkit.fluxcd.io, version: v1, kind: Kustomization}
-                metricNamePrefix: home_flux
-                labelsFromPath: *fluxLabels
-                metrics: *fluxReady
-              - groupVersionKind: {group: helm.toolkit.fluxcd.io, version: v2, kind: HelmRelease}
-                metricNamePrefix: home_flux
-                labelsFromPath: *fluxLabels
-                metrics: *fluxReady
               - groupVersionKind: {group: local.openebs.io, version: v1alpha1, kind: LVMNode}
                 metricNamePrefix: home_lvm
                 metrics:

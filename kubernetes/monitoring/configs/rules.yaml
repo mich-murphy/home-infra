@@ -7,14 +7,6 @@ spec:
   groups:
     - name: home-monitoring
       rules:
-        - alert: HomeNodeMemoryLow
-          expr: >-
-            node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 0.15
-          for: 10m
-          labels: {severity: warning}
-          annotations:
-            summary: Node memory is below the C3 headroom threshold.
-            runbook_url: &runbook https://github.com/mich-murphy/home-infra/blob/main/docs/runbooks/monitoring.md
         - alert: HomeLVMPoolFilling
           expr: >-
             label_replace(100 * (1 - max by(name) (home_lvm_thin_pool_free_bytes)
@@ -26,7 +18,7 @@ spec:
           labels: {severity: warning}
           annotations:
             summary: LVM thin-pool data or metadata exceeds 75%.
-            runbook_url: *runbook
+            runbook_url: &runbook https://github.com/mich-murphy/home-infra/blob/main/docs/runbooks/monitoring.md
         - alert: HomeLVMPoolMetricsMissing
           expr: >-
             (absent(home_lvm_thin_pool_free_bytes)
@@ -37,15 +29,6 @@ spec:
           annotations:
             summary: LVM thin-pool data or metadata metrics are missing.
             runbook_url: *runbook
-        - alert: HomeMetricsTargetDown
-          expr: >-
-            (up{namespace=~"monitoring|node-metrics|kube-system|flux-system|cert-manager|openebs"}
-              or up{job="apiserver"}) == 0
-          for: 10m
-          labels: {severity: warning}
-          annotations:
-            summary: A discovered platform metrics target is down.
-            runbook_url: *runbook
         - alert: HomeBackupUnhealthy
           expr: >-
             max by(namespace,name) (
@@ -53,12 +36,6 @@ spec:
                 or on(namespace,name) home_backup_created_timestamp_seconds) > 30 * 3600)
               or (home_backup_error{reason="Error"} == 1)
               or (home_backup_mover_result{result="Failed"} == 1)
-              or label_replace(
-                ((max_over_time(kube_job_status_failed{job_name=~"volsync-src-.+"}[10m]) >= 3)
-                  unless on(namespace,job_name) (max_over_time(kube_job_status_succeeded[10m]) > 0))
-                * on(namespace,job_name) group_left(owner_name)
-                  max_over_time(kube_job_owner{job_name=~"volsync-src-.+",owner_kind="ReplicationSource",owner_is_controller="true"}[10m]),
-                "name", "$1", "owner_name", "(.+)")
             )
           for: 5m
           labels: {severity: warning}
@@ -74,47 +51,11 @@ spec:
           annotations:
             summary: A cert-manager certificate expires within seven days.
             runbook_url: *runbook
-        - alert: HomeFluxReconcileFailed
+        - alert: HomeLogLinesLost
           expr: >-
-            home_flux_ready{ready="False"} == 1
-          for: 15m
+            sum by(reason) (increase(loki_discarded_samples_total[10m])) > 0
+            or sum by(reason) (increase(loki_write_dropped_entries_total[10m])) > 0
           labels: {severity: warning}
           annotations:
-            summary: A Flux resource has been Not Ready for 15 minutes.
-            runbook_url: *runbook
-        - alert: HomePodRestarts
-          expr: >-
-            increase(kube_pod_container_status_restarts_total[15m]) >= 3
-          for: 0m
-          labels: {severity: warning}
-          annotations:
-            summary: A container restarted at least three times in 15 minutes.
-            runbook_url: *runbook
-        - alert: HomeContainerOOMKilled
-          expr: >-
-            max by(namespace,pod,container) (
-              (increase(container_oom_events_total{container!="",container!="POD"}[10m]) > 0)
-              or (kube_pod_container_status_last_terminated_reason{reason="OOMKilled"} == 1
-                and on(namespace,pod,uid,container)
-                (time() - kube_pod_container_status_last_terminated_timestamp < 600
-                  and kube_pod_container_status_last_terminated_timestamp <= time()))
-            )
-          for: 0m
-          labels: {severity: warning}
-          annotations:
-            summary: A container was OOM-killed in the last 10 minutes.
-            runbook_url: *runbook
-        - alert: HomeMonitoringVolumeFilling
-          expr: >-
-            kubelet_volume_stats_available_bytes{namespace="monitoring"} / kubelet_volume_stats_capacity_bytes{namespace="monitoring"} < 0.25
-          for: 10m
-          labels: {severity: warning}
-          annotations:
-            summary: A monitoring PVC has less than 25% free.
-            runbook_url: *runbook
-        - alert: HomeLogLinesDiscarded
-          expr: sum by(reason) (increase(loki_discarded_samples_total[10m])) > 0
-          labels: {severity: warning}
-          annotations:
-            summary: Loki is discarding log lines.
+            summary: Loki is discarding log lines, or Alloy failed to deliver them.
             runbook_url: *runbook

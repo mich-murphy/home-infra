@@ -14,11 +14,7 @@ specs:
         toPorts:
           - ports:
               - {port: "2381", protocol: TCP}
-              - {port: "10257", protocol: TCP}
-              - {port: "10259", protocol: TCP}
               - {port: "9100", protocol: TCP}
-              - {port: "9962", protocol: TCP}
-              - {port: "9965", protocol: TCP}
   - endpointSelector:
       matchExpressions:
         - {key: k8s:io.kubernetes.pod.namespace, operator: NotIn, values: [monitoring]}
