@@ -1,0 +1,39 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: cert-manager
+  namespace: monitoring
+spec:
+  namespaceSelector:
+    matchNames: [cert-manager]
+  selector:
+    matchLabels: {app.kubernetes.io/component: controller}
+  podMetricsEndpoints:
+    - port: http-metrics
+      honorLabels: true
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: lvm
+  namespace: monitoring
+spec:
+  namespaceSelector:
+    matchNames: [openebs]
+  selector:
+    matchLabels: {name: openebs-lvm-node}
+  endpoints:
+    - port: metrics
+      metricRelabelings:
+        - {sourceLabels: [__name__], regex: 'lvm_lv_mda_used_percent', action: keep}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: loki
+  namespace: monitoring
+spec:
+  selector:
+    matchLabels: {app.kubernetes.io/name: loki}
+  podMetricsEndpoints:
+    - port: http-metrics

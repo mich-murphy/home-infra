@@ -15,7 +15,7 @@ apiVersion: v1alpha1
 kind: NetworkRuleConfig
 name: pods-to-node
 portSelector:
-  ports: [4244, 6443, 10250]
+  ports: [2381, 4244, 6443, 9100, 10250]
   protocol: tcp
 ingress:
   - subnet: 10.244.0.0/16

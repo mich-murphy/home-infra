@@ -1,0 +1,110 @@
+rule_files: [rules.yaml]
+evaluation_interval: 1m
+tests:
+  - name: firing and healthy series
+    interval: 1m
+    input_series:
+      - {series: 'home_lvm_thin_pool_size_bytes{name="pool"}', values: '100+0x20'}
+      - {series: 'home_lvm_thin_pool_free_bytes{name="pool"}', values: '24+0x20'}
+      - {series: 'home_lvm_thin_pool_size_bytes{name="boundary"}', values: '100+0x20'}
+      - {series: 'home_lvm_thin_pool_free_bytes{name="boundary"}', values: '25+0x20'}
+      - {series: 'lvm_lv_mda_used_percent{vg="app-storage",segtype="thin-pool",name="pool"}', values: '85+0x20'}
+      - {series: 'lvm_lv_mda_used_percent{vg="app-storage",segtype="thin",name="volume"}', values: '99+0x20'}
+      - {series: 'certmanager_certificate_expiration_timestamp_seconds{namespace="apps",name="expiring"}', values: '600000+0x20'}
+      - {series: 'certmanager_certificate_expiration_timestamp_seconds{namespace="apps",name="unissued"}', values: '0+0x20'}
+      - {series: 'certmanager_certificate_expiration_timestamp_seconds{namespace="apps",name="healthy"}', values: '800000+0x20'}
+      - {series: 'loki_discarded_samples_total{reason="rate_limited",tenant="fake"}', values: '0+2x20'}
+      - {series: 'loki_discarded_samples_total{reason="stream_limit",tenant="fake"}', values: '9+0x20'}
+      - {series: 'loki_write_dropped_entries_total{reason="ingester_error"}', values: '0+1x20'}
+      - {series: 'loki_write_dropped_entries_total{reason="queue_is_full"}', values: '0+0x20'}
+    alert_rule_test:
+      - {eval_time: 4m, alertname: HomeLVMPoolFilling, exp_alerts: []}
+      - {eval_time: 14m, alertname: HomeCertificateExpiring, exp_alerts: []}
+      - {eval_time: 0m, alertname: HomeLogLinesLost, exp_alerts: []}
+      - eval_time: 20m
+        alertname: HomeLVMPoolFilling
+        exp_alerts:
+          - exp_labels: {name: pool, severity: warning, usage: data}
+            exp_annotations: &lvm {summary: LVM thin-pool data or metadata exceeds 75%., runbook_url: &runbook https://github.com/mich-murphy/home-infra/blob/main/docs/runbooks/monitoring.md}
+          - exp_labels: {name: pool, severity: warning, usage: metadata}
+            exp_annotations: *lvm
+      - eval_time: 20m
+        alertname: HomeCertificateExpiring
+        exp_alerts:
+          - exp_labels: {namespace: apps, name: expiring, severity: warning}
+            exp_annotations: {summary: A cert-manager certificate expires within seven days., runbook_url: *runbook}
+      - eval_time: 20m
+        alertname: HomeLogLinesLost
+        exp_alerts:
+          - exp_labels: {reason: rate_limited, severity: warning}
+            exp_annotations: &logs {summary: "Loki is discarding log lines, or Alloy failed to deliver them.", runbook_url: *runbook}
+          - exp_labels: {reason: ingester_error, severity: warning}
+            exp_annotations: *logs
+  - name: backup age
+    interval: 1m
+    input_series:
+      - {series: 'home_backup_last_success_timestamp_seconds{namespace="apps",name="aged"}', values: '600+0x1860'}
+      - {series: 'home_backup_error{namespace="apps",name="aged",reason="Error"}', values: '0+0x1860'}
+      - {series: 'home_backup_created_timestamp_seconds{namespace="apps",name="never-ran"}', values: '1+0x1860'}
+      - {series: 'home_backup_created_timestamp_seconds{namespace="apps",name="recent"}', values: '1+0x1860'}
+      - {series: 'home_backup_last_success_timestamp_seconds{namespace="apps",name="recent"}', values: '0+60x1860'}
+      - {series: 'home_backup_error{namespace="apps",name="recent",reason="Error"}', values: '0+0x1860'}
+      - {series: 'home_backup_last_success_timestamp_seconds{namespace="apps",name="failed"}', values: '0+60x1860'}
+      - {series: 'home_backup_error{namespace="apps",name="failed",reason="Error"}', values: '1+0x1860'}
+    alert_rule_test:
+      - {eval_time: 4m, alertname: HomeBackupUnhealthy, exp_alerts: []}
+      - eval_time: 30h
+        alertname: HomeBackupUnhealthy
+        exp_alerts:
+          - exp_labels: {namespace: apps, name: failed, severity: warning}
+            exp_annotations: &backup {summary: A VolSync source failed or has not succeeded in 30 hours., runbook_url: *runbook}
+      - eval_time: 31h
+        alertname: HomeBackupUnhealthy
+        exp_alerts:
+          - exp_labels: {namespace: apps, name: aged, severity: warning}
+            exp_annotations: *backup
+          - exp_labels: {namespace: apps, name: never-ran, severity: warning}
+            exp_annotations: *backup
+          - exp_labels: {namespace: apps, name: failed, severity: warning}
+            exp_annotations: *backup
+  - name: failed backup clears after a success
+    interval: 1m
+    input_series:
+      - {series: 'home_backup_last_success_timestamp_seconds{namespace="apps",name="terminal"}', values: '60+0x20'}
+      - {series: 'home_backup_mover_result{namespace="apps",name="terminal",result="Failed"}', values: '1+0x7 0+0x12'}
+      - {series: 'home_backup_mover_result{namespace="apps",name="terminal",result="Successful"}', values: '0+0x7 1+0x12'}
+    alert_rule_test:
+      - {eval_time: 4m, alertname: HomeBackupUnhealthy, exp_alerts: []}
+      - eval_time: 6m
+        alertname: HomeBackupUnhealthy
+        exp_alerts:
+          - exp_labels: {namespace: apps, name: terminal, severity: warning}
+            exp_annotations: *backup
+      - {eval_time: 13m, alertname: HomeBackupUnhealthy, exp_alerts: []}
+  - name: missing pool metrics
+    interval: 1m
+    input_series:
+      - {series: 'kube_persistentvolumeclaim_status_phase{namespace="openebs",persistentvolumeclaim="thin-pool-size",phase="Bound"}', values: '1+0x1530'}
+      - {series: 'home_lvm_thin_pool_free_bytes{name="pool"}', values: '95+0x4 stale _x15 95+0x1510'}
+      - {series: 'home_lvm_thin_pool_size_bytes{name="pool"}', values: '100+0x1530'}
+      - {series: 'lvm_lv_mda_used_percent{vg="app-storage",segtype="thin-pool",name="pool"}', values: '80+0x60 stale'}
+      - {series: 'lvm_lv_mda_used_percent{vg="other",segtype="thin-pool",name="pool"}', values: '5+0x1530'}
+    alert_rule_test:
+      - {eval_time: 19m, alertname: HomeLVMPoolMetricsMissing, exp_alerts: []}
+      - eval_time: 20m
+        alertname: HomeLVMPoolMetricsMissing
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations: &missingPool {summary: LVM thin-pool data or metadata metrics are missing., runbook_url: *runbook}
+      - {eval_time: 22m, alertname: HomeLVMPoolMetricsMissing, exp_alerts: []}
+      - eval_time: 12h
+        alertname: HomeLVMPoolFilling
+        exp_alerts:
+          - exp_labels: {name: pool, severity: warning, usage: metadata}
+            exp_annotations: *lvm
+      - {eval_time: 25h10m, alertname: HomeLVMPoolMetricsMissing, exp_alerts: []}
+      - eval_time: 25h20m
+        alertname: HomeLVMPoolMetricsMissing
+        exp_alerts:
+          - exp_labels: {vg: app-storage, segtype: thin-pool, severity: warning}
+            exp_annotations: *missingPool

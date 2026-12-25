@@ -1,0 +1,241 @@
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata:
+  name: metrics
+  namespace: monitoring
+spec:
+  interval: 30m
+  url: https://prometheus-community.github.io/helm-charts
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: metrics
+  namespace: monitoring
+spec:
+  interval: 30m
+  releaseName: metrics
+  chart:
+    spec:
+      chart: kube-prometheus-stack
+      version: "96.9.5"
+      sourceRef:
+        kind: HelmRepository
+        name: metrics
+  install:
+    crds: Create
+  upgrade:
+    crds: CreateReplace
+  driftDetection:
+    mode: enabled
+  values:
+    defaultRules:
+      rules:
+        alertmanager: false
+        kubeApiserverAvailability: false
+        kubeApiserverBurnrate: false
+        kubeApiserverHistogram: false
+        kubeApiserverSlos: false
+        kubeProxy: false
+        network: false
+        windows: false
+      disabled:
+        Watchdog: true
+        InfoInhibitor: true
+        PrometheusNotConnectedToAlertmanagers: true
+        etcdMembersDown: true
+        etcdInsufficientMembers: true
+        etcdHighNumberOfLeaderChanges: true
+        etcdMemberCommunicationSlow: true
+        KubeDaemonSetMisScheduled: true
+        KubeAggregatedAPIErrors: true
+        NodeNetworkReceiveErrs: true
+        NodeNetworkTransmitErrs: true
+        NodeCPUHighUsage: true
+    kubelet:
+      serviceMonitor:
+        cAdvisorInterval: 60s
+    kubeProxy:
+      enabled: false
+    kubeEtcd:
+      endpoints: [10.77.20.20]
+      serviceMonitor:
+        scrapeClass: node-metrics
+        authorization: null
+        metricRelabelings:
+          - {sourceLabels: [__name__], regex: 'etcd_debugging_.*', action: drop}
+    kubeControllerManager:
+      enabled: false
+    kubeScheduler:
+      enabled: false
+    kubeApiServer:
+      serviceMonitor:
+        metricRelabelings:
+          - sourceLabels: [__name__]
+            regex: '(apiserver_request_body_size_bytes|apiserver_request_duration_seconds|apiserver_request_sli_duration_seconds|apiserver_response_sizes|apiserver_watch_cache_read_wait_seconds|apiserver_watch_events_sizes|apiserver_watch_list_duration_seconds|etcd_request_duration_seconds)_bucket'
+            action: drop
+
+    alertmanager:
+      enabled: false
+    grafana:
+      replicas: 1
+      deploymentStrategy:
+        type: Recreate
+      rbac:
+        namespaced: true
+      admin:
+        existingSecret: grafana-admin
+        userKey: grafana-admin-user
+        passwordKey: grafana-admin-password
+      persistence:
+        enabled: true
+        storageClassName: app-lvm
+        size: 1Gi
+        annotations: {helm.sh/resource-policy: keep}
+      initChownData:
+        enabled: false
+      testFramework:
+        enabled: false
+      resources:
+        requests: {cpu: 40m, memory: 256Mi}
+        limits: {memory: 448Mi}
+      sidecar:
+        useUniqueHealthPorts: true
+        resources:
+          requests: {cpu: 5m, memory: 80Mi}
+          limits: {memory: 160Mi}
+        dashboards:
+          resource: configmap
+          searchNamespace: monitoring
+        datasources:
+          resource: configmap
+          alertmanager:
+            enabled: false
+          searchNamespace: monitoring
+      additionalDataSources:
+        - name: Loki
+          uid: loki
+          type: loki
+          access: proxy
+          url: http://loki.monitoring.svc:3100
+    prometheusOperator:
+      resources:
+        requests: {cpu: 30m, memory: 96Mi}
+        limits: {memory: 192Mi}
+      admissionWebhooks:
+        patch:
+          resources:
+            requests: {cpu: 10m, memory: 24Mi}
+            limits: {memory: 64Mi}
+      prometheusConfigReloader:
+        resources:
+          requests: {cpu: 5m, memory: 24Mi}
+          limits: {memory: 48Mi}
+    prometheus:
+      serviceAccount:
+        name: home-prometheus
+        createTokenSecret: false
+      controlPlaneScrapeClass:
+        enabled: true
+      prometheusSpec:
+        replicas: 1
+        scrapeInterval: 60s
+        evaluationInterval: 60s
+        retention: 7d
+        retentionSize: 2GB
+        enforcedSampleLimit: 20000
+        scrapeClasses:
+          - name: node-metrics
+        podMonitorSelectorNilUsesHelmValues: false
+        serviceMonitorSelectorNilUsesHelmValues: false
+        ruleSelectorNilUsesHelmValues: false
+        resources:
+          requests: {cpu: 120m, memory: 480Mi}
+          limits: {memory: 896Mi}
+        storageSpec:
+          volumeClaimTemplate:
+            spec:
+              storageClassName: app-lvm
+              accessModes: [ReadWriteOnce]
+              resources:
+                requests: {storage: 4Gi}
+    prometheus-node-exporter:
+      namespaceOverride: node-metrics
+      resources:
+        requests: {cpu: 15m, memory: 32Mi}
+        limits: {memory: 64Mi}
+    kube-state-metrics:
+      collectorsExclude: [secrets]
+      resources:
+        requests: {cpu: 20m, memory: 64Mi}
+        limits: {memory: 128Mi}
+      rbac:
+        extraRules:
+          - apiGroups: [local.openebs.io]
+            resources: [lvmnodes]
+            verbs: [list, watch]
+          - apiGroups: [volsync.backube]
+            resources: [replicationsources]
+            verbs: [list, watch]
+      customResourceState:
+        enabled: true
+        config:
+          kind: CustomResourceStateMetrics
+          spec:
+            resources:
+              - groupVersionKind: {group: local.openebs.io, version: v1alpha1, kind: LVMNode}
+                metricNamePrefix: home_lvm
+                metrics:
+                  - name: thin_pool_size_bytes
+                    help: Size of the app storage thin pool.
+                    each:
+                      type: Gauge
+                      gauge:
+                        path: &thinPools [volumeGroups, "[name=app-storage]", thinPools]
+                        labelsFromPath: {name: [name]}
+                        valueFrom: [size]
+                  - name: thin_pool_free_bytes
+                    help: Free data space in the app storage thin pool.
+                    each:
+                      type: Gauge
+                      gauge:
+                        path: *thinPools
+                        labelsFromPath: {name: [name]}
+                        valueFrom: [free]
+              - groupVersionKind: {group: volsync.backube, version: v1alpha1, kind: ReplicationSource}
+                metricNamePrefix: home_backup
+                labelsFromPath:
+                  name: [metadata, name]
+                  namespace: [metadata, namespace]
+                metrics:
+                  - name: created_timestamp_seconds
+                    help: Creation time of a ReplicationSource.
+                    each:
+                      type: Gauge
+                      gauge:
+                        path: [metadata, creationTimestamp]
+                    errorLogV: 10
+                  - name: last_success_timestamp_seconds
+                    help: Last successful ReplicationSource sync time.
+                    each:
+                      type: Gauge
+                      gauge:
+                        path: [status, lastSyncTime]
+                    errorLogV: 10
+                  - name: error
+                    help: VolSync Synchronizing condition reason.
+                    each:
+                      type: StateSet
+                      stateSet:
+                        labelName: reason
+                        list: [Error]
+                        path: [status, conditions, "[type=Synchronizing]", reason]
+                  - name: mover_result
+                    help: Latest VolSync mover result.
+                    each:
+                      type: StateSet
+                      stateSet:
+                        labelName: result
+                        list: [Failed, Successful]
+                        path: [status, latestMoverStatus, result]
+                    errorLogV: 10

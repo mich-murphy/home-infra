@@ -122,16 +122,21 @@ jobs:
               --kube-version 1.36.8 --api-versions gateway.networking.k8s.io/v1/GatewayClass --values - |
             validate_piped
           validate kubernetes/apps/storage-trial/*.yaml
-          for release in kubernetes/infrastructure/controllers/platform/*.yaml; do
+          for release in kubernetes/infrastructure/controllers/platform/*.yaml kubernetes/monitoring/controllers/*.yaml; do
             [[ "${release##*/}" == kustomization.yaml ]] && continue
             chart=$(yq -N 'select(.kind == "HelmRelease") | .spec.chart.spec.chart' "${release}")
             version=$(yq -N 'select(.kind == "HelmRelease") | .spec.chart.spec.version' "${release}")
             namespace=$(yq -N 'select(.kind == "HelmRelease") | .metadata.namespace' "${release}")
+            name=$(yq -N 'select(.kind == "HelmRelease") | .spec.releaseName' "${release}")
             repo=$(yq -N 'select(.kind == "HelmRepository") | .spec.url' "${release}")
             yq 'select(.kind == "HelmRelease") | .spec.values' "${release}" |
-              helm template "${chart}" "${chart}" --repo "${repo}" --namespace "${namespace}" \
+              helm template "${name}" "${chart}" --repo "${repo}" --namespace "${namespace}" \
                 --version "${version}" --kube-version 1.36.8 --include-crds --values - | validate_piped
           done
+          yq '.spec' kubernetes/monitoring/configs/rules.yaml > "$work/rules.yaml"
+          cp tests/monitoring/rules.test.yaml "$work/"
+          promtool check rules "$work/rules.yaml"
+          promtool test rules "$work/rules.test.yaml"
           SCRIPT
       - name: Render Compose files
         if: inputs.check == 'docker'

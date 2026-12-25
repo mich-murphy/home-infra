@@ -1,0 +1,34 @@
+# Home monitoring alerts
+
+Alerts show in Grafana, and nothing sends them to you. Most come from
+kube-prometheus-stack and link to the
+[upstream runbooks](https://runbooks.prometheus-operator.dev/). The alerts below are the
+ones this repo adds, because the stock set doesn't cover them.
+
+If something looks wrong but no alert is firing, check Prometheus Targets. A target that
+is missing altogether raises no alert.
+
+| Alert | Check and respond |
+| --- | --- |
+| HomeLVMPoolFilling | Check data and metadata with `lvs` in the OpenEBS node plugin container. Free space inside a volume isn't free space in the pool. Stop new writers and snapshots until there's room. |
+| HomeLVMPoolMetricsMissing | Look for a leftover `VolumeSnapshot` first. OpenEBS LVM 1.10.1 [exports no volume metrics][lvm-collector] while any snapshot exists. |
+| HomeBackupUnhealthy | Read the `ReplicationSource` conditions, then the mover Job's logs. Fix the cause, run the backup again, and restore from it. A deleted `ReplicationSource` raises no alert. |
+| HomeCertificateExpiring | Check the certificate's issuer, order, and challenge. To see what a client receives, run `openssl s_client -connect <address>:443 -servername <name>`. |
+| HomeLogLinesLost | The `reason` label says why. Find the noisy source before raising a limit. |
+
+These problems raise no alert here:
+
+- **A failed Flux deployment:** run `flux get all -A` after each merge.
+- **A dead server:** nothing outside the cluster watches it.
+- **Logs written while Alloy restarts:** some can be missed or repeated, because Alloy keeps
+  its read positions in temporary storage.
+
+## Disk speed during a backup
+
+Graph this while a real backup runs. It must stay below 0.010 seconds:
+
+```promql
+histogram_quantile(0.99, sum by (le) (rate(etcd_disk_wal_fsync_duration_seconds_bucket[5m])))
+```
+
+[lvm-collector]: https://github.com/openebs/lvm-localpv/blob/v1.10.1/pkg/collector/lv_collector.go

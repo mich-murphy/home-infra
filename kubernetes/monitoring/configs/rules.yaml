@@ -1,0 +1,61 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: home-monitoring
+  namespace: monitoring
+spec:
+  groups:
+    - name: home-monitoring
+      rules:
+        - alert: HomeLVMPoolFilling
+          expr: >-
+            label_replace(100 * (1 - max by(name) (home_lvm_thin_pool_free_bytes)
+              / max by(name) (home_lvm_thin_pool_size_bytes)), "usage", "data", "", "") > 75
+            or label_replace(max by(name)
+              (last_over_time(lvm_lv_mda_used_percent{vg="app-storage",segtype="thin-pool"}[1d])),
+              "usage", "metadata", "", "") > 75
+          for: 5m
+          labels: {severity: warning}
+          annotations:
+            summary: LVM thin-pool data or metadata exceeds 75%.
+            runbook_url: &runbook https://github.com/mich-murphy/home-infra/blob/main/docs/runbooks/monitoring.md
+        - alert: HomeLVMPoolMetricsMissing
+          expr: >-
+            (absent(home_lvm_thin_pool_free_bytes)
+              or absent_over_time(lvm_lv_mda_used_percent{vg="app-storage",segtype="thin-pool"}[1d]))
+            and on() (kube_persistentvolumeclaim_status_phase{namespace="openebs",persistentvolumeclaim="thin-pool-size",phase="Bound"} == 1)
+          for: 15m
+          labels: {severity: warning}
+          annotations:
+            summary: LVM thin-pool data or metadata metrics are missing.
+            runbook_url: *runbook
+        - alert: HomeBackupUnhealthy
+          expr: >-
+            max by(namespace,name) (
+              (time() - (home_backup_last_success_timestamp_seconds
+                or on(namespace,name) home_backup_created_timestamp_seconds) > 30 * 3600)
+              or (home_backup_error{reason="Error"} == 1)
+              or (home_backup_mover_result{result="Failed"} == 1)
+            )
+          for: 5m
+          labels: {severity: warning}
+          annotations:
+            summary: A VolSync source failed or has not succeeded in 30 hours.
+            runbook_url: *runbook
+        - alert: HomeCertificateExpiring
+          expr: >-
+            (certmanager_certificate_expiration_timestamp_seconds > 0)
+            and (certmanager_certificate_expiration_timestamp_seconds - time() < 7 * 86400)
+          for: 15m
+          labels: {severity: warning}
+          annotations:
+            summary: A cert-manager certificate expires within seven days.
+            runbook_url: *runbook
+        - alert: HomeLogLinesLost
+          expr: >-
+            sum by(reason) (increase(loki_discarded_samples_total[10m])) > 0
+            or sum by(reason) (increase(loki_write_dropped_entries_total[10m])) > 0
+          labels: {severity: warning}
+          annotations:
+            summary: Loki is discarding log lines, or Alloy failed to deliver them.
+            runbook_url: *runbook

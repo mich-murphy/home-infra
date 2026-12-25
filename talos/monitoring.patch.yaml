@@ -1,0 +1,4 @@
+apiVersion: v1alpha1
+kind: EtcdMemberConfig
+extraArgs:
+  listen-metrics-urls: http://10.77.20.20:2381
