@@ -15,6 +15,7 @@ tests:
       - {series: 'certmanager_certificate_expiration_timestamp_seconds{namespace="apps",name="healthy"}', values: '800000+0x20'}
       - {series: 'loki_discarded_samples_total{reason="rate_limited",tenant="fake"}', values: '0+2x20'}
       - {series: 'loki_discarded_samples_total{reason="stream_limit",tenant="fake"}', values: '9+0x20'}
+      - {series: 'loki_discarded_samples_total{reason="too_far_behind",tenant="fake"}', values: '0+2x20'}
       - {series: 'loki_write_dropped_entries_total{reason="ingester_error"}', values: '0+1x20'}
       - {series: 'loki_write_dropped_entries_total{reason="queue_is_full"}', values: '0+0x20'}
     alert_rule_test:
@@ -36,7 +37,7 @@ tests:
       - eval_time: 20m
         alertname: HomeLogLinesLost
         exp_alerts:
-          - exp_labels: {reason: rate_limited, severity: warning}
+          - exp_labels: {reason: too_far_behind, severity: warning}
             exp_annotations: &logs {summary: "Loki is discarding log lines, or Alloy failed to deliver them.", runbook_url: *runbook}
           - exp_labels: {reason: ingester_error, severity: warning}
             exp_annotations: *logs

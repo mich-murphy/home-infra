@@ -187,12 +187,10 @@ source/interface/port permits ahead of those drops, then the five static host
 routes via Talos. Neither the default-drop recovery flag nor enabling DNS
 permits other sources to reach the gateway addresses.
 
-Set `routeros_enable_gateway_test_dns` as well to add the three exact test A
-records. KDS keeps its filtered resolver
-and does not use these records. When an app moves, take its name out of
-`routeros_docker_app_names` and add it to `routeros_gateway_apps` with its gateway
-address name from `network/inventory.yaml`. Those records exist only while the
-gateway flag is on.
-Run reconciliation with both flags off to remove the test records, routes and
+KDS keeps its filtered resolver and does not use these records. When an app moves,
+take its name out of `routeros_docker_app_names` and add it to
+`routeros_gateway_apps` with its gateway address name from `network/inventory.yaml`. Those records exist only while the
+gateway flag is on. Records last 5 minutes, so clients follow a move quickly.
+Run reconciliation with the flag off to remove the gateway records, routes and
 permits and keep the explicit drops. Check for stale connection tracking and
 unmanaged rules, routes or DNS records before opening or reopening access.

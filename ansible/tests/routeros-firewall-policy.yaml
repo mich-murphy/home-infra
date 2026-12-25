@@ -138,17 +138,16 @@
         that:
           - _routeros_forward_policy == strict_forward_policy[:-1]
 
-    - name: Keep routes and test DNS off by default
+    - name: Keep gateway routes and DNS off by default
       ansible.builtin.assert:
         that:
           - _routeros_gateway_routes == []
           - _routeros_local_dns_records | map(attribute='address') | unique == [network.infrastructure.docker_host]
           - _routeros_forward_policy | selectattr('comment', 'search', ' -> cluster gateway ') | list | length == 0
 
-    - name: Stage the gateways and test DNS
+    - name: Stage the gateways
       ansible.builtin.set_fact:
         routeros_enable_cluster_gateways: true
-        routeros_enable_gateway_test_dns: true
 
     - name: Derive policy with gateways enabled and default drop still off
       ansible.builtin.include_tasks: ../roles/routeros/tasks/firewall-policy.yaml
@@ -160,10 +159,9 @@
           - _routeros_gateway_routes | map(attribute='gateway') | unique == [network.infrastructure.talos]
           - _routeros_gateway_routes | map(attribute='routing-table') | unique == ['main']
           - _routeros_gateway_routes | map(attribute='disabled') | unique == [false]
-          - _routeros_local_dns_records[:3] | map(attribute='name') | list == ['gateway-test-home.local.elmurphy.com', 'gateway-test-media.local.elmurphy.com', 'gateway-test-admin.local.elmurphy.com']
-          - _routeros_local_dns_records[:3] | map(attribute='address') | list == ['10.77.80.10', '10.77.80.20', '10.77.80.30']
-          - _routeros_local_dns_records[3:-1] | map(attribute='address') | unique == [network.infrastructure.docker_host]
-          - _routeros_local_dns_records[3:-1] | length == routeros_docker_app_names | length
+          - _routeros_local_dns_records | map(attribute='ttl') | unique == ['5m']
+          - _routeros_local_dns_records[:-1] | map(attribute='address') | unique == [network.infrastructure.docker_host]
+          - _routeros_local_dns_records[:-1] | length == routeros_docker_app_names | length
           - _routeros_local_dns_records[-1].name == 'grafana.local.elmurphy.com'
           - _routeros_local_dns_records[-1].address == '10.77.80.30'
 

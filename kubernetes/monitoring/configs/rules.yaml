@@ -53,7 +53,7 @@ spec:
             runbook_url: *runbook
         - alert: HomeLogLinesLost
           expr: >-
-            sum by(reason) (increase(loki_discarded_samples_total[10m])) > 0
+            sum by(reason) (increase(loki_discarded_samples_total{reason!="rate_limited"}[10m])) > 0
             or sum by(reason) (increase(loki_write_dropped_entries_total[10m])) > 0
           labels: {severity: warning}
           annotations:
