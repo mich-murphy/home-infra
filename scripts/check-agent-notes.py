@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reject dated reminders in agent instruction files."""
+"""Reject dated reminders in agent instructions and dated progress logs in Markdown docs."""
 
 from __future__ import annotations
 
@@ -13,10 +13,15 @@ import tempfile
 AGENT_BASENAMES = frozenset({"AGENTS.md", "CLAUDE.md", "GEMINI.md"})
 AGENT_PREFIXES = (".agents/", ".cursor/rules/")
 AGENT_EXACT_PATHS = frozenset({".github/copilot-instructions.md"})
+MARKDOWN_SUFFIXES = frozenset({".md", ".markdown"})
 
 ERROR_TEMPLATE = (
     "{path}:{line}: dated reminder in agent instructions; "
     "move it to a GitHub issue and link the issue instead"
+)
+PROGRESS_LOG_ERROR_TEMPLATE = (
+    "{path}:{line}: dated progress log in Markdown doc; "
+    "move progress to a GitHub issue and link the issue instead"
 )
 
 YEAR_PAT = r"(?:19|20|21)\d{2}"
@@ -33,6 +38,41 @@ WRITTEN_DATE_PAT = (
 )
 DATE_PAT = rf"(?:{ISO_DATE_PAT}|{WRITTEN_DATE_PAT})"
 DATE_RE = re.compile(DATE_PAT, re.IGNORECASE)
+SHORT_WRITTEN_DATE_PAT = (
+    rf"\b(?:{DAY_PAT}\s+{MONTH_PAT}|{MONTH_PAT}\s+{DAY_PAT})\b"
+)
+ANY_DATE_PAT = rf"(?:{DATE_PAT}|{SHORT_WRITTEN_DATE_PAT})"
+
+LAST_UPDATED_RE = re.compile(
+    rf"\blast\s+updated[*_`]*\s*(?:[:—–-][*_`]*\s*|\s+[*_`]*)"
+    rf"(?:(?:on|as\s+of)\s+[*_`]*)?{ANY_DATE_PAT}",
+    re.IGNORECASE,
+)
+
+UPDATED_STAMP_LINE_RE = re.compile(
+    rf"^[ \t]*(?:>[ \t]*)*(?:[-*+]\s+)?[*_`]*updated[*_`]*\s*"
+    rf"(?:[:—–-][*_`]*\s*|on\s+[*_`]*)"
+    rf"{ANY_DATE_PAT}",
+    re.IGNORECASE,
+)
+
+DATED_STATUS_LINE_RE = re.compile(
+    rf"^[ \t]*(?:>[ \t]*)*(?:#{{1,6}}\s+|[-*+]\s+)?[*_`]*"
+    rf"(?:(?:current\s+)?(?:status|progress(?:\s+log)?)|where\s+things\s+stand)"
+    rf"[*_`]*(?:\s*\(\s*|\s+(?:as\s+of|on)\s+|\s*[:—–-][*_`]*\s*(?:as\s+of\s+)?)"
+    rf"[*_`]*{ANY_DATE_PAT}",
+    re.IGNORECASE,
+)
+
+PROGRESS_UPDATE_INSTRUCTION_RE = re.compile(
+    r"\b(?:update|keep)\s+this\s+"
+    r"(?:section|table|log|status|list|checklist|tracker|progress|summary|doc(?:ument)?|page)"
+    r"(?:\s+up\s+to\s+date)?"
+    r"\s+(?:whenever|each\s+time|every\s+time|after\s+each\b"
+    r"|as\s+(?:each|steps?|phases?|tasks?|work|progress)\b"
+    r"|when\s+(?:a|each)\s+(?:step|phase|task|milestone|wave|item|pr|pull\s+request)\b)",
+    re.IGNORECASE,
+)
 
 TODO_WORD = "TO" + "DO"
 FIXME_WORD = "FIX" + "ME"
@@ -53,6 +93,7 @@ REMINDER_CUE_RE = re.compile(
 LIST_ITEM_RE = re.compile(r"^([ \t]*)(?:[-*+]|\d+[.)])\s+")
 HEADING_RE = re.compile(r"^[ \t]*#{1,6}(?:\s|$)")
 FENCE_RE = re.compile(r"^[ \t]*(?:`{3,}|~{3,})")
+OPENING_FENCE_RE = re.compile(r"^[ \t]*(`{3,}|~{3,})")
 
 
 def is_agent_instruction_file(rel: str) -> bool:
@@ -60,6 +101,11 @@ def is_agent_instruction_file(rel: str) -> bool:
     if normalized in AGENT_EXACT_PATHS or normalized.startswith(AGENT_PREFIXES):
         return True
     return pathlib.PurePosixPath(normalized).name in AGENT_BASENAMES
+
+
+def is_markdown_file(rel: str) -> bool:
+    normalized = rel.replace("\\", "/")
+    return pathlib.PurePosixPath(normalized).suffix.lower() in MARKDOWN_SUFFIXES
 
 
 def is_dated_reminder(text: str) -> bool:
@@ -70,6 +116,15 @@ def is_dated_reminder(text: str) -> bool:
     if TEMPORAL_CUE_DATE_RE.search(text):
         return True
     return bool(REMINDER_CUE_RE.search(text))
+
+
+def is_dated_progress_log(text: str) -> bool:
+    return bool(
+        LAST_UPDATED_RE.search(text)
+        or UPDATED_STAMP_LINE_RE.search(text)
+        or DATED_STATUS_LINE_RE.search(text)
+        or PROGRESS_UPDATE_INSTRUCTION_RE.search(text)
+    )
 
 
 def leading_indent(line: str) -> int:
@@ -161,6 +216,77 @@ def scan_content(rel: str, content: str) -> list[str]:
     return errors
 
 
+def scan_progress_log_content(rel: str, content: str) -> list[str]:
+    errors: list[str] = []
+    lines = content.splitlines()
+    para_lines: list[tuple[int, str]] = []
+    fence_char: str | None = None
+    fence_len: int = 0
+
+    def flush_paragraph() -> None:
+        nonlocal para_lines
+        if not para_lines:
+            return
+        matched_single = False
+        for lineno, text in para_lines:
+            if is_dated_progress_log(text):
+                errors.append(
+                    PROGRESS_LOG_ERROR_TEMPLATE.format(path=rel, line=lineno)
+                )
+                matched_single = True
+        if not matched_single and len(para_lines) > 1:
+            joined = " ".join(text.strip() for _, text in para_lines if text.strip())
+            if is_dated_progress_log(joined):
+                errors.append(
+                    PROGRESS_LOG_ERROR_TEMPLATE.format(
+                        path=rel, line=para_lines[0][0]
+                    )
+                )
+        para_lines = []
+
+    for idx, line in enumerate(lines):
+        lineno = idx + 1
+        fence_match = OPENING_FENCE_RE.match(line)
+        if fence_char is not None:
+            if (
+                fence_match
+                and fence_match.group(1)[0] == fence_char
+                and len(fence_match.group(1)) >= fence_len
+                and line[fence_match.end():].strip() == ""
+            ):
+                fence_char = None
+                fence_len = 0
+            continue
+        if fence_match:
+            flush_paragraph()
+            fence_char = fence_match.group(1)[0]
+            fence_len = len(fence_match.group(1))
+            continue
+
+        stripped = line.strip()
+        if not stripped:
+            flush_paragraph()
+            continue
+
+        if HEADING_RE.match(line) or stripped.startswith("|"):
+            flush_paragraph()
+            if is_dated_progress_log(line):
+                errors.append(
+                    PROGRESS_LOG_ERROR_TEMPLATE.format(path=rel, line=lineno)
+                )
+            continue
+
+        if LIST_ITEM_RE.match(line):
+            flush_paragraph()
+            para_lines.append((lineno, line))
+            continue
+
+        para_lines.append((lineno, line))
+
+    flush_paragraph()
+    return errors
+
+
 def list_tracked_files(root: pathlib.Path) -> list[str]:
     output = subprocess.check_output(
         ["git", "-C", str(root), "ls-files", "-z"],
@@ -172,7 +298,9 @@ def list_tracked_files(root: pathlib.Path) -> list[str]:
 def check_repo(root: pathlib.Path) -> list[str]:
     errors: list[str] = []
     for rel in sorted(list_tracked_files(root)):
-        if not is_agent_instruction_file(rel):
+        check_agent = is_agent_instruction_file(rel)
+        check_markdown = is_markdown_file(rel)
+        if not (check_agent or check_markdown):
             continue
         file_path = root / rel
         if not file_path.is_file():
@@ -181,7 +309,10 @@ def check_repo(root: pathlib.Path) -> list[str]:
             content = file_path.read_text(encoding="utf-8")
         except UnicodeDecodeError:
             continue
-        errors.extend(scan_content(rel, content))
+        if check_agent:
+            errors.extend(scan_content(rel, content))
+        if check_markdown:
+            errors.extend(scan_progress_log_content(rel, content))
     return errors
 
 
@@ -230,6 +361,50 @@ FIXTURE_A18F3A14 = """\
   3. After the upgrade is confirmed, update `docs/truenas-storage.md` with the
      new TrueNAS version and delete this note. If it's the last note, delete
      this file.
+"""
+
+
+FIXTURE_CFBADEA3 = """\
+# Kubernetes migration design
+
+## Where things stand
+
+Last updated on 2026-12-25. Update this section whenever a step finishes.
+
+| Part | State |
+| --- | --- |
+| Cluster | VM 103 was built and Flux runs it from `main`. |
+"""
+
+FIXTURE_ORDINARY_HISTORY = """\
+# Kubernetes migration design
+
+**Status:** work started on 2026-12-24. The empty cluster is running.
+
+## What the earlier attempts teach
+
+| Attempt | What happened | Lesson |
+| --- | --- | --- |
+| May 2026 | MemTest86 found a faulty 32 GB DIMM after a host crash on 18 May. | Trust the hardware first. |
+
+## Capacity
+
+| Item | Measured |
+| --- | --- |
+| Host RAM available with TrueNAS and Docker running, 24 December | 5,867 MiB |
+| Cluster VM RAM available before monitoring, 25 December | 3,312 of 5,836 MiB |
+
+## Design
+
+| Area | Choice | Why |
+| --- | --- | --- |
+| Versions | Talos 1.15.x | Talos 1.14 community support ended on 23 December. |
+
+Make changes in the TrueNAS UI or API, then update this page.
+
+```markdown
+Last updated on 2026-12-25. Update this section whenever a step finishes.
+```
 """
 
 
@@ -368,13 +543,73 @@ def run_self_tests() -> list[str]:
             untracked={"AGENTS.md": "On or after 2027-01-01, check upstream.\n"},
         ),
     )
+    expect_fail(
+        "historical-cfbadea3-progress-log",
+        run_repo_case({"docs/kubernetes-migration.md": FIXTURE_CFBADEA3}),
+        [
+            PROGRESS_LOG_ERROR_TEMPLATE.format(
+                path="docs/kubernetes-migration.md", line=5
+            )
+        ],
+    )
+    expect_fail(
+        "last-updated-variants",
+        run_repo_case(
+            {
+                "docs/a.md": "**Last updated:** 2026-12-25\n",
+                "docs/b.md": "Last updated on 25 December\n",
+                "docs/c.md": "Updated: 2026-12-25\n",
+                "docs/d.md": "## Progress log (2026-12-25)\n",
+                "docs/e.md": "**Status as of December 25, 2026:** waiting.\n",
+            }
+        ),
+        [
+            PROGRESS_LOG_ERROR_TEMPLATE.format(path="docs/a.md", line=1),
+            PROGRESS_LOG_ERROR_TEMPLATE.format(path="docs/b.md", line=1),
+            PROGRESS_LOG_ERROR_TEMPLATE.format(path="docs/c.md", line=1),
+            PROGRESS_LOG_ERROR_TEMPLATE.format(path="docs/d.md", line=1),
+            PROGRESS_LOG_ERROR_TEMPLATE.format(path="docs/e.md", line=1),
+        ],
+    )
+    expect_fail(
+        "update-this-section-instructions",
+        run_repo_case(
+            {
+                "docs/a.md": "Update this section whenever a step finishes.\n",
+                "docs/b.md": (
+                    "Keep this table up to date\n"
+                    "after each milestone.\n"
+                ),
+                "docs/c.md": "Update this status when a phase completes.\n",
+            }
+        ),
+        [
+            PROGRESS_LOG_ERROR_TEMPLATE.format(path="docs/a.md", line=1),
+            PROGRESS_LOG_ERROR_TEMPLATE.format(path="docs/b.md", line=1),
+            PROGRESS_LOG_ERROR_TEMPLATE.format(path="docs/c.md", line=1),
+        ],
+    )
+    expect_pass(
+        "ordinary-dated-history-and-measurements",
+        run_repo_case({"docs/kubernetes-migration.md": FIXTURE_ORDINARY_HISTORY}),
+    )
+    expect_pass(
+        "untracked-progress-log-ignored",
+        run_repo_case(
+            {"README.md": "# Repo\n"},
+            untracked={"docs/notes.md": "Last updated on 2026-12-25.\n"},
+        ),
+    )
 
     return failures
 
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(
-        description="Reject dated reminders in agent instruction files."
+        description=(
+            "Reject dated reminders in agent instructions and "
+            "dated progress logs in Markdown docs."
+        )
     )
     parser.add_argument(
         "--root",
@@ -395,7 +630,7 @@ def main(argv: list[str]) -> int:
             for item in failures:
                 print(item, file=sys.stderr)
             return 1
-        print("Agent instruction dated-reminder self-tests passed.")
+        print("Agent instruction and progress-log self-tests passed.")
         return 0
 
     errors = check_repo(args.root)

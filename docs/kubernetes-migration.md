@@ -3,7 +3,7 @@
 **Status:** work started on 2026-12-24, after you wrote: "if weve got the cluster design
 locked in and the acceptance criteria and defnition of done confirmed then lets cook and
 drive this work through to completion". The cluster is running, and every live app is
-still on Docker. See [Where things stand](#where-things-stand).
+still on Docker. Progress is tracked in [#2190][issue-2190].
 
 The goal is to run every app on a new Talos Linux cluster, built beside the
 live Docker host. Docker stays live until you sign off, and is then removed.
@@ -13,46 +13,6 @@ Docker VM; no Kubernetes". The reason given there still holds. One physical
 server gains no high availability from Kubernetes. What it can gain is
 automatic reconciliation from Git, a rebuildable platform, and enforced
 network policy. The pilot in phase 2 tests whether that's worth the cost.
-
-## Where things stand
-
-Last updated on 2026-12-26. Update this section whenever a step finishes.
-
-| Part | State |
-| --- | --- |
-| Memory | TrueNAS has 8 GiB, docker-host 6 GiB, and the cluster 9 GiB, since 26 December. |
-| Cluster | VM 103, `talos-home`, was built from the [install runbook](runbooks/install-cluster.md) and came back after a restart. Flux runs it from `main`. |
-| Storage, secrets, and app backups | Merged and running. The [storage trial](#app-storage-and-backups) passed on 25 December. |
-| TrueNAS shares | The five app shares accept the cluster node as well as docker-host. The cluster has mounted all five read-only. Writing hasn't been tested. |
-| Certificates | A production certificate for `*.local.elmurphy.com` is issued. |
-| Encrypted off-site files | Nextcloud files, photos, and audiobooks are uploaded. Music was at 17% on 25 December. Only the Nextcloud files have been [test-restored](truenas-storage.md#restore-tests). |
-| Immich backup | The first automatic backup on version 4.0.1 ran on 25 December. The file is intact, and its 11,432 asset rows match the live database. That file hasn't been restored. |
-| Recovery kit | [Written](runbooks/recovery-kit.md), but not printed. |
-| Monitoring | Running. |
-| Gateways and router | Running. The main Wi-Fi and management checks passed. KDS, guest Wi-Fi, and Tailscale are untested. |
-| Miniflux | A restored copy runs on the cluster and matched Docker. The live one is still on Docker. |
-
-Next, in this order:
-
-1. Join the [router pod](runbooks/gateways.md#away-from-home) to the tailnet and test access
-   away from home.
-1. Move Miniflux with a fresh copy of its data, and then the other apps one at a time.
-1. Show you the evidence for each app, and ask before retiring docker-host.
-
-Three reviews on 25 December replaced the 7-day, 14-day, and 48-hour waits below as
-conditions for moving an app. Each move needs a checked restore, one live copy at a time,
-matching data and settings, access checks, and measured memory. Off-site restore tests
-follow once the apps are running, because you asked that Backblaze not block anything.
-
-When the build is finished, remove the temporary access that the AI agent was given for it.
-
-Waiting for you:
-
-- Raise Backblaze's [daily download caps](truenas-storage.md#backblaze-caps). A 1.7 GB
-  test restore used them up on 25 December, which also stopped app backups until the reset.
-- Print the [recovery kit](runbooks/recovery-kit.md) and keep it outside the house.
-- Say when the old PostgreSQL 14 copies and manual Immich dumps can be deleted. Nothing has
-  been deleted so far.
 
 ## What the earlier attempts teach
 
@@ -504,6 +464,7 @@ nothing will ever fail, which is why rollback stays available until phase 5.
 [immich-backup]: https://docs.immich.app/administration/backup-and-restore/
 [immich-pg]: https://github.com/immich-app/immich/blob/v3.4.3/docs/docs/administration/postgres-standalone.md
 [immich-pg-image]: https://github.com/immich-app/base-images/blob/main/postgres/README.md
+[issue-2190]: https://github.com/mich-murphy/home-infra/issues/2190
 [loki-chart]: https://github.com/grafana-community/helm-charts/blob/main/charts/loki/values.yaml
 [lvm-snapshot]: https://github.com/openebs/lvm-localpv/blob/develop/docs/snapshot.md
 [mayastor]: https://openebs.io/docs/quickstart-guide/prerequisites
