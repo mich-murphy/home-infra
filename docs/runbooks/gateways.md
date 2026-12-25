@@ -38,8 +38,27 @@ needs to be running: a gateway answers an unknown name with a valid certificate 
 1. Ask `home` and `media` for `grafana.local.elmurphy.com`. Expect 404.
 1. Apply a route from an `admin` namespace that names the `media` gateway. Expect
    `NotAllowedByListeners`, and then delete it.
-1. From an ordinary pod, try each gateway, TrueNAS, and both cluster APIs. Only DNS may
-   work.
+1. From an ordinary pod, try TrueNAS and both cluster APIs. Expect no answer.
+1. From the same pod, ask each gateway for one of its apps over HTTPS. Expect 403.
+
+## Away from home
+
+The `tailnet-router` pod advertises 10.77.80.11, 10.77.80.21, and 10.77.80.30 to the
+tailnet. The policy in `mich-murphy/tailscale-acl` decides which devices can use them.
+The pod keeps its identity on a volume, so it joins once. If that volume is lost:
+
+1. Get the login link:
+
+   ```sh
+   kubectl -n tailnet-router logs deploy/tailnet-router | grep login.tailscale.com
+   ```
+
+1. Open it as the tailnet admin and approve the device. It joins as `tag:gateways`, and
+   its routes are approved automatically.
+
+The pod may reach only the gateways, apps in namespaces with an access class, DNS, and the
+internet. Give every app an ingress rule, because without one the pod could skip the gateway
+and connect to it directly.
 
 ## Add an app
 
@@ -54,7 +73,7 @@ needs to be running: a gateway answers an unknown name with a valid certificate 
 
 ## Pods that need a gateway
 
-Pods can't use any gateway. Over plain HTTP they still get the redirect, which carries no
+Except for `tailnet-router`, pods can't use any gateway. Over plain HTTP they still get the redirect, which carries no
 app content. An app that logs in through Pocket ID needs an exception to
 `no-pods-through-gateways`. Limit it to that app, and allow only Pocket ID in the app's own
 egress policy, because Cilium decides by the pods behind the gateway and not by its address.
