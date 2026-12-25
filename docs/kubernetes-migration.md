@@ -2,7 +2,8 @@
 
 **Status:** work started on 2026-12-24, after you wrote: "if weve got the cluster design
 locked in and the acceptance criteria and defnition of done confirmed then lets cook and
-drive this work through to completion". The cluster hasn't been built yet.
+drive this work through to completion". The empty cluster is running, and every app is
+still on Docker. See [Where things stand](#where-things-stand).
 
 The goal is to run every app on a new Talos Linux cluster, built beside the
 live Docker host. Docker stays live until you sign off, and is then removed.
@@ -12,6 +13,46 @@ Docker VM; no Kubernetes". The reason given there still holds. One physical
 server gains no high availability from Kubernetes. What it can gain is
 automatic reconciliation from Git, a rebuildable platform, and enforced
 network policy. The pilot in phase 2 tests whether that's worth the cost.
+
+## Where things stand
+
+Last updated on 2026-12-25. Update this section whenever a step finishes.
+
+| Part | State |
+| --- | --- |
+| Memory | TrueNAS and docker-host were cut to 8 GiB each on 24 December. |
+| Cluster | VM 103, `talos-home`, was built from the [install runbook](runbooks/install-cluster.md) and came back after a restart. Flux runs it from `main`. |
+| Storage, secrets, and app backups | Merged and running. The [storage trial](#app-storage-and-backups) passed on 25 December. |
+| Certificates | A Let's Encrypt staging certificate was issued. A production one hasn't been tried. |
+| Encrypted off-site files | Nextcloud files, photos, and audiobooks are uploaded. Music was at 17% on 25 December. Only the Nextcloud files have been [test-restored](truenas-storage.md#restore-tests). |
+| Immich backup | The first automatic backup on version 4.0.1 ran on 25 December. The file is intact, and its 11,432 asset rows match the live database. That file hasn't been restored. |
+| Recovery kit | [Written](runbooks/recovery-kit.md), but not printed. |
+| Monitoring | Ready in draft [#2180][pr-2180]. Not on the cluster. |
+| Gateways and router | Ready in draft [#2181][pr-2181], which is based on #2180. Nothing is applied. A dry run on the live router showed only the expected changes. |
+
+Next, in this order:
+
+1. Check that the music upload finished. Restore a sample of the photos, audiobooks, and
+   music, and compare each with the live copy.
+1. Merge #2180 and apply its Talos patches. Check that every metrics target is up, repeat the
+   read-only Grafana test, and measure memory against C3.
+1. Back up the router. Then follow the gateways runbook in #2181, which covers the merge, the
+   router, and Talos. Check that all 24 Docker app names still resolve before turning the
+   gateways on.
+1. Prove C1–C6 with a throwaway app, and then start the 7 days.
+1. Agree the pilot's limits with you, and then move Miniflux and Audiobookshelf.
+
+When the build is finished, remove the temporary access that the AI agent was given for it.
+
+Waiting for you:
+
+- Decide [where Blackbox Exporter runs](#monitoring-and-ai-debugging), before the first app
+  moves.
+- Raise Backblaze's [daily download caps](truenas-storage.md#backblaze-caps). A 1.7 GB
+  test restore used them up on 25 December, which also stopped app backups until the reset.
+- Print the [recovery kit](runbooks/recovery-kit.md) and keep it outside the house.
+- Say when the old PostgreSQL 14 copies and manual Immich dumps can be deleted. Nothing has
+  been deleted so far.
 
 ## What the earlier attempts teach
 
@@ -37,14 +78,16 @@ RAM decides whether both platforms can run together.
 | Host RAM available with TrueNAS and Docker running, 24 December | 5,867 MiB |
 | Docker containers at idle, 24 December | About 4.3 GiB |
 | Talos, Kubernetes, and Cilium with no apps, November | About 2.1 GiB working set |
+| Host RAM available with all three VMs running, 25 December | 4,088 MiB |
+| Cluster VM RAM available before monitoring, 25 December | 3,312 of 5,836 MiB |
 
 The server has 32 GB, so Docker shrinks as apps leave and the cluster takes the
 space. These targets, in GiB, are estimates to confirm at each step:
 
 | Step | TrueNAS | Docker | Talos | Host and ARC | Spare |
 | --- | --- | --- | --- | --- | --- |
-| Today | 10 | 10 | 0 | 5 | 6 |
-| Build the empty cluster | 8 | 8 | 6 | 5 | 4 |
+| Before 24 December | 10 | 10 | 0 | 5 | 6 |
+| Empty cluster (now) | 8 | 8 | 6 | 5 | 4 |
 | Pilot | 8 | 8 | 7 | 5 | 3 |
 | Downloads moved | 8 | 6 | 9 | 5 | 3 |
 | Immich and Nextcloud moved | 8 | 4 | 11 | 5 | 3 |
@@ -85,7 +128,7 @@ before any app moves.
 | Ingress | Cilium Gateway API, with separate `admin`, `home`, and `media` gateways and addresses | Nothing extra to run. It served HTTP and HTTPS here in November and returned 404 for unknown hostnames. Envoy Gateway separates the gateways better, but by default it reserves 1.75 GiB. See [Network rules](#network-rules) for the trade-off. |
 | Login | Native OIDC to Pocket ID where the app supports it. oauth2-proxy sits in front of apps with no login. | Admin pages need both an allowed network and a login. Cilium's own external auth is new in 1.20 and [experimental][gep-1494] in Gateway API. |
 | Tailnet access | Tailscale operator running a subnet router pod that advertises only the gateways' Tailscale addresses. See [Home and away](#home-and-away). | Grants let friends reach only `media`. The operator was removed in February during the instability, so it's added last and tested alone. Proxmox stays on the tailnet for recovery. |
-| App names | One record per app in public DNS, pointing at its gateway's Tailscale address, and one on the router, pointing at its home address | Today a wildcard in both places sends every name to docker-host. Separate records let apps move one at a time. |
+| App names | One record per app in public DNS, pointing at its gateway's Tailscale address, and one on the router, pointing at its home address | Separate records let apps move one at a time. On RouterOS a wildcard wins over an app's own record, so the router lists every Docker app by name instead. |
 | Secrets | External Secrets with the 1Password SDK, read-only vault | Existing secrets keep working if 1Password is unreachable. |
 | Media | Static NFS volumes, NFSv4, `hard` | Same behavior as today. |
 | Databases | One plain PostgreSQL per app, with no operator | See [Databases](#databases). Apps on SQLite stay on SQLite. |
@@ -189,11 +232,13 @@ folder:
 | Part | Role | When |
 | --- | --- | --- |
 | Prometheus and Grafana | Metrics and dashboards, 7 days kept, 60-second interval | Phase 1 |
-| Blackbox Exporter | Checks each app's page content, its certificate, and DNS. It runs on the Proxmox host, so it takes the same path through the router as your devices. | Phase 1 |
-| Alertmanager | Sends alerts to your phone | Phase 1 |
-| Healthchecks.io | Alerts when the cluster goes silent. A dead server can't report itself, so this has to run elsewhere. | Phase 1 |
+| Blackbox Exporter | Checks each app's page content, its certificate, and DNS. Where it runs is undecided; see below. | Before the first app moves |
 | Exporters for Proxmox, TrueNAS, and the router | Disk health, pool state, and host memory | Phase 2 |
 | Loki and Alloy | Logs and Kubernetes events, 7 days kept to match the metrics. Alloy collects them, Loki stores them, and Grafana shows them beside the metrics. | Phase 1 |
+
+Alert rules run in Prometheus and show in Grafana. Nothing sends them to you, so you see
+a problem only when you open Grafana, and a dead server shows nothing at all. You chose
+this on 25 December: "loki/prometheus/grafana only".
 
 Loki runs as a single process on a local volume. The Docker containers wrote about
 0.36 MB of logs in one quiet hour on 24 December, or roughly 9 MB a day at that rate, so
@@ -206,8 +251,19 @@ Tempo is left out, because nothing here produces traces. Talos doesn't expose et
 scheduler, or controller metrics by default, so the machine config turns them on for
 Prometheus only. Alerts for kube-proxy and multi-node setups are turned off.
 
+**Decision needed: where Blackbox Exporter runs.** The plan was the Proxmox host. A test on
+25 December showed that a pod can't connect to either of Proxmox's addresses. The host's own
+firewall limits 10.77.20.10 to TrueNAS file sharing, and requests to 10.77.1.100 never
+arrive. The management network also can't open the `home` and `media` gateways.
+
+- **Proxmox host:** needs an opening in the host firewall, a reply route, and router rules
+  for the two gateways. It tests the same path your devices use.
+- **Inside the cluster:** needs no Proxmox or router change. It needs an exception to the
+  rule that blocks pods from the gateways, and it doesn't test the router.
+
 An AI agent on your laptop gets the same evidence you do, and can't change
-anything:
+anything. The setup and test results are in the monitoring runbook, which arrives with
+[#2180][pr-2180]:
 
 - The official Grafana MCP server, with write tools off and a Viewer account.
 - A Kubernetes account that can't read Secrets, run commands in pods, or edit.
@@ -273,12 +329,17 @@ That isn't a point-in-time copy, so a running SQLite database could be
 backed up corrupt. VolSync's automatic restore also [requires snapshots][volsync],
 which the chosen storage didn't have.
 
-Phase 1 runs one storage trial:
+The storage trial passed on the real cluster on 25 December, so app volumes use OpenEBS LVM
+LocalPV, and the fallback isn't needed. The trial restored a local snapshot, made three
+backups to Backblaze, deleted the original volume, and restored the newest data from
+Backblaze. Pruning also worked with the key that can't permanently delete, and a full check
+of the backup found no errors. It used about 20 MiB of test data, not a real app.
+
+The two options were:
 
 1. **Preferred:** OpenEBS LVM LocalPV with thin volumes, on its own virtual disk.
-   It supports snapshots and lists Talos as supported. Restoring from a snapshot
-   with VolSync is unverified. The snapshot class must not set `snapSize`, because
-   that makes [snapshots that can't be restored][lvm-snapshot]. An alert covers the
+   It supports snapshots and lists Talos as supported. The snapshot class must not
+   set `snapSize`, because that makes [snapshots that can't be restored][lvm-snapshot]. An alert covers the
    pool filling up. ZFS LocalPV was dropped because it adds a second
    ZFS cache inside the VM. Mayastor was dropped because it
    [needs three nodes][mayastor].
@@ -294,7 +355,7 @@ before it leaves the house:
 | Miniflux database | Nightly `pg_dump`, then VolSync with restic | Simple, and easy to restore. You accepted losing up to a day of changes on 24 December. A failed night would lose more, so an alert covers the age of the last good dump. |
 | Immich database | Nightly `pg_dump` into the same TrueNAS dataset as its photos, then the snapshot | Immich says stopping its server is safest, and otherwise to [save the database first and the files second][immich-backup]. The worst case is then usually a photo that has to be added again. |
 | Nextcloud database | The same, in maintenance mode until the snapshot is taken | Nothing can change in between, so the database and files match. |
-| Photos, files, music, audiobooks | TrueNAS Cloud Sync from a snapshot, with remote encryption on | Works when the cluster is down. Today's jobs use only Backblaze's server-side encryption, so they start again in a new bucket. The old copies stay until a restore from the new ones works. |
+| Photos, files, music, audiobooks | TrueNAS Cloud Sync from a snapshot, with remote encryption on | Works when the cluster is down. The older jobs use only Backblaze's server-side encryption, so new encrypted jobs started in a new bucket on 25 December. The old jobs and copies stay until a restore from the new ones works. |
 
 This replaces the AWS design in that earlier plan, because it needs no
 off-site server. Backblaze can't read file contents, but it can see the names of the
@@ -381,7 +442,7 @@ wait until that second check passes.
 | C3 | Memory has headroom | At peak load, the node keeps 15% available, the host keeps 2 GiB available, and nothing is OOM-killed. |
 | C4 | The disk is fast enough | etcd WAL fsync p99 stays [under 10 ms][etcd] during a backup. |
 | C5 | Admin pages are closed | From the main Wi-Fi without Tailscale, KDS, guest, and the tailnet accounts of friends and the people you share with, every admin address fails. A phone at home with Tailscale on reaches Immich directly. Friends and KDS reach only `media`. Asking the `media` address for an admin hostname fails, and the `media` gateway refuses a route from an admin app's namespace. An ordinary pod can't reach the `admin` address, a node port, TrueNAS, or either cluster API. With Pocket ID stopped, new logins fail, and existing sessions end within a day. Large uploads and WebSockets work, and all of this still holds after the router and the node restart. |
-| C6 | Alerts arrive | Stop an app, fail a backup, and stop the whole VM. Each one alerts your phone. |
+| C6 | Alerts show in Grafana | Stop an app and fail a backup. Each one shows as firing in Grafana, and clears once fixed. |
 | C7 | Everything restores from off-site | With the Docker VM off, restore every app into a second, empty cluster, using only Git, B2, and the paper recovery kit. TrueNAS and the 1Password login are off limits. Photos open and files sync. |
 | C8 | Nothing is lost | File checksums match, and database row counts match the source at cutover. |
 
@@ -420,24 +481,22 @@ nothing will ever fail, which is why rollback stays available until phase 5.
 
 ## Not yet verified
 
-- OpenEBS LVM LocalPV on Talos 1.15, with a VolSync snapshot and restore.
-- Memory use of the added controllers: the monitoring stack, External Secrets,
-  VolSync, and Flux.
+- Memory use of the monitoring stack on the real cluster.
+- Restores of the encrypted photos, audiobooks, and music.
+- A production Let's Encrypt certificate.
 - Logins through oauth2-proxy and Pocket ID, including when sessions expire.
 - Peak container memory. The recorded peaks cover only the hours since docker-host's
   last restart.
 - Fixed routes from this router to Cilium's addresses, and whether one gateway
   refuses another's hostnames.
-- Immich 4.0.1's nightly backup on the live server. It worked on a copy, and that backup
-  was restored. The first live run is due at 02:00 UTC on 25 December.
+- Restoring a backup made by the live Immich 4.0.1 server. A backup made on a copy was
+  restored.
 - The subnet router pod reaching the gateway addresses, and whether devices connect to
   it directly or through Tailscale's slower relays.
-- Two addresses on one Cilium gateway. Its source code supports this, but it hasn't been
-  tried here.
-- Whether a router record for one app overrides the router's wildcard.
 - iGPU passthrough to a Talos VM on this server.
-- Restic pruning with a Backblaze key that can't delete old versions.
 
+[pr-2180]: https://github.com/mich-murphy/home-infra/pull/2180
+[pr-2181]: https://github.com/mich-murphy/home-infra/pull/2181
 [alloy-logs]: https://grafana.com/docs/alloy/latest/reference/components/loki/loki.source.kubernetes/
 [cilium-46010]: https://github.com/cilium/cilium/issues/46010
 [cilium-48706]: https://github.com/cilium/cilium/issues/48706
