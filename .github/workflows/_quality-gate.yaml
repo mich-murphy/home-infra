@@ -99,10 +99,11 @@ jobs:
         if: inputs.check == 'kubernetes'
         run: |
           nix shell .#kubernetes-tools --command bash -euo pipefail <<'SCRIPT'
+          schemas=$(nix build --no-link --print-out-paths .#kubernetes-schemas)
           validate() {
             kubeconform -strict -summary -kubernetes-version 1.36.0 -skip CustomResourceDefinition \
-              -schema-location default \
-              -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' "$@"
+              -schema-location "$schemas/core/{{.NormalizedKubernetesVersion}}-standalone{{.StrictSuffix}}/{{.ResourceKind}}{{.KindSuffix}}.json" \
+              -schema-location "$schemas/crds/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" "$@"
           }
           work=$(mktemp -d)
           trap 'rm -rf "$work"' EXIT

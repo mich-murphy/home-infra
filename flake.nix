@@ -60,6 +60,23 @@
           ansibleLint
         ];
       };
+
+    kubernetesSchemasFor = pkgs:
+      pkgs.linkFarm "kubernetes-schemas" {
+        core = pkgs.fetchFromGitHub {
+          owner = "yannh";
+          repo = "kubernetes-json-schema";
+          rev = "d1c4696e4196b30341bd6831f1eaead0585ce936";
+          sparseCheckout = ["v1.36.0-standalone-strict"];
+          hash = "sha256-j7T2md4KI8IeA99jfFAHSdPWCofmk83te2iLZ8zZXRc=";
+        };
+        crds = pkgs.fetchFromGitHub {
+          owner = "datreeio";
+          repo = "CRDs-catalog";
+          rev = "949aa8790a8382b195262b7b0655f7c91989fb62";
+          hash = "sha256-tS6Pj+2Uz3CyOxmDKvoHYychULFZE89gCdd1jdIfmzo=";
+        };
+      };
   in {
     packages = forAllSystems ({
       pkgs,
@@ -70,6 +87,7 @@
       ast-grep = pkgs.ast-grep;
       comment-tools = pkgs.python3.withPackages (ps: [ps.tree-sitter-language-pack]);
       docker-compose = pkgs.docker-compose;
+      kubernetes-schemas = kubernetesSchemasFor pkgs;
       kubernetes-tools = pkgs.buildEnv {
         name = "kubernetes-tools";
         paths = [
