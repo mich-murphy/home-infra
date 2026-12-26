@@ -15,7 +15,7 @@ is missing altogether raises no alert.
 | --- | --- |
 | HomeLVMPoolFilling | Check data and metadata with `lvs` in the OpenEBS node plugin container. Free space inside a volume isn't free space in the pool. Stop new writers and snapshots until there's room. |
 | HomeLVMPoolMetricsMissing | Look for a leftover `VolumeSnapshot` first. OpenEBS LVM 1.10.1 [exports no volume metrics][lvm-collector] while any snapshot exists. |
-| HomeBackupUnhealthy | Read the `ReplicationSource` conditions, then the mover Job's logs. Fix the cause, run the backup again, and restore from it. A deleted `ReplicationSource` raises no alert. |
+| HomeBackupUnhealthy | Read the `ReplicationSource` conditions, then the mover Job's logs. Fix the cause, run the backup again, and restore from it. A deleted `ReplicationSource` raises no alert. `ResourceExhausted` on a `volsync-*-src` claim, with space free in the pool, means the source volume has never been formatted. Mount it once in a pod, then delete the stuck `volsync-*-src` snapshot and claim and the mover Job. |
 | HomeCertificateExpiring | Check the certificate's issuer, order, and challenge. To see what a client receives, run `openssl s_client -connect <address>:443 -servername <name>`. |
 | HomeLogLinesLost | The `reason` label says why. Loki's own rate-limit count is left out, because Alloy retries those lines. If the reason is `rate_limited`, the retries ran out. Find the noisy source before raising a limit. |
 
