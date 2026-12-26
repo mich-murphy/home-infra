@@ -194,13 +194,10 @@ kubectl -n "$NAMESPACE" exec -i "restore-$APP" -- \
    goes to Docker's shared Tailscale machine. Stopping Docker Seerr removes
    that Traefik backend; friends using that URL lose Seerr access, not Plex
    playback. The owner's subnet routes are not carried by a machine share.
-   Keep Docker Plex where it is and use the already drafted Seerr entry of
-   the dedicated friends share, pointing directly to the `seerr` Service
-   with a tightly scoped ingress allowance, if the owner approves that
-   pending share. It is not part of this patch and not proven. Otherwise
-   coordinate an outage with friends or defer this wave. Do not widen the
-   home gateway or invent a second proxy. Verify a real outside friend account
-   can open Seerr and still cannot reach unrelated apps before calling it done.
+   Keep Docker Plex where it is. Follow the [Seerr-only sharing steps](media-cutover.md#seerr-only-device-and-the-first-wave)
+   before taking Seerr off Docker. The owner must approve and share the new
+   machine; it isn't a gateway exception. Coordinate the verification window
+   with a recipient or defer Seerr.
 
 ## Roll back
 

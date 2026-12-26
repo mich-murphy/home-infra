@@ -1,0 +1,30 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: plex
+  namespace: plex
+  labels:
+    access.elmurphy.com/class: media
+spec:
+  parentRefs:
+    - {name: media, namespace: gateways, sectionName: https}
+  hostnames: [plex.local.elmurphy.com]
+  rules:
+    - backendRefs:
+        - {name: plex, port: 32400}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: plex-redirect
+  namespace: plex
+  labels:
+    access.elmurphy.com/class: media
+spec:
+  parentRefs:
+    - {name: media, namespace: gateways, sectionName: http}
+  hostnames: [plex.local.elmurphy.com]
+  rules:
+    - filters:
+        - type: RequestRedirect
+          requestRedirect: {scheme: https, statusCode: 308}

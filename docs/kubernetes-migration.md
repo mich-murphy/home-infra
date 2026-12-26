@@ -359,17 +359,19 @@ The waves run in this order:
 | Wave | Apps | Reason |
 | --- | --- | --- |
 | 1 | Radarr, Sonarr, Lidarr, Prowlarr, Recyclarr, qBittorrent, qbitwebui, SABnzbd, Seerr | One dependency group; see [the cutover runbook](arrs-cutover.md) |
-| 2 | Immich | Second-largest; runs on CPU until wave 6 |
+| 2 | Immich | Second-largest; runs on CPU until wave 7 |
 | 3 | Nextcloud, cron, and Collabora | Database and files must match |
-| 4 | CouchDB, Pinchflat, Tautulli | Low risk and few dependencies |
+| 4 | CouchDB, Pinchflat | Low risk and few dependencies |
 | 5 | Pocket ID | Other logins depend on it, so it moves alone |
-| 6 | Plex and Jellyfin | The iGPU moves in this window |
+| 6 | Plex and Tautulli | Move after Arrs and Seerr; verify CPU playback and friends’ replacement access in the [media window](media-cutover.md) |
+| 7 | Jellyfin | Stays on Docker with QSV until the owner approves the iGPU move |
 
 Traefik, the socket proxy, Portainer, and Beszel are replaced, not moved.
 
 ### How one app moves
 
-1. Test the app on the cluster with a restored copy of its data. Media is
+1. Rehearse with a restored copy of app data, except Plex: use disposable
+   config and check production-state parity offline. Media is
    mounted read-only, and outgoing jobs are off.
 1. Remove the app's stack from Portainer and keep its volumes. Stopping it isn't
    enough, because a Git update could start it again.

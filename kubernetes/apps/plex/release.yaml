@@ -1,0 +1,96 @@
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata:
+  name: bjw-s
+  namespace: plex
+spec:
+  interval: 30m
+  url: https://bjw-s-labs.github.io/helm-charts
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: plex
+  namespace: plex
+spec:
+  interval: 30m
+  releaseName: plex
+  chart:
+    spec:
+      chart: app-template
+      version: "5.4.0"
+      sourceRef:
+        kind: HelmRepository
+        name: bjw-s
+  driftDetection:
+    mode: enabled
+  values:
+    controllers:
+      app:
+        replicas: 0
+        strategy: Recreate
+        pod:
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          terminationGracePeriodSeconds: 60
+          securityContext:
+            runAsUser: 0
+            seccompProfile: {type: RuntimeDefault}
+        containers:
+          app:
+            image:
+              repository: docker.io/plexinc/pms-docker
+              tag: 1.43.6.11212-fa660d0cd
+              digest: sha256:78be67b5a53da4ca21c9c78614486b9e54a39715f2c4eb558b451c7ff49e02ff
+            env:
+              PLEX_UID: "1000"
+              PLEX_GID: "1000"
+              TZ: Australia/Melbourne
+              ADVERTISE_IP: https://plex.local.elmurphy.com:443
+            probes:
+              startup:
+                enabled: true
+                type: HTTP
+                path: /identity
+                port: 32400
+                spec: {periodSeconds: 5, timeoutSeconds: 5, failureThreshold: 36}
+              liveness: &probe
+                enabled: true
+                type: HTTP
+                path: /identity
+                port: 32400
+                spec: {periodSeconds: 30, timeoutSeconds: 5, failureThreshold: 3}
+              readiness: *probe
+            securityContext:
+              allowPrivilegeEscalation: false
+              capabilities: {drop: [ALL], add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER, KILL]}
+            resources:
+              requests: {cpu: 100m, memory: 192Mi}
+              limits: {memory: 1024Mi}
+    service:
+      app:
+        forceRename: plex
+        controller: app
+        ports:
+          http: {port: 32400}
+    persistence:
+      config:
+        existingClaim: plex-data
+        globalMounts:
+          - path: /config
+      scratch:
+        type: emptyDir
+        sizeLimit: 8Gi
+        globalMounts:
+          - path: /transcode
+      media:
+        existingClaim: plex-media
+        globalMounts:
+          - path: /data/media
+            subPath: media
+            readOnly: true
+      music:
+        existingClaim: plex-music
+        globalMounts:
+          - path: /data/music
+            readOnly: true
