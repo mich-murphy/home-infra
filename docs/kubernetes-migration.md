@@ -373,8 +373,9 @@ Traefik, the socket proxy, Portainer, and Beszel are replaced, not moved.
 1. Rehearse with a restored copy of app data, except Plex: use disposable
    config and check production-state parity offline. Media is
    mounted read-only, and outgoing jobs are off.
-1. Remove the app's stack from Portainer and keep its volumes. Stopping it isn't
-   enough, because a Git update could start it again.
+1. Disable Portainer Git polling and webhooks, then stop the app. Keep its
+   stack, containers and volumes for rollback. Follow the
+   [small-app handoff](small-apps-cutover.md#preflight-and-fences) where applicable.
 1. Snapshot its files on TrueNAS and its database at the same moment.
 1. Copy the final data at the same app version, and compare checksums or row counts.
 1. Start it on Kubernetes, and point its hostname at the new gateway in public DNS
@@ -382,7 +383,8 @@ Traefik, the socket proxy, Portainer, and Beszel are replaced, not moved.
 1. Leave the Docker volume untouched until phase 5.
 
 To roll back, stop the Kubernetes app in Git, restore the matching files and database
-from the snapshot, restore the hostname, and redeploy the Docker stack. Starting Docker
+from the snapshot as needed, restore the hostname, and start the retained Docker
+containers before re-enabling automation. Starting Docker
 without restoring the files would pair an old database with newer files. Data written
 since the move is lost unless it's exported first, so problems need to be found early.
 Each app is checked straight after its move. App upgrades wait until that check
