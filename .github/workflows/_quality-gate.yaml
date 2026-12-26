@@ -106,10 +106,21 @@ jobs:
           nix shell .#kubernetes-tools --command bash -euo pipefail <<'SCRIPT'
           kube_version=$(<kubernetes/version)
           schemas=$(nix build --no-link --print-out-paths .#kubernetes-schemas)
+          shopt -s nullglob
+          schema_dirs=("$schemas"/core/v*-standalone-strict/)
+          shopt -u nullglob
+          if [[ ${#schema_dirs[@]} -ne 1 ]]; then
+            echo "Expected exactly one v*-standalone-strict directory in $schemas/core, found ${#schema_dirs[@]}" >&2
+            exit 1
+          fi
+          schema_version=${schema_dirs[0]%/}
+          schema_version=${schema_version##*/}
+          schema_version=${schema_version#v}
+          schema_version=${schema_version%-standalone-strict}
           check-flux-kustomizations --self-test
           check-flux-kustomizations
           validate() {
-            kubeconform -strict -summary -kubernetes-version "${kube_version}" -skip CustomResourceDefinition \
+            kubeconform -strict -summary -kubernetes-version "${schema_version}" -skip CustomResourceDefinition \
               -schema-location "$schemas/core/{{.NormalizedKubernetesVersion}}-standalone{{.StrictSuffix}}/{{.ResourceKind}}{{.KindSuffix}}.json" \
               -schema-location "$schemas/crds/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" "$@"
           }

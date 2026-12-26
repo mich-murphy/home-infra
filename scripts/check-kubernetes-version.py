@@ -23,10 +23,17 @@ VERSION_FLAG_RE = re.compile(
     r"(?![A-Za-z0-9_.-])"
 )
 VERSION_ASSIGN_RE = re.compile(
-    r"\b(?P<name>kube(?:rnetes)?_version)="
+    r"\b(?P<name>(?:kube(?:rnetes)?|schema)_version)="
     r"""(?P<quote>['"]?)v?(?P<version>\d+\.\d+(?:\.\d+)?)(?P=quote)"""
     r"(?![A-Za-z0-9_.-])",
     re.IGNORECASE,
+)
+KUBECONFORM_CLUSTER_VERSION_RE = re.compile(
+    r"\bkubeconform\b(?:\\\r?\n|[^;\n|&])*?"
+    r"(?P<flag>--?kubernetes-version)"
+    r"(?:(?:[ \t]|\\\r?\n)+|=)"
+    r"""(?P<quote>['"]?)(?P<value>\$\{?kube(?:rnetes)?_version\}?|\$\(\s*<\s*kubernetes/version\s*\))(?P=quote)"""
+    r"(?![A-Za-z0-9_.-])"
 )
 
 
@@ -52,6 +59,11 @@ def format_hardcoded_violation(
     found: str,
     expected: str,
 ) -> str:
+    if label.lower() == "schema_version":
+        return (
+            f"{rel}:{lineno}: {label} hard-codes Kubernetes schema version '{found}'; "
+            "derive it from the pinned .#kubernetes-schemas output instead"
+        )
     if found != expected:
         return (
             f"{rel}:{lineno}: {label} hard-codes Kubernetes version '{found}', "
@@ -92,6 +104,13 @@ def scan_file(rel: str, content: str, expected: str) -> list[str]:
                 expected,
             )
         )
+    for match in KUBECONFORM_CLUSTER_VERSION_RE.finditer(content):
+        lineno = content.count("\n", 0, match.start("flag")) + 1
+        violations.append(
+            f"{rel}:{lineno}: kubeconform {match.group('flag')} uses cluster version "
+            f"'{match.group('value')}'; derive the schema version from the pinned "
+            ".#kubernetes-schemas output instead"
+        )
     return violations
 
 
@@ -130,7 +149,13 @@ def run_self_tests() -> list[str]:
     failures: list[str] = []
     clean_workflow = (
         "kube_version=$(<kubernetes/version)\n"
-        'kubeconform -kubernetes-version "${kube_version}"\n'
+        "schemas=$(nix build --no-link --print-out-paths .#kubernetes-schemas)\n"
+        'schema_dirs=("$schemas"/core/v*-standalone-strict/)\n'
+        "schema_version=${schema_dirs[0]%/}\n"
+        "schema_version=${schema_version##*/}\n"
+        "schema_version=${schema_version#v}\n"
+        "schema_version=${schema_version%-standalone-strict}\n"
+        'kubeconform -strict -kubernetes-version "${schema_version}"\n'
         'helm template app chart --kube-version "${kube_version}"\n'
     )
     clean_runbook = (
@@ -206,10 +231,35 @@ def run_self_tests() -> list[str]:
                 "workflow-missing-source-read",
                 {
                     VERSION_FILE: "1.36.8\n",
-                    WORKFLOW_FILE: 'kubeconform -kubernetes-version "${kube_version}"\n',
+                    WORKFLOW_FILE: 'helm template app chart --kube-version "${kube_version}"\n',
                     RUNBOOK_FILE: clean_runbook,
                 },
                 "does not reference kubernetes/version",
+            ),
+            (
+                "workflow-kubeconform-cluster-version",
+                {
+                    VERSION_FILE: "1.36.8\n",
+                    WORKFLOW_FILE: (
+                        "kube_version=$(<kubernetes/version)\n"
+                        'kubeconform -strict -summary -kubernetes-version "${kube_version}"\n'
+                    ),
+                    RUNBOOK_FILE: clean_runbook,
+                },
+                "derive the schema version from the pinned .#kubernetes-schemas output",
+            ),
+            (
+                "workflow-schema-version-hardcoded",
+                {
+                    VERSION_FILE: "1.36.8\n",
+                    WORKFLOW_FILE: (
+                        "kube_version=$(<kubernetes/version)\n"
+                        "schema_version=1.36.0\n"
+                        'kubeconform -kubernetes-version "${schema_version}"\n'
+                    ),
+                    RUNBOOK_FILE: clean_runbook,
+                },
+                "schema_version hard-codes Kubernetes schema version '1.36.0'; derive it from the pinned .#kubernetes-schemas output",
             ),
             (
                 "runbook-drift",
