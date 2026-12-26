@@ -1,0 +1,30 @@
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: pinchflat-media
+spec:
+  capacity:
+    storage: 1Gi
+  accessModes: [ReadWriteMany]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  claimRef:
+    namespace: pinchflat
+    name: pinchflat-media
+  mountOptions: [nfsvers=4.2, hard]
+  nfs:
+    server: 10.77.20.101
+    path: /mnt/slow/media
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: pinchflat-media
+  namespace: pinchflat
+spec:
+  accessModes: [ReadWriteMany]
+  storageClassName: ""
+  volumeName: pinchflat-media
+  resources:
+    requests:
+      storage: 1Gi

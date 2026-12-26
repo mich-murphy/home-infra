@@ -1,0 +1,10 @@
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: couchdb-app
+  namespace: couchdb
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/controller: app}
+  ingress:
+    - fromEntities: [ingress]
