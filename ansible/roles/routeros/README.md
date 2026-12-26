@@ -188,9 +188,11 @@ routes via Talos. Neither the default-drop recovery flag nor enabling DNS
 permits other sources to reach the gateway addresses.
 
 KDS keeps its filtered resolver and does not use these records. When an app moves,
-take its name out of `routeros_docker_app_names` and add it to
-`routeros_gateway_apps` with its gateway address name from `network/inventory.yaml`. Those records exist only while the
-gateway flag is on. Records last 5 minutes, so clients follow a move quickly.
+add its name to `routeros_gateway_apps` with its gateway address name from
+`network/inventory.yaml`. Its gateway record then replaces its Docker record. Keep
+the name in `routeros_docker_app_names` until its Compose file is removed, because
+CI compares the two and the Docker record is the way back. Gateway records exist
+only while the gateway flag is on. Records last 5 minutes, so clients follow a move quickly.
 Run reconciliation with the flag off to remove the gateway records, routes and
 permits and keep the explicit drops. Check for stale connection tracking and
 unmanaged rules, routes or DNS records before opening or reopening access.
