@@ -1,10 +1,16 @@
 # Nextcloud and Collabora cutover
 
-The staged release has four Deployments at `replicas: 0` and a suspended
-CronJob. Change one controller at a time in Git and verify the reconciled
-workloads, not just Flux Ready. **Suspending a CronJob does not stop a running
-Job.** Wait for it to finish and confirm its pod is gone before copying or
-stopping dependencies. Do not rely on manual scaling with drift detection.
+The staged release has four Deployments at `replicas: 0`. Change one controller
+at a time in Git and verify the reconciled workloads, not just Flux Ready. Do
+not rely on manual scaling with drift detection.
+
+Background jobs run in the web pod's `cron` container, because the storage
+driver lets only one pod mount `nextcloud-html`. They start whenever web does,
+so **maintenance mode is what holds them back**. Don't assume that it stops a
+run already under way: check that no `cron.php` process is left before copying
+or stopping dependencies. The scheduler ignores SIGTERM, so the web pod takes
+its full 30 s to stop.
+
 `route.yaml` is in the app folder but isn't listed in its Kustomization, so the
 staged revision installs no Nextcloud HTTPRoutes. It has no gateway ingress rules.
 Do not change DNS, router, or Portainer automation just to stage the release.
@@ -105,8 +111,8 @@ Do not change DNS, router, or Portainer automation just to stage the release.
 ## Rehearse on the clone, not on production
 
 Flux watches `main`. Rehearse through one reviewed PR, and return to staging by
-reverting it in a second. The rehearsal PR starts nothing and keeps cron
-suspended. It makes only these changes in `kubernetes/apps/nextcloud`:
+reverting it in a second. The rehearsal PR starts nothing. It makes only these
+changes in `kubernetes/apps/nextcloud`:
 
 - `storage.yaml`: rename the PV, its `claimRef`, the PVC and its `volumeName` to
   `nextcloud-data-rehearsal`, and set the NFS path to
@@ -122,7 +128,7 @@ suspended. It makes only these changes in `kubernetes/apps/nextcloud`:
 After the merge, verify `.status.lastAppliedRevision` of the
 `flux-system/nextcloud` Kustomization matches the reviewed commit and the Helm
 release has reconciled. Check the live workloads, bound PVCs/PVs, clone origin
-and applied Cilium policies. Require zero replicas, suspended cron, no active
+and applied Cilium policies. Require zero replicas, no active
 Jobs, no HTTPRoutes or gateway ingress, no public egress, and no production claim
 referenced by any rehearsal pod. Do not switch revisions while any rehearsal pods
 exist.
@@ -268,11 +274,11 @@ Service behavior, but not canonical HTTPS browser editing, Gateway redirects or
 WebSockets, LAN/tailnet attribution or end-to-end client sync. Use approved
 isolated TLS access for those tests or carry them forward as unverified, not as
 passed. No rehearsal route may use production hostnames. Test 15% available
-node memory without OOM kills under concurrent work on the resized node. Keep
-cron suspended unless separately authorized with no outbound side effects.
+node memory without OOM kills under concurrent work on the resized node. Background
+jobs start when maintenance goes off; the copy has no public egress.
 
-When done, fence testers, suspend/drain cron if it was enabled, re-enable
-maintenance, and reconcile to zero in Git. Verify no pods, Jobs, helpers or
+When done, fence testers, re-enable maintenance, wait for any `cron.php` run to
+finish, and reconcile to zero in Git. Verify no pods, Jobs, helpers or
 mounts. Submit the return-to-staging PR, check the reconciled revision, and
 remove only the matched rehearsal claims/volumes. Verify the node no longer
 mounts the clone. On TrueNAS, reuse the functions and constants above and set
@@ -319,7 +325,8 @@ attribution and rejection of forged forwarding headers. Keep trusted domains,
 public HTTPS overwrites, Redis/PG Service names and the cron mode.
 
 While clients are still fenced, verify config/version and turn maintenance off
-**only on Kubernetes**. Test via the localhost forwards above. When these
+**only on Kubernetes**. Background jobs start then and write to the database and
+files, so treat this as the start of production writes. Test via the localhost forwards above. When these
 checks pass and the owner approves, merge the reviewed activation PR. It lists
 `route.yaml` in the Kustomization, and adds this ingress rule to `nextcloud-web`
 on port 80 and to `nextcloud-office` on port 9980:
@@ -337,13 +344,13 @@ WOPI edit/save/reopen, sync, DAV, large uploads/resume and WebSockets. A DNS
 change alone does not fence a client that knows the gateway address. If a
 selective test fence is unavailable, stop and agree an access test window with
 the owner. Then switch all three names together in router and public DNS,
-verify client access, and unsuspend cron **last**. Confirm a run on UTC
-completes as UID 33 without overlap. Don't upgrade until the move is accepted.
+and verify client access. Confirm that scheduled `cron.php` runs complete as
+UID 33. Don't upgrade until the move is accepted.
 
 ## Roll back and back up
 
-Fence both client paths and Portainer redeploys first. Drain sessions, suspend
-cron in Git and wait for all Jobs and their pods. Enable maintenance, commit
+Fence both client paths and Portainer redeploys first. Drain sessions,
+enable maintenance and wait for any `cron.php` run to finish. Commit
 web/Office to zero and revert the activation PR to remove routes and gateway
 ingress. Capture PG table and Redis baselines, then stop PG/Redis at zero.
 Verify actual termination and no NFS writers. Preserve a separate matching

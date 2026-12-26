@@ -64,12 +64,12 @@ spec:
               - restore-guard
               - /entrypoint.sh
               - apache2-foreground
-            env:
+            env: &nextcloudEnvironment
               REDIS_HOST: nextcloud-redis
               REDIS_HOST_PASSWORD: &redisPassword
                 secretKeyRef: {name: nextcloud, key: REDIS_PASSWORD}
               APACHE_DISABLE_REWRITE_IP: "1"
-              TRUSTED_PROXIES: &gatewayProxy 10.244.0.49/32
+              TRUSTED_PROXIES: 10.244.0.49/32
               OVERWRITEHOST: nextcloud.local.elmurphy.com
               OVERWRITEPROTOCOL: https
               OVERWRITECLIURL: https://nextcloud.local.elmurphy.com
@@ -84,7 +84,7 @@ spec:
                 path: /status.php
                 port: 80
                 spec: {failureThreshold: 3, periodSeconds: 10, timeoutSeconds: 3}
-            securityContext:
+            securityContext: &nextcloudSecurity
               runAsUser: 0
               runAsGroup: 0
               allowPrivilegeEscalation: false
@@ -95,46 +95,15 @@ spec:
             resources:
               requests: {cpu: 25m, memory: 192Mi}
               limits: {memory: 1536Mi}
-      cron:
-        type: cronjob
-        cronjob:
-          schedule: "*/5 * * * *"
-          suspend: true
-          concurrencyPolicy: Forbid
-          startingDeadlineSeconds: 60
-          backoffLimit: 0
-          successfulJobsHistory: 1
-          failedJobsHistory: 1
-        pod:
-          restartPolicy: Never
-          securityContext:
-            runAsNonRoot: true
-            runAsUser: 33
-            runAsGroup: 33
-        containers:
-          app:
+          cron:
             image: *nextcloudImage
             command: [/bin/sh, -ec]
             args:
               - *nextcloudStart
               - restore-guard
-              - php
-              - -f
-              - /var/www/html/cron.php
-            env:
-              REDIS_HOST: nextcloud-redis
-              REDIS_HOST_PASSWORD: *redisPassword
-              TRUSTED_PROXIES: *gatewayProxy
-              OVERWRITEHOST: nextcloud.local.elmurphy.com
-              OVERWRITEPROTOCOL: https
-              OVERWRITECLIURL: https://nextcloud.local.elmurphy.com
-              PHP_MEMORY_LIMIT: "1G"
-              PHP_OPCACHE_MEMORY_CONSUMPTION: "256"
-              PHP_UPLOAD_LIMIT: "10G"
-            securityContext: &unprivileged
-              allowPrivilegeEscalation: false
-              seccompProfile: {type: RuntimeDefault}
-              capabilities: {drop: [ALL]}
+              - /cron.sh
+            env: *nextcloudEnvironment
+            securityContext: *nextcloudSecurity
             resources:
               requests: {cpu: 10m, memory: 144Mi}
               limits: {memory: 1536Mi}
@@ -183,7 +152,10 @@ spec:
               readiness: *dbProbe
               liveness: *dbProbe
             securityContext:
-              <<: *unprivileged
+              <<: &unprivileged
+                allowPrivilegeEscalation: false
+                seccompProfile: {type: RuntimeDefault}
+                capabilities: {drop: [ALL]}
               readOnlyRootFilesystem: true
             resources:
               requests: {cpu: 10m, memory: 96Mi}
@@ -308,8 +280,7 @@ spec:
           web:
             app:
               - path: /var/www/html
-          cron:
-            app:
+            cron:
               - path: /var/www/html
       files:
         existingClaim: nextcloud-data
@@ -318,8 +289,7 @@ spec:
             app:
               - path: /var/www/html/data
                 readOnly: true
-          cron:
-            app:
+            cron:
               - path: /var/www/html/data
                 readOnly: true
       database:
