@@ -345,7 +345,7 @@ before it leaves the house:
 | Data | Path | Why |
 | --- | --- | --- |
 | App volumes | VolSync with restic, nightly | restic is VolSync's [backup mover][volsync-movers]. Its other movers copy or sync. |
-| Miniflux database | Nightly `pg_dump`, then VolSync with restic | Simple, and easy to restore. You accepted losing up to a day of changes on 24 December. A failed night would lose more, so an alert covers the age of the last good dump. |
+| Miniflux database | The same as other app volumes | The whole database is on one volume, so PostgreSQL allows [a snapshot while it runs][pg-snapshot]. A restored copy replays its log on first start. This needs no separate dump job, and one alert covers every app. You accepted losing up to a day of changes on 24 December. |
 | Immich database | Nightly `pg_dump` into the same TrueNAS dataset as its photos, then the snapshot | Immich says stopping its server is safest, and otherwise to [save the database first and the files second][immich-backup]. The worst case is then usually a photo that has to be added again. |
 | Nextcloud database | The same, in maintenance mode until the snapshot is taken | Nothing can change in between, so the database and files match. |
 | Photos, files, music, audiobooks | TrueNAS Cloud Sync from a snapshot, with remote encryption on | Works when the cluster is down. The older jobs use only Backblaze's server-side encryption, so new encrypted jobs started in a new bucket on 25 December. The old jobs and copies stay until a restore from the new ones works. |
@@ -508,6 +508,7 @@ nothing will ever fail, which is why rollback stays available until phase 5.
 [lvm-snapshot]: https://github.com/openebs/lvm-localpv/blob/develop/docs/snapshot.md
 [mayastor]: https://openebs.io/docs/quickstart-guide/prerequisites
 [pg-versions]: https://www.postgresql.org/support/versioning/
+[pg-snapshot]: https://www.postgresql.org/docs/current/backup-file.html
 [pve-nfs]: https://forum.proxmox.com/threads/cant-seem-to-share-zfs-pool-out-via-nfs-on-5-1.37945/
 [restic-lock]: https://forum.restic.net/t/backblaze-object-lock-ransomware-protection/6651
 [talos-matrix]: https://docs.siderolabs.com/talos/v1.15/getting-started/support-matrix

@@ -13,7 +13,7 @@ lists what to print and never the values.
 | Email login and recovery codes | Your email provider | Resetting any other account |
 | GitHub, Cloudflare, and Tailscale recovery codes | Each account | Git, DNS, and remote access |
 | `backblaze-home-files`: bucket, key ID, application key, encryption password, and salt | 1Password, `homelab` | Photos, Nextcloud files, audiobooks, and music |
-| Each restic repository address, password, key ID, and application key | 1Password, `home-kubernetes` | App data. Only the storage trial has one so far. |
+| `app-backups`: bucket, password, key ID, and application key | 1Password, `home-kubernetes` | App data. Each volume's restic repository is `b2:<bucket>:apps/<volume claim name>`. |
 | `talos-home-secrets` | 1Password, `homelab` | Rebuilding the cluster with the same identity |
 | Ansible vault password | `ansible/.vaultpass` on the laptop | Router and host settings |
 
