@@ -30,8 +30,8 @@ The following table shows how the server's memory is divided:
 | Guest | RAM |
 | --- | --- |
 | truenas (101) | 8 GiB |
-| docker-host (102) | 8 GiB |
-| talos-home (103) | 6 GiB |
+| docker-host (102) | 6 GiB |
+| talos-home (103) | 9 GiB |
 | unifi-controller (111) | 3 GiB, stopped by default |
 | Host ZFS ARC | 3 GiB maximum, `zfs_arc_max` in `/etc/modprobe.d/zfs.conf` |
 

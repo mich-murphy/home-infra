@@ -20,7 +20,7 @@ Last updated on 2026-12-26. Update this section whenever a step finishes.
 
 | Part | State |
 | --- | --- |
-| Memory | TrueNAS and docker-host were cut to 8 GiB each on 24 December. |
+| Memory | TrueNAS has 8 GiB, docker-host 6 GiB, and the cluster 9 GiB, since 26 December. |
 | Cluster | VM 103, `talos-home`, was built from the [install runbook](runbooks/install-cluster.md) and came back after a restart. Flux runs it from `main`. |
 | Storage, secrets, and app backups | Merged and running. The [storage trial](#app-storage-and-backups) passed on 25 December. |
 | TrueNAS shares | The five app shares accept the cluster node as well as docker-host. The cluster has mounted all five read-only. Writing hasn't been tested. |

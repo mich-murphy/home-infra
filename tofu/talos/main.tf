@@ -53,7 +53,7 @@ resource "proxmox_virtual_environment_vm" "talos" {
   }
 
   memory {
-    dedicated = 6144
+    dedicated = 9216
     floating  = 0
   }
 
