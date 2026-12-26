@@ -6,3 +6,4 @@ resources:
   - network-policy.yaml
   - storage.yaml
   - release.yaml
+  - backup.yaml

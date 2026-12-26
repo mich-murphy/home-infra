@@ -373,4 +373,29 @@ Retained claims and a local clone aren't backups. Before cutover prove an
 independent off-site restore of a matching quiesced PostgreSQL backup, HTML
 including config/custom apps and keys, and TrueNAS data snapshot including
 ACLs; include Redis persistence or a tested documented recovery plan for
-sessions and locking. App backups are coordinated separately.
+sessions and locking.
+
+VolSync backs up the three local volumes nightly from 13:45 UTC, before TrueNAS
+uploads the data at 01:00 local time. The backup Pods run as root with
+`CHOWN`, `DAC_OVERRIDE` and `FOWNER`, because these volumes hold files of several
+owners and an `fsGroup` could change their modes.
+
+Restore tests with dummy files kept contents, owners and modes, with two exceptions:
+
+- **A volume's top folder keeps the new volume's owner and mode.** After a restore,
+  and before starting any app, set them from a root helper Pod. Don't use `-R`.
+  The Docker values are:
+
+  | Volume | Owner | Mode |
+  | --- | --- | --- |
+  | `nextcloud-html` | `33:33` | `1777` |
+  | `nextcloud-database` | `999:999` | `1777` |
+  | `nextcloud-cache` | `999:999` | `755` |
+
+- **A folder's setgid bit is lost.** The Docker volumes don't use setuid or setgid
+  bits, or extended attributes. Check again if that changes.
+
+The volume snapshots and the data
+upload aren't taken at the same moment, so changes in between can leave them
+mismatched. Before cutover, add maintenance mode around both, or get the owner to
+accept that gap.
