@@ -1,0 +1,94 @@
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata:
+  name: bjw-s
+  namespace: pinchflat
+spec:
+  interval: 30m
+  url: https://bjw-s-labs.github.io/helm-charts
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: pinchflat
+  namespace: pinchflat
+spec:
+  interval: 30m
+  releaseName: pinchflat
+  chart:
+    spec:
+      chart: app-template
+      version: "5.4.0"
+      sourceRef:
+        kind: HelmRepository
+        name: bjw-s
+  driftDetection:
+    mode: enabled
+  values:
+    controllers:
+      app:
+        strategy: Recreate
+        pod:
+          terminationGracePeriodSeconds: 60
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1215
+            runAsGroup: 1215
+            fsGroup: 1215
+            fsGroupChangePolicy: OnRootMismatch
+            seccompProfile: {type: RuntimeDefault}
+        containers:
+          app:
+            image:
+              repository: ghcr.io/kieraneglin/pinchflat
+              tag: v2025.6.6
+              digest: sha256:4e975edf58f0861a5cbfe8fc6aac4851ff5a02dfc3f05ffeea4982e3084a5a4a
+            env:
+              TZ: Australia/Melbourne
+              HOME: /tmp
+            probes:
+              startup: &probe
+                enabled: true
+                type: HTTP
+                path: /healthcheck
+                port: 8945
+                spec:
+                  periodSeconds: 10
+                  timeoutSeconds: 5
+                  failureThreshold: 12
+              liveness:
+                <<: *probe
+                spec:
+                  periodSeconds: 30
+                  timeoutSeconds: 5
+                  failureThreshold: 3
+              readiness:
+                <<: *probe
+                spec:
+                  periodSeconds: 10
+                  timeoutSeconds: 5
+                  failureThreshold: 3
+            securityContext:
+              allowPrivilegeEscalation: false
+              capabilities: {drop: [ALL]}
+            resources:
+              requests: {cpu: 10m, memory: 128Mi}
+              limits: {memory: 1Gi}
+    service:
+      app:
+        controller: app
+        ports:
+          http: {port: 8945}
+    persistence:
+      config:
+        type: persistentVolumeClaim
+        storageClass: app-data
+        accessMode: ReadWriteOnce
+        size: 2Gi
+        retain: true
+        globalMounts:
+          - path: /config
+      downloads:
+        existingClaim: pinchflat-media
+        globalMounts:
+          - {path: /downloads, subPath: media/youtube}
