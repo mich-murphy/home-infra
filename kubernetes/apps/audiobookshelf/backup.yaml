@@ -1,0 +1,123 @@
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: backup-audiobookshelf-config
+  namespace: audiobookshelf
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    name: home-platform
+    kind: ClusterSecretStore
+  target:
+    name: backup-audiobookshelf-config
+    deletionPolicy: Retain
+    template:
+      data:
+        RESTIC_REPOSITORY: 'b2:{{ .bucket }}:apps/audiobookshelf-config'
+        RESTIC_PASSWORD: '{{ .password }}'
+        B2_ACCOUNT_ID: '{{ .keyId }}'
+        B2_ACCOUNT_KEY: '{{ .applicationKey }}'
+  data:
+    - secretKey: bucket
+      remoteRef:
+        key: app-backups/bucket
+    - secretKey: password
+      remoteRef:
+        key: app-backups/password
+    - secretKey: keyId
+      remoteRef:
+        key: app-backups/key-id
+    - secretKey: applicationKey
+      remoteRef:
+        key: app-backups/application-key
+---
+apiVersion: volsync.backube/v1alpha1
+kind: ReplicationSource
+metadata:
+  name: audiobookshelf-config
+  namespace: audiobookshelf
+spec:
+  sourcePVC: audiobookshelf-config
+  trigger:
+    schedule: "10 17 * * *"
+  restic:
+    repository: backup-audiobookshelf-config
+    copyMethod: Snapshot
+    volumeSnapshotClassName: app-lvm
+    storageClassName: app-lvm
+    cacheStorageClassName: app-lvm
+    cacheCapacity: 1Gi
+    pruneIntervalDays: 30
+    retain:
+      daily: 30
+    moverPodLabels:
+      backup.elmurphy.com/mover: "true"
+    moverSecurityContext:
+      runAsUser: 0
+      runAsGroup: 0
+      seccompProfile: {type: RuntimeDefault}
+    moverResources:
+      requests: {cpu: 50m, memory: 128Mi}
+      limits: {memory: 384Mi}
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: backup-audiobookshelf-metadata
+  namespace: audiobookshelf
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    name: home-platform
+    kind: ClusterSecretStore
+  target:
+    name: backup-audiobookshelf-metadata
+    deletionPolicy: Retain
+    template:
+      data:
+        RESTIC_REPOSITORY: 'b2:{{ .bucket }}:apps/audiobookshelf-metadata'
+        RESTIC_PASSWORD: '{{ .password }}'
+        B2_ACCOUNT_ID: '{{ .keyId }}'
+        B2_ACCOUNT_KEY: '{{ .applicationKey }}'
+  data:
+    - secretKey: bucket
+      remoteRef:
+        key: app-backups/bucket
+    - secretKey: password
+      remoteRef:
+        key: app-backups/password
+    - secretKey: keyId
+      remoteRef:
+        key: app-backups/key-id
+    - secretKey: applicationKey
+      remoteRef:
+        key: app-backups/application-key
+---
+apiVersion: volsync.backube/v1alpha1
+kind: ReplicationSource
+metadata:
+  name: audiobookshelf-metadata
+  namespace: audiobookshelf
+spec:
+  sourcePVC: audiobookshelf-metadata
+  trigger:
+    schedule: "20 17 * * *"
+  restic:
+    repository: backup-audiobookshelf-metadata
+    copyMethod: Snapshot
+    volumeSnapshotClassName: app-lvm
+    storageClassName: app-lvm
+    cacheStorageClassName: app-lvm
+    cacheCapacity: 1Gi
+    pruneIntervalDays: 30
+    retain:
+      daily: 30
+    moverPodLabels:
+      backup.elmurphy.com/mover: "true"
+    moverSecurityContext:
+      runAsUser: 0
+      runAsGroup: 0
+      seccompProfile: {type: RuntimeDefault}
+    moverResources:
+      requests: {cpu: 50m, memory: 128Mi}
+      limits: {memory: 384Mi}
