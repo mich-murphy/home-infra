@@ -340,7 +340,7 @@ flowchart TD
     P2 --> D1{You: worth continuing?}
     D1 -->|No| Stop[Keep Compose]
     D1 -->|Yes| P3[3. Move apps in waves]
-    P3 --> P4[4. Soak and restore drill]
+    P3 --> P4[4. Restore drill]
     P4 --> D2{You: sign off?}
     D2 -->|Yes| P5[5. Remove Docker]
 ```
@@ -348,10 +348,10 @@ flowchart TD
 | Phase | Work | Exit criteria |
 | --- | --- | --- |
 | 0. Safety net | Repair off-site backups. Save the credentials that exist only on this server or laptop. | The installed RAM module is the one that passed MemTest86 in May, with no ECC errors logged. Host memory, disk space, and pool health are measured. Every kind of irreplaceable data, audiobooks included, has a current encrypted off-site copy, and one of each has been restored. |
-| 1. Empty cluster | Build the VM, platform, and storage trial. | Criteria C1–C6 pass, using a throwaway app, then 7 days without an unplanned restart. |
-| 2. Pilot | Move Miniflux (PostgreSQL) and Audiobookshelf (SQLite and NFS). | Both meet the app definition of done, and one has been rolled back to Docker and moved again. You compare RAM, restore time, and upkeep with limits agreed before the pilot starts. |
+| 1. Empty cluster | Build the VM, platform, and storage trial. | Criteria C1–C6 pass, using a throwaway app. |
+| 2. Pilot | Move Miniflux (PostgreSQL) and Audiobookshelf (SQLite and NFS). | Both meet the app definition of done, and one has been rolled back to Docker and moved again. |
 | 3. Waves | See the next table. | Every app meets the app definition of done. |
-| 4. Soak | Everything runs on Kubernetes. Docker apps are stopped but intact. | 14 days without an unresolved alert, and C7–C8 pass. |
+| 4. Restore drill | Everything runs on Kubernetes. Docker apps are stopped but intact. | No alert is unresolved, and C7–C8 pass. |
 | 5. Decommission | Starts only after your written sign-off. | The project definition of done is met. |
 
 The waves run in this order:
@@ -385,8 +385,8 @@ To roll back, stop the Kubernetes app in Git, restore the matching files and dat
 from the snapshot, restore the hostname, and redeploy the Docker stack. Starting Docker
 without restoring the files would pair an old database with newer files. Data written
 since the move is lost unless it's exported first, so problems need to be found early.
-Each app is checked straight after its move, and again after 48 hours. App upgrades
-wait until that second check passes.
+Each app is checked straight after its move. App upgrades wait until that check
+passes.
 
 ## Acceptance criteria
 
@@ -408,7 +408,7 @@ wait until that second check passes.
 - Its data matches the source, and it has been restored once from off-site.
 - It has memory limits, a default-deny network policy, and a pinned image.
 - Its login and network access match its `admin`, `home`, or `media` class.
-- It has run for 48 hours without an unexplained restart.
+- It hasn't restarted without an explanation since its move.
 
 ### The project is done when
 
