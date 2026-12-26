@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: sabnzbd
+  namespace: arrs
+spec:
+  selector: {app.kubernetes.io/instance: sabnzbd, app.kubernetes.io/controller: app}
+  ports:
+    - {name: http, port: 8080, targetPort: 8080, protocol: TCP}

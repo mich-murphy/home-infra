@@ -1,0 +1,185 @@
+---
+radarr:
+  radarr:
+    base_url: http://radarr:7878
+    api_key: !env_var RADARR_API_KEY
+
+    delete_old_custom_formats: false
+
+    quality_definition:
+      type: movie
+
+    media_management:
+      propers_and_repacks: do_not_prefer
+
+    quality_profiles:
+      - trash_id: e8c5acb741363a0dbda67d3978f4912f
+        name: WEB 1080p
+        reset_unmatched_scores:
+          enabled: true
+
+      - trash_id: e8c5acb741363a0dbda67d3978f4912f
+        name: WEB 1080p (Dual Audio)
+        reset_unmatched_scores:
+          enabled: true
+        upgrade:
+          allowed: true
+          until_quality: Bluray + WEB 1080p
+          until_score: 10000
+        qualities:
+          - name: Bluray + WEB 1080p
+            qualities:
+              - Bluray-1080p
+              - WEBDL-1080p
+              - WEBRip-1080p
+          - name: WEB 720p
+            enabled: false
+            qualities:
+              - WEBDL-720p
+              - WEBRip-720p
+          - name: WEB 480p
+            enabled: false
+            qualities:
+              - WEBDL-480p
+              - WEBRip-480p
+          - name: Remux-1080p
+            enabled: false
+
+      - name: Any
+        reset_unmatched_scores:
+          enabled: true
+        upgrade:
+          allowed: false
+        min_format_score: 0
+
+    custom_format_groups:
+      add:
+        - trash_id: 13856622cf7a6c9925d3a83f8812d679
+          select:
+            - d6e9318c875905d6cfb5bee961afcea9
+          assign_scores_to:
+            - name: WEB 1080p
+            - name: WEB 1080p (Dual Audio)
+            - name: Any
+
+    custom_formats:
+      - trash_ids:
+          - local-dual-audio-release-title-radarr
+        score: 2000
+        assign_scores_to:
+          - name: WEB 1080p
+          - name: WEB 1080p (Dual Audio)
+          - name: Any
+
+      - trash_ids:
+          - local-dual-audio-original-english-radarr
+        score: 2000
+        assign_scores_to:
+          - name: WEB 1080p (Dual Audio)
+
+sonarr:
+  sonarr:
+    base_url: http://sonarr:8989
+    api_key: !env_var SONARR_API_KEY
+
+    delete_old_custom_formats: false
+
+    quality_definition:
+      type: series
+
+    media_management:
+      propers_and_repacks: do_not_prefer
+
+    quality_profiles:
+      - trash_id: 72dae194fc92bf828f32cde7744e51a1
+        name: WEB-1080p
+        reset_unmatched_scores:
+          enabled: true
+        qualities:
+          - name: WEB 1080p
+            qualities:
+              - WEBRip-1080p
+              - WEBDL-1080p
+          - name: Bluray-1080p
+          - name: HDTV-1080p
+          - name: WEB 720p
+            qualities:
+              - WEBRip-720p
+              - WEBDL-720p
+          - name: Bluray-720p
+          - name: HDTV-720p
+
+      - trash_id: 72dae194fc92bf828f32cde7744e51a1
+        name: WEB-1080p (Dual Audio)
+        reset_unmatched_scores:
+          enabled: true
+        upgrade:
+          allowed: true
+          until_quality: Bluray + WEB 1080p
+          until_score: 10000
+        qualities:
+          - name: Bluray + WEB 1080p
+            qualities:
+              - Bluray-1080p
+              - WEBRip-1080p
+              - WEBDL-1080p
+          - name: HDTV-1080p
+          - name: WEB 720p
+            qualities:
+              - WEBRip-720p
+              - WEBDL-720p
+          - name: Bluray-720p
+          - name: HDTV-720p
+
+      - name: Any
+        reset_unmatched_scores:
+          enabled: true
+        upgrade:
+          allowed: false
+      - name: Any (Dual Audio)
+        reset_unmatched_scores:
+          enabled: true
+        upgrade:
+          allowed: false
+      - name: HD-1080p
+        reset_unmatched_scores:
+          enabled: true
+        upgrade:
+          allowed: false
+      - name: HD - 720p/1080p
+        reset_unmatched_scores:
+          enabled: true
+        upgrade:
+          allowed: false
+
+    custom_format_groups:
+      add:
+        - trash_id: 74aff4168620ed49dcc67e92b2c2a5b4
+          assign_scores_to:
+            - name: WEB-1080p
+            - name: WEB-1080p (Dual Audio)
+            - name: Any
+            - name: Any (Dual Audio)
+            - name: HD-1080p
+            - name: HD - 720p/1080p
+
+    custom_formats:
+      - trash_ids:
+          - local-dual-audio-release-title-sonarr
+        score: 2000
+        assign_scores_to:
+          - name: WEB-1080p
+          - name: WEB-1080p (Dual Audio)
+          - name: Any
+          - name: Any (Dual Audio)
+          - name: HD-1080p
+          - name: HD - 720p/1080p
+
+      - trash_ids:
+          - local-dual-audio-original-english-sonarr
+        score: 2000
+        assign_scores_to:
+          - name: WEB-1080p (Dual Audio)
+          - name: Any (Dual Audio)
+          - name: HD-1080p
+          - name: HD - 720p/1080p

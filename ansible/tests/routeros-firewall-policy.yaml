@@ -129,6 +129,20 @@
       loop_control:
         label: "{{ item.protocol }}"
 
+    - name: Verify both peer forward accepts point to the Docker host
+      vars:
+        peer_rule: "{{ rules['WAN -> qBittorrent peers ' ~ item ~ ' (managed: routeros role)'] }}"
+      ansible.builtin.assert:
+        that:
+          - peer_rule.chain == 'forward'
+          - peer_rule.action == 'accept'
+          - peer_rule['in-interface-list'] == 'WAN'
+          - peer_rule['connection-nat-state'] == 'dstnat'
+          - peer_rule.protocol == item
+          - peer_rule['dst-port'] | int == routeros_qbittorrent_peer_port
+          - peer_rule['dst-address'] == network.infrastructure.docker_host
+      loop: [tcp, udp]
+
     - name: Save strict policy and select recovery posture
       ansible.builtin.set_fact:
         strict_forward_policy: "{{ _routeros_forward_policy }}"
@@ -164,10 +178,24 @@
           - _routeros_gateway_routes | map(attribute='routing-table') | unique == ['main']
           - _routeros_gateway_routes | map(attribute='disabled') | unique == [false]
           - _routeros_local_dns_records | map(attribute='ttl') | unique == ['5m']
-          - _routeros_local_dns_records[:-1] | map(attribute='address') | unique == [network.infrastructure.docker_host]
-          - _routeros_local_dns_records[:-1] | length == routeros_docker_app_names | length
-          - _routeros_local_dns_records[-1].name == 'grafana.local.elmurphy.com'
-          - _routeros_local_dns_records[-1].address == '10.77.80.30'
+          - _routeros_local_dns_records | map(attribute='name') | unique | length == _routeros_local_dns_records | length
+          - _routeros_local_dns_records | length == routeros_docker_app_names | length + 1
+          - _routeros_local_dns_records | selectattr('name', 'equalto', 'grafana.local.elmurphy.com') | map(attribute='address') | list == ['10.77.80.30']
+
+    - name: Keep Docker DNS when gateways are enabled before cutover
+      ansible.builtin.assert:
+        that:
+          - _routeros_local_dns_records | selectattr('name', 'equalto', item ~ '.local.elmurphy.com') | map(attribute='address') | list == [network.infrastructure.docker_host]
+      loop: "{{ routeros_docker_app_names }}"
+
+    - name: Keep Docker peer NAT when gateways are enabled before cutover
+      vars:
+        peer_accepts: "{{ _routeros_forward_policy | selectattr('comment', 'search', '^WAN -> qBittorrent peers') | list }}"
+      ansible.builtin.assert:
+        that:
+          - _routeros_qbittorrent_dstnat_policy | map(attribute='to-addresses') | unique == [network.infrastructure.docker_host]
+          - peer_accepts | map(attribute='dst-address') | list == [network.infrastructure.docker_host, network.infrastructure.docker_host]
+          - "'Drop other traffic to qBittorrent peers (managed: routeros role)' not in comments"
 
     - name: Verify the complete gateway allow matrix and terminal drops
       vars:

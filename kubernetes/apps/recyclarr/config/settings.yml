@@ -1,0 +1,14 @@
+---
+resource_providers:
+  - name: local-radarr-cfs
+    type: custom-formats
+    service: radarr
+    path: custom-formats/radarr
+  - name: local-sonarr-cfs
+    type: custom-formats
+    service: sonarr
+    path: custom-formats/sonarr
+
+server:
+  schedule:
+    cron: "0 4 * * *"

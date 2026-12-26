@@ -1,0 +1,30 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: seerr
+  namespace: seerr
+  labels:
+    access.elmurphy.com/class: home
+spec:
+  parentRefs:
+    - {name: home, namespace: gateways, sectionName: https}
+  hostnames: [seerr.local.elmurphy.com]
+  rules:
+    - backendRefs:
+        - {name: seerr, port: 5055}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: seerr-redirect
+  namespace: seerr
+  labels:
+    access.elmurphy.com/class: home
+spec:
+  parentRefs:
+    - {name: home, namespace: gateways, sectionName: http}
+  hostnames: [seerr.local.elmurphy.com]
+  rules:
+    - filters:
+        - type: RequestRedirect
+          requestRedirect: {scheme: https, statusCode: 308}

@@ -398,10 +398,10 @@ The waves run in this order:
 
 | Wave | Apps | Reason |
 | --- | --- | --- |
-| 1 | Radarr, Sonarr, Lidarr, Prowlarr, Recyclarr, qBittorrent, qbitwebui, SABnzbd | Frees the most memory, and the data is replaceable |
+| 1 | Radarr, Sonarr, Lidarr, Prowlarr, Recyclarr, qBittorrent, qbitwebui, SABnzbd, Seerr | One dependency group; see [the cutover runbook](arrs-cutover.md) |
 | 2 | Immich | Second-largest; runs on CPU until wave 6 |
 | 3 | Nextcloud, cron, and Collabora | Database and files must match |
-| 4 | CouchDB, Pinchflat, Tautulli, Seerr | Low risk and few dependencies |
+| 4 | CouchDB, Pinchflat, Tautulli | Low risk and few dependencies |
 | 5 | Pocket ID | Other logins depend on it, so it moves alone |
 | 6 | Plex and Jellyfin | The iGPU moves in this window |
 

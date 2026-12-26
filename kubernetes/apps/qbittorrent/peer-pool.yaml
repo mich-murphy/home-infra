@@ -1,0 +1,11 @@
+apiVersion: cilium.io/v2
+kind: CiliumLoadBalancerIPPool
+metadata:
+  name: qbittorrent-peers
+spec:
+  blocks:
+    - {cidr: 10.77.80.40/32}
+  serviceSelector:
+    matchLabels:
+      io.kubernetes.service.namespace: arrs
+      io.kubernetes.service.name: qbittorrent-peers

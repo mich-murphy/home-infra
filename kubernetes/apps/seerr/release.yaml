@@ -1,0 +1,81 @@
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata:
+  name: bjw-s
+  namespace: seerr
+spec:
+  interval: 30m
+  url: https://bjw-s-labs.github.io/helm-charts
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: seerr
+  namespace: seerr
+spec:
+  interval: 30m
+  releaseName: seerr
+  chart:
+    spec:
+      chart: app-template
+      version: "5.4.0"
+      sourceRef:
+        kind: HelmRepository
+        name: bjw-s
+  driftDetection:
+    mode: enabled
+  values:
+    controllers:
+      app:
+        replicas: 0
+        strategy: Recreate
+        pod:
+          automountServiceAccountToken: false
+          terminationGracePeriodSeconds: 60
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            fsGroupChangePolicy: OnRootMismatch
+            seccompProfile: {type: RuntimeDefault}
+        containers:
+          app:
+            image:
+              repository: ghcr.io/seerr-team/seerr
+              tag: v3.5.2
+              digest: sha256:aadee014b40e28cf9aa4928bc9d1183a6eb08f8c44d543cddc9efdcb16549be2
+            env:
+              TZ: Australia/Melbourne
+              LOG_LEVEL: info
+            probes:
+              startup: &probe
+                enabled: true
+                type: HTTP
+                path: /api/v1/status
+                port: 5055
+                spec: {periodSeconds: 10, timeoutSeconds: 5, failureThreshold: 12}
+              readiness:
+                <<: *probe
+                spec: {periodSeconds: 10, timeoutSeconds: 5, failureThreshold: 3}
+              liveness:
+                <<: *probe
+                spec: {periodSeconds: 30, timeoutSeconds: 5, failureThreshold: 3}
+            resources:
+              requests: {cpu: 10m, memory: 384Mi}
+              limits: {memory: 448Mi}
+    service:
+      app:
+        forceRename: seerr
+        controller: app
+        ports:
+          http: {port: 5055}
+    persistence:
+      config:
+        existingClaim: seerr-data
+        globalMounts:
+          - path: /app/config
+      tmp:
+        type: emptyDir
+        globalMounts:
+          - path: /tmp

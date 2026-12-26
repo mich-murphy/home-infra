@@ -1,0 +1,113 @@
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata:
+  name: lidarr-chart
+  namespace: arrs
+spec:
+  interval: 30m
+  url: https://bjw-s-labs.github.io/helm-charts
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: lidarr
+  namespace: arrs
+spec:
+  interval: 30m
+  releaseName: lidarr
+  chart:
+    spec:
+      chart: app-template
+      version: "5.4.0"
+      sourceRef:
+        kind: HelmRepository
+        name: lidarr-chart
+  driftDetection:
+    mode: enabled
+  values:
+    controllers:
+      app:
+        replicas: 0
+        strategy: Recreate
+        pod:
+          automountServiceAccountToken: false
+          terminationGracePeriodSeconds: 60
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1215
+            runAsGroup: 1215
+            fsGroup: 1215
+            fsGroupChangePolicy: OnRootMismatch
+            seccompProfile: {type: RuntimeDefault}
+        initContainers:
+          run:
+            image: &image
+              repository: ghcr.io/linuxserver/lidarr
+              tag: "3.1.6.5079-ls53"
+              digest: sha256:840da67c4cb3994238e3d05002851a0ff8f311eb0a37e622720b1e909ee987c9
+            securityContext: &securityContext
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities: {drop: [ALL]}
+            command: [/bin/sh, -ec, "umask 022; mkdir -p /work/run"]
+            resources:
+              requests: {cpu: 10m, memory: 16Mi}
+              limits: {memory: 32Mi}
+        containers:
+          app:
+            image: *image
+            securityContext: *securityContext
+            env:
+              TZ: Australia/Melbourne
+              S6_READ_ONLY_ROOT: "1"
+            probes:
+              startup: &probe
+                enabled: true
+                type: HTTP
+                path: /ping
+                port: 8686
+                spec: {periodSeconds: 10, timeoutSeconds: 5, failureThreshold: 12}
+              readiness:
+                <<: *probe
+                spec: {periodSeconds: 10, timeoutSeconds: 5, failureThreshold: 3}
+              liveness:
+                <<: *probe
+                spec: {periodSeconds: 30, timeoutSeconds: 5, failureThreshold: 3}
+            resources:
+              requests: {cpu: 10m, memory: 320Mi}
+              limits: {memory: 512Mi}
+    persistence:
+      state:
+        existingClaim: lidarr-data
+        advancedMounts:
+          app:
+            app:
+              - path: /config
+      tmp:
+        type: emptyDir
+        advancedMounts:
+          app:
+            app:
+              - path: /tmp
+      run:
+        type: emptyDir
+        medium: Memory
+        sizeLimit: 32Mi
+        advancedMounts:
+          app:
+            run:
+              - path: /work
+            app:
+              - {path: /run, subPath: run}
+      media:
+        existingClaim: media
+        advancedMounts:
+          app:
+            app:
+              - path: /data
+      music:
+        existingClaim: music
+        advancedMounts:
+          app:
+            app:
+              - path: /music
