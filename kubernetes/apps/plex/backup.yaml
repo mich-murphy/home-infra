@@ -1,0 +1,61 @@
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: backup-plex-data
+  namespace: plex
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    name: home-platform
+    kind: ClusterSecretStore
+  target:
+    name: backup-plex-data
+    deletionPolicy: Retain
+    template:
+      data:
+        RESTIC_REPOSITORY: 'b2:{{ .bucket }}:apps/plex-data'
+        RESTIC_PASSWORD: '{{ .password }}'
+        B2_ACCOUNT_ID: '{{ .keyId }}'
+        B2_ACCOUNT_KEY: '{{ .applicationKey }}'
+  data:
+    - secretKey: bucket
+      remoteRef:
+        key: app-backups/bucket
+    - secretKey: password
+      remoteRef:
+        key: app-backups/password
+    - secretKey: keyId
+      remoteRef:
+        key: app-backups/key-id
+    - secretKey: applicationKey
+      remoteRef:
+        key: app-backups/application-key
+---
+apiVersion: volsync.backube/v1alpha1
+kind: ReplicationSource
+metadata:
+  name: plex-data
+  namespace: plex
+spec:
+  sourcePVC: plex-data
+  trigger:
+    schedule: "30 18 * * *"
+  restic:
+    repository: backup-plex-data
+    copyMethod: Snapshot
+    volumeSnapshotClassName: app-lvm
+    storageClassName: app-lvm
+    cacheStorageClassName: app-lvm
+    cacheCapacity: 1Gi
+    pruneIntervalDays: 30
+    retain:
+      daily: 30
+    moverPodLabels:
+      backup.elmurphy.com/mover: "true"
+    moverSecurityContext:
+      runAsUser: 0
+      runAsGroup: 0
+      seccompProfile: {type: RuntimeDefault}
+    moverResources:
+      requests: {cpu: 50m, memory: 128Mi}
+      limits: {memory: 384Mi}

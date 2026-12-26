@@ -11,7 +11,22 @@ spec:
       toPorts:
         - ports:
             - {port: "5055", protocol: TCP}
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: friends-media
+            app.kubernetes.io/name: friends-media
+      toPorts:
+        - ports:
+            - {port: "5055", protocol: TCP}
   egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: plex
+            app.kubernetes.io/instance: plex
+            app.kubernetes.io/controller: app
+      toPorts:
+        - ports:
+            - {port: "32400", protocol: TCP}
     - toCIDR: [10.77.20.246/32]
       toPorts:
         - ports:

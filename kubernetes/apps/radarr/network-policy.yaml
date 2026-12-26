@@ -27,6 +27,14 @@ spec:
             - {port: "7878", protocol: TCP}
   egress:
     - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: plex
+            app.kubernetes.io/instance: plex
+            app.kubernetes.io/controller: app
+      toPorts:
+        - ports:
+            - {port: "32400", protocol: TCP}
+    - toEndpoints:
         - matchLabels: {app.kubernetes.io/instance: prowlarr, app.kubernetes.io/controller: app}
       toPorts:
         - ports:

@@ -1,0 +1,52 @@
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: plex
+  namespace: plex
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/instance: plex, app.kubernetes.io/controller: app}
+  ingress:
+    - fromEntities: [ingress]
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: arrs
+            app.kubernetes.io/instance: radarr
+            app.kubernetes.io/controller: app
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: arrs
+            app.kubernetes.io/instance: sonarr
+            app.kubernetes.io/controller: app
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: seerr
+            app.kubernetes.io/instance: seerr
+            app.kubernetes.io/controller: app
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: tautulli
+            app.kubernetes.io/instance: tautulli
+            app.kubernetes.io/controller: app
+      toPorts:
+        - ports:
+            - {port: "32400", protocol: TCP}
+  egress:
+    - toCIDRSet:
+        - cidr: 0.0.0.0/0
+          except:
+            - 0.0.0.0/8
+            - 10.0.0.0/8
+            - 100.64.0.0/10
+            - 127.0.0.0/8
+            - 169.254.0.0/16
+            - 172.16.0.0/12
+            - 192.0.0.0/24
+            - 192.0.2.0/24
+            - 192.88.99.0/24
+            - 192.168.0.0/16
+            - 198.18.0.0/15
+            - 198.51.100.0/24
+            - 203.0.113.0/24
+            - 224.0.0.0/3
+      toPorts:
+        - ports:
+            - {port: "80", protocol: TCP}
+            - {port: "443", protocol: TCP}
