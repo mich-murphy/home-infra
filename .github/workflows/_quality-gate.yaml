@@ -136,6 +136,7 @@ jobs:
           done
           yq -o=json -I=0 '.' "$work/rendered.yaml" | jq -es '
             map(select(.kind == "Namespace")) as $namespaces |
+            map(select(.kind == "Service")) as $services |
             all(.[];
               (.kind | IN("Ingress", "GRPCRoute", "TCPRoute", "TLSRoute", "UDPRoute", "ListenerSet") | not) and
               (.kind != "Service" or (.spec.type | IN("LoadBalancer", "NodePort") | not))) and
@@ -151,7 +152,11 @@ jobs:
                 (.group // "gateway.networking.k8s.io") == "gateway.networking.k8s.io" and
                 (.kind // "Gateway") == "Gateway" and
                 .namespace == "gateways" and .name == $class and
-                (.sectionName == "https" or (.sectionName == "http" and $redirect)))))'
+                (.sectionName == "https" or (.sectionName == "http" and $redirect))))) and
+            all(.[] | select(.kind == "HTTPRoute") | .metadata.namespace as $namespace |
+              .spec.rules[]?.backendRefs[]? | {name, namespace: (.namespace // $namespace)};
+              . as $backend |
+              any($services[]; .metadata.name == $backend.name and .metadata.namespace == $backend.namespace))'
           yq '.spec' kubernetes/monitoring/configs/rules.yaml > "$work/rules.yaml"
           cp tests/monitoring/rules.test.yaml "$work/"
           promtool check rules "$work/rules.yaml"
