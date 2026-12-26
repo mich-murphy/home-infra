@@ -26,11 +26,11 @@ it doesn't see which gateway address a request used.
 Run these again after the router or the node restarts, and after a Cilium upgrade. No app
 needs to be running: a gateway answers an unknown name with a valid certificate and 404.
 
-1. From each network, request all five addresses:
+1. From each network, set `address` to each of the five addresses in turn:
 
    ```sh
-   curl -sS -o /dev/null -w '%{http_code}\n' --connect-timeout 5 \
-     --resolve check.local.elmurphy.com:443:<address> https://check.local.elmurphy.com/
+   /usr/bin/curl -sS -o /dev/null -w '%{http_code}\n' --connect-timeout 5 \
+     --resolve "check.local.elmurphy.com:443:$address" https://check.local.elmurphy.com/
    ```
 
    Only the addresses in the last column of the table may answer. SRV, guest Wi-Fi, and
@@ -47,10 +47,13 @@ The `tailnet-router` pod advertises 10.77.80.11, 10.77.80.21, and 10.77.80.30 to
 tailnet. The policy in `mich-murphy/tailscale-acl` decides which devices can use them.
 The pod keeps its identity on a volume, so it joins once. If that volume is lost:
 
-1. Get the login link:
+1. Get the login link in a private terminal. Alloy excludes the `tailscale`
+   containers in both `tailnet-router` and `friends-media`; use `kubectl logs`,
+   not Loki. See [the log exception](monitoring.md#tailscale-logs). Don't
+   restart the router pod or node just to retrieve the existing link.
 
    ```sh
-   kubectl -n tailnet-router logs deploy/tailnet-router | grep login.tailscale.com
+   kubectl -n tailnet-router logs deploy/tailnet-router -c tailscale | grep -F login.tailscale.com
    ```
 
 1. Open it as the tailnet admin and approve the device. It joins as `tag:gateways`, and

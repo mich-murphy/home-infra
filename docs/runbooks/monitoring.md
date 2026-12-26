@@ -26,6 +26,19 @@ These problems raise no alert here:
 - **Logs written while Alloy restarts:** some can be missed or repeated, because Alloy keeps
   its read positions in temporary storage.
 
+## Tailscale logs
+
+Alloy excludes the `tailscale` containers in `tailnet-router` and
+`friends-media`. A harmless router-container test line did not reach Loki;
+a control from another pod did. The same rule covers `friends-media`, which
+has not run yet. Kubernetes events remain configured for collection from
+both namespaces.
+Entries from before the exclusion age out under Loki's seven-day retention.
+
+Use `kubectl logs` on the Deployment in the corresponding namespace with
+`-c tailscale` in a private terminal. Don't paste login URLs. Direct logs
+from replaced pods may be lost.
+
 ## Disk speed during a backup
 
 Graph this while a real backup runs. It must stay below 0.010 seconds:
