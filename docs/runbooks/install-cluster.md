@@ -7,7 +7,7 @@ build and for a rebuild. The design is in
 ## Before you begin
 
 - Check that the Proxmox host has [enough free memory](../proxmox-host.md#memory):
-  6 GiB for the VM and 2 GiB to spare. VM 111 must be off.
+  9 GiB for the VM and 2 GiB to spare. VM 111 must be off.
 - Apply the router role, which reserves `10.77.20.20` for the VM and lets MGMT reach
   TCP 6443 and 50000.
 - Unlock 1Password, and check that you can sign in to Proxmox as `root` over SSH. Use

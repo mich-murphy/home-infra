@@ -151,8 +151,8 @@ resource "proxmox_virtual_environment_vm" "cloud_init_docker_host" {
     type    = "host"
   }
   memory {
-    dedicated = 8192
-    floating  = 8192
+    dedicated = 6144
+    floating  = 6144
   }
   initialization {
     datastore_id        = "local-zfs"
