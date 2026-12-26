@@ -20,8 +20,7 @@ metadata:
   namespace: nextcloud
 spec:
   endpointSelector:
-    matchExpressions:
-      - {key: app.kubernetes.io/controller, operator: In, values: [web, cron]}
+    matchLabels: {app.kubernetes.io/controller: web}
   egress:
     - toEndpoints:
         - matchLabels: {app.kubernetes.io/controller: postgres}
@@ -69,8 +68,7 @@ spec:
     matchLabels: {app.kubernetes.io/controller: postgres}
   ingress:
     - fromEndpoints:
-        - matchExpressions:
-            - {key: app.kubernetes.io/controller, operator: In, values: [web, cron]}
+        - matchLabels: {app.kubernetes.io/controller: web}
       toPorts:
         - ports:
             - {port: "5432", protocol: TCP}
@@ -85,8 +83,7 @@ spec:
     matchLabels: {app.kubernetes.io/controller: redis}
   ingress:
     - fromEndpoints:
-        - matchExpressions:
-            - {key: app.kubernetes.io/controller, operator: In, values: [web, cron]}
+        - matchLabels: {app.kubernetes.io/controller: web}
       toPorts:
         - ports:
             - {port: "6379", protocol: TCP}
@@ -101,8 +98,7 @@ spec:
     matchLabels: {app.kubernetes.io/controller: office}
   ingress:
     - fromEndpoints:
-        - matchExpressions:
-            - {key: app.kubernetes.io/controller, operator: In, values: [web, cron]}
+        - matchLabels: {app.kubernetes.io/controller: web}
       toPorts:
         - ports:
             - {port: "9980", protocol: TCP}
