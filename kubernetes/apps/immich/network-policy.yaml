@@ -6,8 +6,8 @@ metadata:
 spec:
   endpointSelector:
     matchLabels: {app.kubernetes.io/instance: immich, app.kubernetes.io/controller: app}
-  ingressDeny:
-    - fromEntities: [all]
+  ingress:
+    - {}
   egress:
     - toEndpoints:
         - matchLabels: {app.kubernetes.io/instance: immich, app.kubernetes.io/controller: db}

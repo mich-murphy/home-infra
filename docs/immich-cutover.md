@@ -128,8 +128,10 @@ test -s "$REPORT_DIR/source.report" && test -s "$REPORT_DIR/target.report" && \
   cmp -s "$REPORT_DIR/source.report" "$REPORT_DIR/target.report" || exit 1
 ```
 
-The report compares counts, sequences, extensions, vector indexes and the
-source ownership/settings model. Private fingerprints cover application
+The report compares counts, sequences, extension names, vector indexes and the
+source ownership/settings model. It leaves out extension versions, because a
+restore installs the image's defaults, and sequence types, because a dump
+doesn't keep them for identity columns. Private fingerprints cover application
 settings, asset and derived-file metadata, profiles, people and album
 membership. The v4.0.1 [asset schema][asset] and [checksum enum][enum] store a
 path, algorithm and bytea checksum per original. Only the live baseline's
