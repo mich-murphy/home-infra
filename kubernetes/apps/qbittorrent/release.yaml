@@ -1,0 +1,107 @@
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata:
+  name: qbittorrent-chart
+  namespace: arrs
+spec:
+  interval: 30m
+  url: https://bjw-s-labs.github.io/helm-charts
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: qbittorrent
+  namespace: arrs
+spec:
+  interval: 30m
+  releaseName: qbittorrent
+  chart:
+    spec:
+      chart: app-template
+      version: "5.4.0"
+      sourceRef:
+        kind: HelmRepository
+        name: qbittorrent-chart
+  driftDetection:
+    mode: enabled
+  values:
+    controllers:
+      app:
+        replicas: 0
+        strategy: Recreate
+        pod:
+          automountServiceAccountToken: false
+          terminationGracePeriodSeconds: 180
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1215
+            runAsGroup: 1215
+            fsGroup: 1215
+            fsGroupChangePolicy: OnRootMismatch
+            seccompProfile: {type: RuntimeDefault}
+        initContainers:
+          run:
+            image: &image
+              repository: lscr.io/linuxserver/qbittorrent
+              tag: "5.2.4_v2.0.15-ls481"
+              digest: sha256:1ea873647c43d566f251a7122aee330b184509c57ee3257ed19f62dac0f8f24b
+            securityContext: &securityContext
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities: {drop: [ALL]}
+            command: [/bin/sh, -ec, "umask 022; mkdir -p /work/run"]
+            resources:
+              requests: {cpu: 10m, memory: 16Mi}
+              limits: {memory: 32Mi}
+        containers:
+          app:
+            image: *image
+            securityContext: *securityContext
+            env:
+              TZ: Australia/Melbourne
+              S6_READ_ONLY_ROOT: "1"
+              WEBUI_PORT: "8080"
+              TORRENTING_PORT: "25565"
+            probes:
+              startup: &probe
+                enabled: true
+                type: HTTP
+                path: /
+                port: 8080
+                spec: {periodSeconds: 10, timeoutSeconds: 5, failureThreshold: 24}
+              readiness:
+                <<: *probe
+                spec: {periodSeconds: 10, timeoutSeconds: 5, failureThreshold: 3}
+            resources:
+              requests: {cpu: 10m, memory: 256Mi}
+              limits: {memory: 1024Mi}
+    persistence:
+      state:
+        existingClaim: qbittorrent-data
+        advancedMounts:
+          app:
+            app:
+              - path: /config
+      tmp:
+        type: emptyDir
+        advancedMounts:
+          app:
+            app:
+              - path: /tmp
+      run:
+        type: emptyDir
+        medium: Memory
+        sizeLimit: 32Mi
+        advancedMounts:
+          app:
+            run:
+              - path: /work
+            app:
+              - {path: /run, subPath: run}
+      media:
+        existingClaim: media
+        advancedMounts:
+          app:
+            app:
+              - path: /data/torrents
+                subPath: torrents

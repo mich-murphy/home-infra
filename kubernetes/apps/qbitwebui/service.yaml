@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: qbitwebui
+  namespace: arrs
+spec:
+  selector: {app.kubernetes.io/instance: qbitwebui, app.kubernetes.io/controller: app}
+  ports:
+    - {name: http, port: 3000, targetPort: 3000, protocol: TCP}

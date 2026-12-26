@@ -1,0 +1,107 @@
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata:
+  name: sonarr-chart
+  namespace: arrs
+spec:
+  interval: 30m
+  url: https://bjw-s-labs.github.io/helm-charts
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: sonarr
+  namespace: arrs
+spec:
+  interval: 30m
+  releaseName: sonarr
+  chart:
+    spec:
+      chart: app-template
+      version: "5.4.0"
+      sourceRef:
+        kind: HelmRepository
+        name: sonarr-chart
+  driftDetection:
+    mode: enabled
+  values:
+    controllers:
+      app:
+        replicas: 0
+        strategy: Recreate
+        pod:
+          automountServiceAccountToken: false
+          terminationGracePeriodSeconds: 60
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1215
+            runAsGroup: 1215
+            fsGroup: 1215
+            fsGroupChangePolicy: OnRootMismatch
+            seccompProfile: {type: RuntimeDefault}
+        initContainers:
+          run:
+            image: &image
+              repository: ghcr.io/linuxserver/sonarr
+              tag: "4.0.20.3014-ls10"
+              digest: sha256:cc6192b35a9e29b784f7ea5f5d0aed048efbecc31289283c502814c51cb56ec7
+            securityContext: &securityContext
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities: {drop: [ALL]}
+            command: [/bin/sh, -ec, "umask 022; mkdir -p /work/run"]
+            resources:
+              requests: {cpu: 10m, memory: 16Mi}
+              limits: {memory: 32Mi}
+        containers:
+          app:
+            image: *image
+            securityContext: *securityContext
+            env:
+              TZ: Australia/Melbourne
+              S6_READ_ONLY_ROOT: "1"
+            probes:
+              startup: &probe
+                enabled: true
+                type: HTTP
+                path: /ping
+                port: 8989
+                spec: {periodSeconds: 10, timeoutSeconds: 5, failureThreshold: 12}
+              readiness:
+                <<: *probe
+                spec: {periodSeconds: 10, timeoutSeconds: 5, failureThreshold: 3}
+              liveness:
+                <<: *probe
+                spec: {periodSeconds: 30, timeoutSeconds: 5, failureThreshold: 3}
+            resources:
+              requests: {cpu: 10m, memory: 256Mi}
+              limits: {memory: 512Mi}
+    persistence:
+      state:
+        existingClaim: sonarr-data
+        advancedMounts:
+          app:
+            app:
+              - path: /config
+      tmp:
+        type: emptyDir
+        advancedMounts:
+          app:
+            app:
+              - path: /tmp
+      run:
+        type: emptyDir
+        medium: Memory
+        sizeLimit: 32Mi
+        advancedMounts:
+          app:
+            run:
+              - path: /work
+            app:
+              - {path: /run, subPath: run}
+      media:
+        existingClaim: media
+        advancedMounts:
+          app:
+            app:
+              - path: /data

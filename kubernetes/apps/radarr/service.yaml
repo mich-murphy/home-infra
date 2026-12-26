@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: radarr
+  namespace: arrs
+spec:
+  selector: {app.kubernetes.io/instance: radarr, app.kubernetes.io/controller: app}
+  ports:
+    - {name: http, port: 7878, targetPort: 7878, protocol: TCP}

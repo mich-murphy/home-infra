@@ -139,7 +139,20 @@ jobs:
             map(select(.kind == "Service")) as $services |
             all(.[];
               (.kind | IN("Ingress", "GRPCRoute", "TCPRoute", "TLSRoute", "UDPRoute", "ListenerSet") | not) and
-              (.kind != "Service" or (.spec.type | IN("LoadBalancer", "NodePort") | not))) and
+              (.kind != "Service" or
+               (.spec.type | IN("LoadBalancer", "NodePort") | not) or
+               (.metadata.namespace == "arrs" and .metadata.name == "qbittorrent-peers" and
+                .metadata.annotations["lbipam.cilium.io/ips"] == "10.77.80.40" and
+                .spec == {
+                  type: "LoadBalancer",
+                  allocateLoadBalancerNodePorts: false,
+                  externalTrafficPolicy: "Local",
+                  selector: {"app.kubernetes.io/instance": "qbittorrent", "app.kubernetes.io/controller": "app"},
+                  ports: [
+                    {name: "peers-tcp", port: 25565, targetPort: 25565, protocol: "TCP"},
+                    {name: "peers-udp", port: 25565, targetPort: 25565, protocol: "UDP"}
+                  ]
+                }))) and
             all(.[] | select(.kind == "HTTPRoute");
               .metadata.labels["access.elmurphy.com/class"] as $class |
               .metadata.namespace as $namespace |

@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: sonarr
+  namespace: arrs
+spec:
+  selector: {app.kubernetes.io/instance: sonarr, app.kubernetes.io/controller: app}
+  ports:
+    - {name: http, port: 8989, targetPort: 8989, protocol: TCP}

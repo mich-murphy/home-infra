@@ -1,0 +1,30 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: radarr
+  namespace: arrs
+  labels:
+    access.elmurphy.com/class: home
+spec:
+  parentRefs:
+    - {name: home, namespace: gateways, sectionName: https}
+  hostnames: [radarr.local.elmurphy.com]
+  rules:
+    - backendRefs:
+        - {name: radarr, port: 7878}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: radarr-redirect
+  namespace: arrs
+  labels:
+    access.elmurphy.com/class: home
+spec:
+  parentRefs:
+    - {name: home, namespace: gateways, sectionName: http}
+  hostnames: [radarr.local.elmurphy.com]
+  rules:
+    - filters:
+        - type: RequestRedirect
+          requestRedirect: {scheme: https, statusCode: 308}

@@ -1,0 +1,27 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: qbittorrent
+  namespace: arrs
+spec:
+  selector: {app.kubernetes.io/instance: qbittorrent, app.kubernetes.io/controller: app}
+  ports:
+    - {name: http, port: 8080, targetPort: 8080, protocol: TCP}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: qbittorrent-peers
+  namespace: arrs
+  labels:
+    app.kubernetes.io/name: qbittorrent-peers
+  annotations:
+    lbipam.cilium.io/ips: 10.77.80.40
+spec:
+  type: LoadBalancer
+  allocateLoadBalancerNodePorts: false
+  externalTrafficPolicy: Local
+  selector: {app.kubernetes.io/instance: qbittorrent, app.kubernetes.io/controller: app}
+  ports:
+    - {name: peers-tcp, port: 25565, targetPort: 25565, protocol: TCP}
+    - {name: peers-udp, port: 25565, targetPort: 25565, protocol: UDP}

@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: lidarr
+  namespace: arrs
+spec:
+  selector: {app.kubernetes.io/instance: lidarr, app.kubernetes.io/controller: app}
+  ports:
+    - {name: http, port: 8686, targetPort: 8686, protocol: TCP}

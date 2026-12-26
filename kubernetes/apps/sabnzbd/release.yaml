@@ -1,0 +1,105 @@
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata:
+  name: sabnzbd-chart
+  namespace: arrs
+spec:
+  interval: 30m
+  url: https://bjw-s-labs.github.io/helm-charts
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: sabnzbd
+  namespace: arrs
+spec:
+  interval: 30m
+  releaseName: sabnzbd
+  chart:
+    spec:
+      chart: app-template
+      version: "5.4.0"
+      sourceRef:
+        kind: HelmRepository
+        name: sabnzbd-chart
+  driftDetection:
+    mode: enabled
+  values:
+    controllers:
+      app:
+        replicas: 0
+        strategy: Recreate
+        pod:
+          automountServiceAccountToken: false
+          terminationGracePeriodSeconds: 60
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1215
+            runAsGroup: 1215
+            fsGroup: 1215
+            fsGroupChangePolicy: OnRootMismatch
+            seccompProfile: {type: RuntimeDefault}
+        initContainers:
+          run:
+            image: &image
+              repository: ghcr.io/linuxserver/sabnzbd
+              tag: "5.1.3-ls285"
+              digest: sha256:b41d0e9402e150fe9f913cb5a69888655df6722444a4dd9fbfe44f60c24db077
+            securityContext: &securityContext
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities: {drop: [ALL]}
+            command: [/bin/sh, -ec, "umask 022; mkdir -p /work/run"]
+            resources:
+              requests: {cpu: 10m, memory: 16Mi}
+              limits: {memory: 32Mi}
+        containers:
+          app:
+            image: *image
+            securityContext: *securityContext
+            env:
+              TZ: Australia/Melbourne
+              S6_READ_ONLY_ROOT: "1"
+            probes:
+              startup: &probe
+                enabled: true
+                type: HTTP
+                path: /
+                port: 8080
+                spec: {periodSeconds: 10, timeoutSeconds: 5, failureThreshold: 24}
+              readiness:
+                <<: *probe
+                spec: {periodSeconds: 10, timeoutSeconds: 5, failureThreshold: 3}
+            resources:
+              requests: {cpu: 10m, memory: 384Mi}
+              limits: {memory: 3072Mi}
+    persistence:
+      state:
+        existingClaim: sabnzbd-data
+        advancedMounts:
+          app:
+            app:
+              - path: /config
+      tmp:
+        type: emptyDir
+        advancedMounts:
+          app:
+            app:
+              - path: /tmp
+      run:
+        type: emptyDir
+        medium: Memory
+        sizeLimit: 32Mi
+        advancedMounts:
+          app:
+            run:
+              - path: /work
+            app:
+              - {path: /run, subPath: run}
+      media:
+        existingClaim: media
+        advancedMounts:
+          app:
+            app:
+              - path: /data/usenet
+                subPath: usenet

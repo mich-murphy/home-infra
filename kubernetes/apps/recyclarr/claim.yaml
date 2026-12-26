@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: recyclarr-data
+  namespace: arrs
+  annotations:
+    kustomize.toolkit.fluxcd.io/prune: disabled
+spec:
+  storageClassName: app-data
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi

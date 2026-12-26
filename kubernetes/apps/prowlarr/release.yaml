@@ -1,0 +1,101 @@
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata:
+  name: prowlarr-chart
+  namespace: arrs
+spec:
+  interval: 30m
+  url: https://bjw-s-labs.github.io/helm-charts
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: prowlarr
+  namespace: arrs
+spec:
+  interval: 30m
+  releaseName: prowlarr
+  chart:
+    spec:
+      chart: app-template
+      version: "5.4.0"
+      sourceRef:
+        kind: HelmRepository
+        name: prowlarr-chart
+  driftDetection:
+    mode: enabled
+  values:
+    controllers:
+      app:
+        replicas: 0
+        strategy: Recreate
+        pod:
+          automountServiceAccountToken: false
+          terminationGracePeriodSeconds: 60
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1215
+            runAsGroup: 1215
+            fsGroup: 1215
+            fsGroupChangePolicy: OnRootMismatch
+            seccompProfile: {type: RuntimeDefault}
+        initContainers:
+          run:
+            image: &image
+              repository: ghcr.io/linuxserver/prowlarr
+              tag: "3.1.0.5799-ls173"
+              digest: sha256:1aa1afd6c10534389d0659d61108d9a5a983dff0e7e03e39c93b53a64c2df0e0
+            securityContext: &securityContext
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities: {drop: [ALL]}
+            command: [/bin/sh, -ec, "umask 022; mkdir -p /work/run"]
+            resources:
+              requests: {cpu: 10m, memory: 16Mi}
+              limits: {memory: 32Mi}
+        containers:
+          app:
+            image: *image
+            securityContext: *securityContext
+            env:
+              TZ: Australia/Melbourne
+              S6_READ_ONLY_ROOT: "1"
+            probes:
+              startup: &probe
+                enabled: true
+                type: HTTP
+                path: /ping
+                port: 9696
+                spec: {periodSeconds: 10, timeoutSeconds: 5, failureThreshold: 12}
+              readiness:
+                <<: *probe
+                spec: {periodSeconds: 10, timeoutSeconds: 5, failureThreshold: 3}
+              liveness:
+                <<: *probe
+                spec: {periodSeconds: 30, timeoutSeconds: 5, failureThreshold: 3}
+            resources:
+              requests: {cpu: 10m, memory: 256Mi}
+              limits: {memory: 384Mi}
+    persistence:
+      state:
+        existingClaim: prowlarr-data
+        advancedMounts:
+          app:
+            app:
+              - path: /config
+      tmp:
+        type: emptyDir
+        advancedMounts:
+          app:
+            app:
+              - path: /tmp
+      run:
+        type: emptyDir
+        medium: Memory
+        sizeLimit: 32Mi
+        advancedMounts:
+          app:
+            run:
+              - path: /work
+            app:
+              - {path: /run, subPath: run}
