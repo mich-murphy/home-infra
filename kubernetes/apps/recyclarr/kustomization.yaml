@@ -5,6 +5,7 @@ resources:
   - claim.yaml
   - network-policy.yaml
   - secret.yaml
+  - backup.yaml
 configMapGenerator:
   - name: recyclarr-config
     namespace: arrs

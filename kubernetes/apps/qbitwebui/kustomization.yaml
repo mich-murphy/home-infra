@@ -7,3 +7,4 @@ resources:
   - secret.yaml
   - service.yaml
   - route.yaml
+  - backup.yaml

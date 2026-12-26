@@ -32,10 +32,10 @@ executable and owned as expected, and graceful stop works. Test qBittorrent's
 and SABnzbd's Pod-IP probes without disabling host validation. Check node memory
 under representative scan/import, torrent and SAB repair/unpack activity:
 require 15% available on the node, 2 GiB available on Proxmox, and no OOM kills.
-Backups are follow-up under the current migration brief, not an excuse to call
-retained local PVCs an off-site backup. Arrange VolSync plus an off-site restore
-of all nine local state volumes before retiring the original copies; NFS
-payload is protected separately. Keep the pre-start backups for rollback.
+Nightly VolSync backups cover all nine local state volumes. Retained local PVCs
+aren't an off-site backup, so restore each volume from Backblaze before retiring
+the original copies. NFS payload is protected separately. Keep the pre-start
+backups for rollback.
 
 ## Stop, copy and validate
 

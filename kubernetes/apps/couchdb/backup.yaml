@@ -1,0 +1,64 @@
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: backup-couchdb
+  namespace: couchdb
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    name: home-platform
+    kind: ClusterSecretStore
+  target:
+    name: backup-couchdb
+    deletionPolicy: Retain
+    template:
+      data:
+        RESTIC_REPOSITORY: 'b2:{{ .bucket }}:apps/couchdb'
+        RESTIC_PASSWORD: '{{ .password }}'
+        B2_ACCOUNT_ID: '{{ .keyId }}'
+        B2_ACCOUNT_KEY: '{{ .applicationKey }}'
+  data:
+    - secretKey: bucket
+      remoteRef:
+        key: app-backups/bucket
+    - secretKey: password
+      remoteRef:
+        key: app-backups/password
+    - secretKey: keyId
+      remoteRef:
+        key: app-backups/key-id
+    - secretKey: applicationKey
+      remoteRef:
+        key: app-backups/application-key
+---
+apiVersion: volsync.backube/v1alpha1
+kind: ReplicationSource
+metadata:
+  name: couchdb
+  namespace: couchdb
+spec:
+  sourcePVC: couchdb
+  trigger:
+    schedule: "30 17 * * *"
+  restic:
+    repository: backup-couchdb
+    copyMethod: Snapshot
+    volumeSnapshotClassName: app-lvm
+    storageClassName: app-lvm
+    cacheStorageClassName: app-lvm
+    cacheCapacity: 1Gi
+    pruneIntervalDays: 30
+    retain:
+      daily: 30
+    moverPodLabels:
+      backup.elmurphy.com/mover: "true"
+    moverSecurityContext:
+      runAsNonRoot: true
+      runAsUser: 5984
+      runAsGroup: 5984
+      fsGroup: 5984
+      fsGroupChangePolicy: OnRootMismatch
+      seccompProfile: {type: RuntimeDefault}
+    moverResources:
+      requests: {cpu: 50m, memory: 128Mi}
+      limits: {memory: 384Mi}

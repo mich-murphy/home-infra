@@ -1,0 +1,64 @@
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: backup-recyclarr-data
+  namespace: arrs
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    name: home-platform
+    kind: ClusterSecretStore
+  target:
+    name: backup-recyclarr-data
+    deletionPolicy: Retain
+    template:
+      data:
+        RESTIC_REPOSITORY: 'b2:{{ .bucket }}:apps/recyclarr-data'
+        RESTIC_PASSWORD: '{{ .password }}'
+        B2_ACCOUNT_ID: '{{ .keyId }}'
+        B2_ACCOUNT_KEY: '{{ .applicationKey }}'
+  data:
+    - secretKey: bucket
+      remoteRef:
+        key: app-backups/bucket
+    - secretKey: password
+      remoteRef:
+        key: app-backups/password
+    - secretKey: keyId
+      remoteRef:
+        key: app-backups/key-id
+    - secretKey: applicationKey
+      remoteRef:
+        key: app-backups/application-key
+---
+apiVersion: volsync.backube/v1alpha1
+kind: ReplicationSource
+metadata:
+  name: recyclarr-data
+  namespace: arrs
+spec:
+  sourcePVC: recyclarr-data
+  trigger:
+    schedule: "5 18 * * *"
+  restic:
+    repository: backup-recyclarr-data
+    copyMethod: Snapshot
+    volumeSnapshotClassName: app-lvm
+    storageClassName: app-lvm
+    cacheStorageClassName: app-lvm
+    cacheCapacity: 1Gi
+    pruneIntervalDays: 30
+    retain:
+      daily: 30
+    moverPodLabels:
+      backup.elmurphy.com/mover: "true"
+    moverSecurityContext:
+      runAsNonRoot: true
+      runAsUser: 1000
+      runAsGroup: 1000
+      fsGroup: 1000
+      fsGroupChangePolicy: OnRootMismatch
+      seccompProfile: {type: RuntimeDefault}
+    moverResources:
+      requests: {cpu: 50m, memory: 128Mi}
+      limits: {memory: 384Mi}
