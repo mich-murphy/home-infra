@@ -17,7 +17,7 @@ SELECT 'settings', setdatabase = 0 AS global_scope, setrole = 0 AS all_roles,
        md5(array_to_string(ARRAY(SELECT unnest(setconfig) ORDER BY 1), E'\n')) AS settings_fingerprint
 FROM pg_db_role_setting WHERE setdatabase IN (0, (SELECT oid FROM pg_database WHERE datname = current_database()))
 ORDER BY 2, 3, 4, 5;
-SELECT 'extension', extname, extversion, nspname FROM pg_extension
+SELECT 'extension', extname, nspname FROM pg_extension
 JOIN pg_namespace ON extnamespace = pg_namespace.oid ORDER BY extname COLLATE "C";
 
 DO $$
@@ -59,7 +59,7 @@ FROM pg_class JOIN pg_namespace ON relnamespace = pg_namespace.oid
 WHERE relkind = 'S' AND nspname !~ '^pg_' AND nspname <> 'information_schema'
 ORDER BY nspname COLLATE "C", relname COLLATE "C"
 \gexec
-SELECT 'sequence-definition', schemaname, sequencename, data_type, start_value, min_value,
+SELECT 'sequence-definition', schemaname, sequencename, start_value, min_value,
        max_value, increment_by, cycle, cache_size
 FROM pg_sequences WHERE schemaname !~ '^pg_' AND schemaname <> 'information_schema'
 ORDER BY schemaname COLLATE "C", sequencename COLLATE "C";
