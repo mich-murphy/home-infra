@@ -4,7 +4,7 @@ metadata:
   name: backup-nextcloud-html
   namespace: nextcloud
 spec:
-  refreshInterval: 1h
+  refreshInterval: 24h
   secretStoreRef:
     name: home-platform
     kind: ClusterSecretStore
@@ -64,7 +64,7 @@ metadata:
   name: backup-nextcloud-database
   namespace: nextcloud
 spec:
-  refreshInterval: 1h
+  refreshInterval: 24h
   secretStoreRef:
     name: home-platform
     kind: ClusterSecretStore
@@ -124,7 +124,7 @@ metadata:
   name: backup-nextcloud-cache
   namespace: nextcloud
 spec:
-  refreshInterval: 1h
+  refreshInterval: 24h
   secretStoreRef:
     name: home-platform
     kind: ClusterSecretStore
