@@ -45,6 +45,9 @@ spec:
               repository: ghcr.io/seerr-team/seerr
               tag: v3.5.2
               digest: sha256:aadee014b40e28cf9aa4928bc9d1183a6eb08f8c44d543cddc9efdcb16549be2
+            securityContext:
+              allowPrivilegeEscalation: false
+              capabilities: {drop: [ALL]}
             env:
               TZ: Australia/Melbourne
               LOG_LEVEL: info
@@ -52,7 +55,7 @@ spec:
               startup: &probe
                 enabled: true
                 type: HTTP
-                path: /api/v1/status
+                path: /api/v1/settings/public
                 port: 5055
                 spec: {periodSeconds: 10, timeoutSeconds: 5, failureThreshold: 12}
               readiness:

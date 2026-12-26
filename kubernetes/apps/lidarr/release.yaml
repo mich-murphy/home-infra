@@ -60,6 +60,7 @@ spec:
             env:
               TZ: Australia/Melbourne
               S6_READ_ONLY_ROOT: "1"
+              TMPDIR: /tmp
             probes:
               startup: &probe
                 enabled: true
