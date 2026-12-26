@@ -1,7 +1,8 @@
 # Small app cutovers
 
 Move Miniflux, Audiobookshelf, CouchDB and Pinchflat one at a time from VM 102.
-Read the app's steps first. Pocket ID uses the shared procedure in its own window.
+Read the app's steps first. [Pocket ID](pocket-id-cutover.md) uses the shared
+procedure in its own window.
 
 ## Preflight and fences
 

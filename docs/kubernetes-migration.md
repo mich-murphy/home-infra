@@ -362,7 +362,7 @@ The waves run in this order:
 | 2 | Immich | Second-largest; runs on CPU until wave 7 |
 | 3 | Nextcloud, cron, and Collabora | Database and files must match |
 | 4 | CouchDB, Pinchflat | Low risk and few dependencies |
-| 5 | Pocket ID | Other logins depend on it, so it moves alone |
+| 5 | Pocket ID | Other logins depend on it; use the [separate window](pocket-id-cutover.md) |
 | 6 | Plex and Tautulli | Move after Arrs and Seerr; verify CPU playback and friends’ replacement access in the [media window](media-cutover.md) |
 | 7 | Jellyfin | Stays on Docker with QSV until the owner approves the iGPU move |
 
