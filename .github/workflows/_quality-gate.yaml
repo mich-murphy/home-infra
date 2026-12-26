@@ -107,9 +107,7 @@ jobs:
           work=$(mktemp -d)
           trap 'rm -rf "$work"' EXIT
           render() {
-            cat > "$work/next.yaml"
-            validate "$work/next.yaml"
-            { echo '---'; cat "$work/next.yaml"; } >> "$work/rendered.yaml"
+            { echo '---'; cat; } >> "$work/rendered.yaml"
           }
           yq '.' kubernetes/clusters/home/*.yaml | render
           git ls-files 'kubernetes/**/kustomization.yaml' | while read -r file; do
@@ -134,6 +132,7 @@ jobs:
               helm template "${name}" "${chart}" --repo "${repo}" --namespace "${namespace}" \
                 --version "${version}" --kube-version 1.36.8 --include-crds --values - | render
           done
+          validate "$work/rendered.yaml"
           yq -o=json -I=0 '.' "$work/rendered.yaml" | jq -es '
             map(select(.kind == "Namespace")) as $namespaces |
             map(select(.kind == "Service")) as $services |
