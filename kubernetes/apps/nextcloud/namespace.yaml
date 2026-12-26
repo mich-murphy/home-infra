@@ -4,6 +4,7 @@ metadata:
   name: nextcloud
   annotations:
     kustomize.toolkit.fluxcd.io/prune: disabled
+    volsync.backube/privileged-movers: "true"
   labels:
     access.elmurphy.com/class: home
     pod-security.kubernetes.io/enforce: baseline
