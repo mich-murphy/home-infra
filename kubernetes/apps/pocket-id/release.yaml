@@ -1,0 +1,103 @@
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata:
+  name: bjw-s
+  namespace: pocket-id
+spec:
+  interval: 30m
+  url: https://bjw-s-labs.github.io/helm-charts
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: pocket-id
+  namespace: pocket-id
+spec:
+  interval: 30m
+  releaseName: pocket-id
+  chart:
+    spec:
+      chart: app-template
+      version: "5.4.0"
+      sourceRef:
+        kind: HelmRepository
+        name: bjw-s
+  driftDetection:
+    mode: enabled
+  values:
+    controllers:
+      app:
+        strategy: Recreate
+        replicas: 0
+        pod:
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            fsGroupChangePolicy: OnRootMismatch
+            seccompProfile: {type: RuntimeDefault}
+        containers:
+          app:
+            image:
+              repository: ghcr.io/pocket-id/pocket-id
+              tag: v2.19.3
+              digest: sha256:189e03bb73bb86d7108fe81cbe2237c408cff2176b14cd7a39cc12a2ee8b2762
+            env:
+              APP_URL: https://pocket-id.local.elmurphy.com
+              TRUST_PROXY: 10.244.0.0/16
+              ANALYTICS_DISABLED: "true"
+              HOME: /app/data
+              ENCRYPTION_KEY:
+                valueFrom:
+                  secretKeyRef: {name: pocket-id, key: ENCRYPTION_KEY}
+              MAXMIND_LICENSE_KEY:
+                valueFrom:
+                  secretKeyRef: {name: pocket-id, key: MAXMIND_LICENSE_KEY}
+            probes:
+              startup: &probe
+                enabled: true
+                type: HTTP
+                path: /healthz
+                port: 1411
+                spec:
+                  periodSeconds: 10
+                  timeoutSeconds: 5
+                  failureThreshold: 12
+              liveness:
+                <<: *probe
+                spec:
+                  periodSeconds: 30
+                  timeoutSeconds: 5
+                  failureThreshold: 3
+              readiness:
+                <<: *probe
+                spec:
+                  periodSeconds: 10
+                  timeoutSeconds: 5
+                  failureThreshold: 3
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities: {drop: [ALL]}
+            resources:
+              requests: {cpu: 10m, memory: 64Mi}
+              limits: {memory: 192Mi}
+    service:
+      app:
+        controller: app
+        ports:
+          http: {port: 1411}
+    persistence:
+      data:
+        type: persistentVolumeClaim
+        storageClass: app-data
+        accessMode: ReadWriteOnce
+        size: 1Gi
+        retain: true
+        globalMounts:
+          - path: /app/data
+      tmp:
+        type: emptyDir
+        globalMounts:
+          - path: /tmp
