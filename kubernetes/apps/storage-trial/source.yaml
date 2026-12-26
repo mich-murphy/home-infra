@@ -21,7 +21,7 @@ metadata:
   name: restic-trial
   namespace: storage-trial
 spec:
-  refreshInterval: 1h
+  refreshInterval: 24h
   secretStoreRef:
     name: home-platform
     kind: ClusterSecretStore

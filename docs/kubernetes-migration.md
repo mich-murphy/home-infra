@@ -89,7 +89,7 @@ before any app moves.
 | Login | Native OIDC to Pocket ID where the app supports it. oauth2-proxy sits in front of apps with no login. | Admin pages need both an allowed network and a login. Cilium's own external auth is new in 1.20 and [experimental][gep-1494] in Gateway API. |
 | Tailnet access | One Tailscale subnet router pod, without the operator, that advertises only the gateways' Tailscale addresses. See [Home and away](#home-and-away). | Friends use machine sharing, which [doesn't carry subnet routes][ts-sharing]. They get a separate shared device that reaches only Plex and Seerr. Proxmox stays on the tailnet for recovery. |
 | App names | One record per app in public DNS, pointing at its gateway's Tailscale address, and one on the router, pointing at its home address | Separate records let apps move one at a time. On RouterOS a wildcard wins over an app's own record, so the router lists every Docker app by name instead. |
-| Secrets | External Secrets with the 1Password SDK, read-only vault | Existing secrets keep working if 1Password is unreachable. |
+| Secrets | External Secrets with the 1Password SDK, read-only vault | Existing secrets keep working if 1Password is unreachable. Values refresh once a day, because the account allows 1,000 requests a day. To refresh one sooner, run `kubectl annotate externalsecret <name> -n <namespace> force-sync=$(date +%s) --overwrite`. |
 | Media | Static NFS volumes, NFSv4, `hard` | Same behavior as today. |
 | Databases | One plain PostgreSQL per app, with no operator | See [Databases](#databases). Apps on SQLite stay on SQLite. |
 | GPU | Intel device plugin, shared by Plex, Jellyfin, and Immich | Only one VM can hold the iGPU, so it moves once. |

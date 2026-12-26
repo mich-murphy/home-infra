@@ -4,7 +4,7 @@ metadata:
   name: backup-tautulli-data
   namespace: tautulli
 spec:
-  refreshInterval: 1h
+  refreshInterval: 24h
   secretStoreRef:
     name: home-platform
     kind: ClusterSecretStore
