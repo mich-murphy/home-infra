@@ -27,8 +27,15 @@ Check read-only mounts and no public connectivity. Stop to zero and confirm
 termination before reverting the isolated configuration. Do not reuse modified
 rehearsal state for the real restore.
 
-Prove each pinned image starts under restricted Pod Security, `/run` is
-executable and owned as expected, and graceful stop works. Test qBittorrent's
+Budget qbitwebui's full 60 s grace period: it has no SIGTERM handler and
+was killed after that period, with its DB intact. Check the DB after stopping
+it. Real media mounts, hardlink imports, the real torrents, internet access
+and Seerr's Plex connection remain untested.
+For dependency tests use a separate default-deny phase allowing only the
+necessary disposable Services, never live backends or public internet. An
+allow rule cannot override the deny-all used for offline startup.
+
+Confirm `/run` is executable and owned as expected under restricted Pod Security. Test qBittorrent's
 and SABnzbd's Pod-IP probes without disabling host validation. Check node memory
 under representative scan/import, torrent and SAB repair/unpack activity:
 require 15% available on the node, 2 GiB available on Proxmox, and no OOM kills.
@@ -40,8 +47,9 @@ backups for rollback.
 ## Stop, copy and validate
 
 1. Confirm the dependency graph/settings and sizes still match the baseline.
-   Prove claims bind, the two ExternalSecrets are Ready, and the owner accepts
-   the access change or has a functioning replacement for Seerr friends.
+   Check claims bind and both integration ExternalSecrets and all nine backup
+   ExternalSecrets are Ready. If the Seerr recipient handoff cannot be
+   arranged, defer the **whole first wave**.
    Test the Docker media hostnames over HTTPS from the intended pod identities
    before permitting normal jobs. Snapshot local state and the relevant NFS
    datasets for recovery, with source apps quiesced for the final copy. Save
@@ -175,36 +183,81 @@ kubectl -n "$NAMESPACE" exec -i "restore-$APP" -- \
    start away from the 04:00 schedule and run `recyclarr sync --preview` against
    both Arrs before allowing a scheduled sync. The Kubernetes config is then
    authoritative; reconcile and restart deliberately for ConfigMap/env changes.
-7. Only on readiness and owner approval, apply the cutover router patch's
-   firewall and DNS together: WAN TCP+UDP 25565 destination NAT to
-   `10.77.80.40`, WAN dstnat-only forwards then a drop for the peer VIP, its
-   Talos next-hop `/32`, and eight `home_lan` app names. Confirm exact DNS
-   answers and allow/deny matrix from the main Wi-Fi, guest, KDS, management,
-   and intended tailnet clients. Gateways-off configuration sends peer NAT
-   and Docker names back to Docker; it does not itself restart Docker apps.
-   With no optional Talos rules, exercise a real WAN TCP peer and UDP peer.
-   Check RouterOS NAT/forward counters, Cilium flow to the qBittorrent endpoint,
-   source IP, reply/return NAT, outbound arbitrary peer ports and trackers.
-   Verify WAN cannot reach 8080 or another port on the VIP. Only consider the
-   optional Talos patch if WAN packets hit the route, never reach Cilium's
-   backend and Talos ingress drop counters isolate the host firewall as the
-   cause. Repeat TCP/UDP and UI-isolation checks after any allowed change and
-   after the next separately approved reboot.
-8. Coordinate public DNS and friend access separately. Public DNS currently
-   goes to Docker's shared Tailscale machine. Stopping Docker Seerr removes
-   that Traefik backend; friends using that URL lose Seerr access, not Plex
-   playback. The owner's subnet routes are not carried by a machine share.
-   Keep Docker Plex where it is. Follow the [Seerr-only sharing steps](media-cutover.md#seerr-only-device-and-the-first-wave)
-   before taking Seerr off Docker. The owner must approve and share the new
-   machine; it isn't a gateway exception. Coordinate the verification window
-   with a recipient or defer Seerr.
+7. Require readiness and owner approval before [switching RouterOS and DNS](#first-wave-router-and-dns).
+   Use the [Seerr-only sharing steps](media-cutover.md#seerr-only-device-and-the-first-wave)
+   for enrollment and recipient testing. If handoff fails after activation,
+   fix it inside the window or [roll back the dependent apps together](#roll-back).
+   Never restart Docker Seerr alone while Docker Radarr and Sonarr are stopped.
+8. After acceptance, resume the paused jobs and notifications, and reopen
+   Seerr requests.
+
+### First-wave Router and DNS
+
+Prepare one activation change; leave staging unchanged until the apps and
+peer Service are ready. Preserve the existing gateway permits and denies.
+
+- In `ansible/group_vars/routeros.yaml`, set `routeros_qbittorrent_peer_vip`
+  to `10.77.80.40` and make `routeros_qbittorrent_peer_target` select it when
+  `routeros_enable_cluster_gateways` is true, otherwise
+  `routeros_docker_host_srv_ip`. Add `lidarr`, `prowlarr`, `qbittorrent`,
+  `qbitwebui`, `radarr`, `sabnzbd`, `seerr` and `sonarr` to
+  `routeros_gateway_apps` as `home_lan`. Keep all Docker names in
+  `routeros_docker_app_names` as fallback inventory, including the moved
+  ones; Recyclarr has no web name to move.
+- In `ansible/roles/routeros/tasks/firewall-policy.yaml`, add the peer VIP
+  `/32` via `network.infrastructure.talos` to `_routeros_gateway_routes_yaml`
+  when gateways are enabled. Use the existing WAN-only TCP/UDP 25565
+  `_routeros_qbittorrent_dstnat_policy_yaml` and the two matching
+  `connection-nat-state: dstnat` accepts in `_routeros_forward_policy_yaml`,
+  now targeting the VIP. Add a forward drop to the VIP immediately after
+  those accepts, ahead of broader allows, only when gateways are enabled.
+  In `_routeros_docker_dns_yaml`, skip entries in `routeros_gateway_apps`
+  only when gateways are enabled so the role emits one answer per name.
+- In `ansible/roles/routeros/tasks/verify.yaml`, the observed `_routes` filter
+  currently takes only `network.gateways` addresses. Include
+  `routeros_qbittorrent_peer_vip` in its `/32` candidate list whenever the
+  variable is defined, **including with gateways off**, so a stale VIP route
+  fails verification. Keep the exact desired-route comparison, Talos
+  next-hop and active-route checks. The new route comment must still match
+  `^Cluster gateway .*managed: routeros role.*` in the role's `main.yaml`
+  so it reconciles and is removed when disabled. The role applies routes
+  and DNS before verification; a failed verify does not undo them.
+- In the same activation PR, update `ansible/roles/routeros/README.md` to
+  keep moved names in the Docker fallback inventory, not remove them.
+- Update `ansible/tests/routeros-firewall-policy.yaml`: enabled expects the
+  sixth route, the two VIP DNAT/accept rules before the VIP drop, and one
+  5m record at `10.77.80.10` for each moved name; all other Docker answers
+  and Grafana stay as before. Disabled expects Docker NAT and DNS with no
+  VIP route/drop. Retain uniqueness and the allow/deny checks. The CI step
+  `Compare Docker app names with the router's DNS records` still compares
+  the exact Docker inventory, so it needs no change under this fallback
+  model. Don't remove the moved names to make runtime records disjoint.
+- In the public DNS provider (not configured in this repo), set specific A
+  records for the eight web names under `local.elmurphy.com` to the `home`
+  tailnet address `10.77.80.11`; keep the wildcard for unmoved Docker apps.
+  qBittorrent's public WAN peer endpoint and port don't change; the web A
+  record is not the peer endpoint. Friends use Seerr's shared-device URL,
+  not the public gateway record. Stopping Docker Seerr breaks the old share's
+  Seerr URL, but not Docker Plex playback.
+
+After an approved router reconciliation, verify exact LAN/public answers
+and the allow/deny matrix from main Wi-Fi, guest, KDS, management and tailnet.
+Test real WAN TCP and UDP peers and verify source IP, reply NAT, trackers and
+outbound peer ports; WAN must not reach 8080 or other ports on the VIP. If WAN
+traffic hits RouterOS but never reaches Cilium, check Talos ingress counters
+before considering a separately approved firewall change. Don't add a Talos
+rule or reboot by default.
 
 ## Roll back
 
-Freeze requests and job creation. Capture a stopped Kubernetes state backup
+Roll the dependent apps back together; do not start Docker Seerr without
+its Docker Radarr and Sonarr. Freeze requests and job creation. Capture a
+stopped Kubernetes state backup
 separately, commit all affected replicas to zero and wait for actual pod
-termination before restarting Docker. Revert the router patch and public DNS
-changes, checking both transport forwards and DNS; existing peer conntrack may
+termination before restarting Docker. Revert only this wave's gateway
+mappings and public A overrides, and return `routeros_qbittorrent_peer_target`
+to `routeros_docker_host_srv_ip` with no peer VIP route/drop. Keep unrelated
+working gateways. Verify both transport forwards and DNS; peer conntrack may
 need to expire before the destination changes. Re-enable the Docker services
 against their original untouched volumes, check health, and only then allow
 Portainer automation and new work. Never mix database files from the two sides.
