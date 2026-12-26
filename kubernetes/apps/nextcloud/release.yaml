@@ -1,0 +1,358 @@
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata:
+  name: bjw-s
+  namespace: nextcloud
+spec:
+  interval: 30m
+  url: https://bjw-s-labs.github.io/helm-charts
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: nextcloud
+  namespace: nextcloud
+spec:
+  interval: 30m
+  releaseName: nextcloud
+  chart:
+    spec:
+      chart: app-template
+      version: "5.4.0"
+      sourceRef:
+        kind: HelmRepository
+        name: bjw-s
+  driftDetection:
+    mode: enabled
+  values:
+    controllers:
+      web:
+        strategy: Recreate
+        replicas: 0
+        containers:
+          app:
+            image: &nextcloudImage
+              repository: docker.io/library/nextcloud
+              tag: 35.0.4-apache
+              digest: sha256:5595ae2387a168ecb18f68deb26bd6d18da38e10da689a1b229cc74a231a40cc
+            command: [/bin/sh, -ec]
+            args:
+              - &nextcloudStart |
+                cd /var/www/html
+                if ! (
+                  for file in config/config.php config/reverse-proxy.config.php config/redis.config.php \
+                    .htaccess version.php /usr/src/nextcloud/version.php config/.restore-ncdata data/.ncdata; do
+                    test -f "$file" && test ! -L "$file" && test -r "$file" && test -s "$file" || exit 1
+                  done
+                  cmp -s config/.restore-ncdata data/.ncdata || exit 1
+                  php -r '
+                    $version = static function (string $file): array {
+                      require $file;
+                      return $OC_Version;
+                    };
+                    $image = $version("/usr/src/nextcloud/version.php");
+                    require "config/config.php";
+                    exit($image === $version("version.php")
+                      && ($CONFIG["installed"] ?? false) === true
+                      && ($CONFIG["version"] ?? null) === implode(".", $image) ? 0 : 1);
+                  '
+                ) >/dev/null 2>&1; then
+                  echo 'Nextcloud restore guard: missing state, marker mismatch or version mismatch' >&2
+                  exit 1
+                fi
+                exec "$@"
+              - restore-guard
+              - /entrypoint.sh
+              - apache2-foreground
+            env:
+              REDIS_HOST: nextcloud-redis
+              REDIS_HOST_PASSWORD: &redisPassword
+                secretKeyRef: {name: nextcloud, key: REDIS_PASSWORD}
+              APACHE_DISABLE_REWRITE_IP: "1"
+              TRUSTED_PROXIES: &gatewayProxy 10.244.0.49/32
+              OVERWRITEHOST: nextcloud.local.elmurphy.com
+              OVERWRITEPROTOCOL: https
+              OVERWRITECLIURL: https://nextcloud.local.elmurphy.com
+              PHP_MEMORY_LIMIT: "1G"
+              PHP_OPCACHE_MEMORY_CONSUMPTION: "256"
+              PHP_UPLOAD_LIMIT: "10G"
+              APACHE_BODY_LIMIT: "10737418240"
+            probes:
+              readiness:
+                enabled: true
+                type: HTTP
+                path: /status.php
+                port: 80
+                spec: {failureThreshold: 3, periodSeconds: 10, timeoutSeconds: 3}
+            securityContext:
+              runAsUser: 0
+              runAsGroup: 0
+              allowPrivilegeEscalation: false
+              seccompProfile: {type: RuntimeDefault}
+              capabilities:
+                drop: [ALL]
+                add: [CHOWN, DAC_OVERRIDE, KILL, NET_BIND_SERVICE, SETGID, SETUID]
+            resources:
+              requests: {cpu: 25m, memory: 192Mi}
+              limits: {memory: 1536Mi}
+      cron:
+        type: cronjob
+        cronjob:
+          schedule: "*/5 * * * *"
+          suspend: true
+          concurrencyPolicy: Forbid
+          startingDeadlineSeconds: 60
+          backoffLimit: 0
+          successfulJobsHistory: 1
+          failedJobsHistory: 1
+        pod:
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 33
+            runAsGroup: 33
+        containers:
+          app:
+            image: *nextcloudImage
+            command: [/bin/sh, -ec]
+            args:
+              - *nextcloudStart
+              - restore-guard
+              - php
+              - -f
+              - /var/www/html/cron.php
+            env:
+              REDIS_HOST: nextcloud-redis
+              REDIS_HOST_PASSWORD: *redisPassword
+              TRUSTED_PROXIES: *gatewayProxy
+              OVERWRITEHOST: nextcloud.local.elmurphy.com
+              OVERWRITEPROTOCOL: https
+              OVERWRITECLIURL: https://nextcloud.local.elmurphy.com
+              PHP_MEMORY_LIMIT: "1G"
+              PHP_OPCACHE_MEMORY_CONSUMPTION: "256"
+              PHP_UPLOAD_LIMIT: "10G"
+            securityContext: &unprivileged
+              allowPrivilegeEscalation: false
+              seccompProfile: {type: RuntimeDefault}
+              capabilities: {drop: [ALL]}
+            resources:
+              requests: {cpu: 10m, memory: 144Mi}
+              limits: {memory: 1536Mi}
+      postgres:
+        strategy: Recreate
+        replicas: 0
+        pod:
+          terminationGracePeriodSeconds: 60
+          securityContext: &uid999
+            runAsNonRoot: true
+            runAsUser: 999
+            runAsGroup: 999
+        containers:
+          app:
+            image:
+              repository: docker.io/library/postgres
+              tag: "18.7"
+              digest: sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+            command: [/bin/sh, -ec]
+            args:
+              - |
+                if ! (
+                  for file in "$PGDATA/PG_VERSION" "$PGDATA/global/pg_control"; do
+                    test -f "$file" && test ! -L "$file" && test -r "$file" && test -s "$file" || exit 1
+                  done
+                  test "$(cat "$PGDATA/PG_VERSION")" = 18 && test -d "$PGDATA/base" && test -d "$PGDATA/pg_wal"
+                ); then
+                  echo 'PostgreSQL restore guard: missing state or wrong major version' >&2
+                  exit 1
+                fi
+                exec docker-entrypoint.sh postgres -c unix_socket_directories=/tmp
+            env:
+              POSTGRES_DB: nextcloud
+              POSTGRES_USER: nextcloud
+              POSTGRES_PASSWORD:
+                secretKeyRef: {name: nextcloud, key: POSTGRES_PASSWORD}
+            probes:
+              startup: &dbProbe
+                enabled: true
+                custom: true
+                spec:
+                  exec: {command: [pg_isready, -h, 127.0.0.1, -U, nextcloud, -d, nextcloud]}
+                  periodSeconds: 10
+                  timeoutSeconds: 5
+                  failureThreshold: 12
+              readiness: *dbProbe
+              liveness: *dbProbe
+            securityContext:
+              <<: *unprivileged
+              readOnlyRootFilesystem: true
+            resources:
+              requests: {cpu: 10m, memory: 96Mi}
+              limits: {memory: 256Mi}
+      redis:
+        strategy: Recreate
+        replicas: 0
+        pod:
+          terminationGracePeriodSeconds: 60
+          securityContext: *uid999
+        containers:
+          app:
+            image:
+              repository: docker.io/library/redis
+              tag: 8.12.2
+              digest: sha256:f0f308ce3b9a22a57e11df9e8d7fdfc48daf4351c3ca3d2c017a2fb0e9df071a
+            command: [/bin/sh, -ec]
+            args:
+              - |
+                manifest=/data/appendonlydir/appendonly.aof.manifest
+                if ! (
+                  for file in "$manifest" /data/dump.rdb; do
+                    test -f "$file" && test ! -L "$file" && test -r "$file" && test -s "$file" || exit 1
+                  done
+                  grep -Eq ' type b( |$)' "$manifest" && grep -Eq ' type i( |$)' "$manifest" &&
+                    redis-check-aof "$manifest" >/dev/null 2>&1
+                ); then
+                  echo 'Redis restore guard: missing RDB or missing/invalid multipart AOF' >&2
+                  exit 1
+                fi
+                exec redis-server --appendonly yes --requirepass "$REDIS_PASSWORD"
+            env:
+              REDIS_PASSWORD: *redisPassword
+            probes:
+              startup: &redisProbe
+                enabled: true
+                custom: true
+                spec:
+                  exec:
+                    command: [/bin/sh, -ec, 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli PING | grep -qx PONG']
+                  periodSeconds: 10
+                  timeoutSeconds: 5
+                  failureThreshold: 6
+              readiness: *redisProbe
+              liveness: *redisProbe
+            securityContext:
+              <<: *unprivileged
+              readOnlyRootFilesystem: true
+            resources:
+              requests: {cpu: 10m, memory: 96Mi}
+              limits: {memory: 256Mi}
+      office:
+        strategy: Recreate
+        replicas: 0
+        pod:
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1001
+            runAsGroup: 1001
+        containers:
+          app:
+            image:
+              repository: docker.io/collabora/code
+              tag: 26.04.7.1.1
+              digest: sha256:4bd55e0ce1d019bd491c661136c69eac51d8e2d0b273ce3d3da33f54f2fc798d
+            env:
+              aliasgroup1: https://nextcloud.local.elmurphy.com:443
+              aliasgroup2: http://nextcloud:80
+              dictionaries: en_AU en_GB en_US
+              username:
+                secretKeyRef: {name: nextcloud, key: COLLABORA_USERNAME}
+              password:
+                secretKeyRef: {name: nextcloud, key: COLLABORA_PASSWORD}
+              extra_params: >-
+                --o:ssl.enable=false --o:ssl.termination=true --o:server_name=office.local.elmurphy.com
+                --o:mount_jail_tree=false --o:net.frame_ancestors=https://nextcloud.local.elmurphy.com
+                --o:num_prespawn_children=1
+            probes:
+              startup: &officeProbe
+                enabled: true
+                type: HTTP
+                port: 9980
+                path: /livez
+                spec: {failureThreshold: 24, periodSeconds: 5, timeoutSeconds: 3}
+              readiness:
+                <<: *officeProbe
+                path: /readyz
+                spec: {failureThreshold: 3, periodSeconds: 10, timeoutSeconds: 3}
+              liveness:
+                <<: *officeProbe
+                spec: {failureThreshold: 6, periodSeconds: 10, timeoutSeconds: 3}
+            securityContext: *unprivileged
+            resources:
+              requests: {cpu: 25m, memory: 1536Mi}
+              limits: {memory: 2048Mi}
+    service:
+      web:
+        forceRename: nextcloud
+        controller: web
+        ports:
+          http: {port: 80}
+      postgres:
+        controller: postgres
+        ports:
+          postgres: {port: 5432}
+      redis:
+        controller: redis
+        ports:
+          redis: {port: 6379}
+      office:
+        controller: office
+        ports:
+          http: {port: 9980}
+    persistence:
+      html:
+        type: persistentVolumeClaim
+        storageClass: app-data
+        accessMode: ReadWriteOnce
+        size: 4Gi
+        retain: true
+        advancedMounts:
+          web:
+            app:
+              - path: /var/www/html
+          cron:
+            app:
+              - path: /var/www/html
+      files:
+        existingClaim: nextcloud-data
+        advancedMounts:
+          web:
+            app:
+              - path: /var/www/html/data
+                readOnly: true
+          cron:
+            app:
+              - path: /var/www/html/data
+                readOnly: true
+      database:
+        type: persistentVolumeClaim
+        storageClass: app-data
+        accessMode: ReadWriteOnce
+        size: 2Gi
+        retain: true
+        advancedMounts:
+          postgres:
+            app:
+              - path: /var/lib/postgresql
+      db-scratch:
+        type: emptyDir
+        advancedMounts:
+          postgres:
+            app:
+              - path: /tmp
+      db-shm:
+        type: emptyDir
+        medium: Memory
+        sizeLimit: 128Mi
+        advancedMounts:
+          postgres:
+            app:
+              - path: /dev/shm
+      cache:
+        type: persistentVolumeClaim
+        storageClass: app-data
+        accessMode: ReadWriteOnce
+        size: 1Gi
+        retain: true
+        advancedMounts:
+          redis:
+            app:
+              - path: /data

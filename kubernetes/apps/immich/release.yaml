@@ -1,0 +1,267 @@
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata:
+  name: bjw-s
+  namespace: immich
+spec:
+  interval: 30m
+  url: https://bjw-s-labs.github.io/helm-charts
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: immich
+  namespace: immich
+spec:
+  interval: 30m
+  releaseName: immich
+  timeout: 10m
+  chart:
+    spec:
+      chart: app-template
+      version: "5.4.0"
+      sourceRef:
+        kind: HelmRepository
+        name: bjw-s
+  driftDetection:
+    mode: enabled
+  values:
+    controllers:
+      app:
+        replicas: 0
+        strategy: Recreate
+        pod:
+          terminationGracePeriodSeconds: 120
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1210
+            runAsGroup: 1210
+            seccompProfile: &seccomp {type: RuntimeDefault}
+        containers:
+          app:
+            image:
+              repository: ghcr.io/immich-app/immich-server
+              tag: v4.0.1
+              digest: sha256:f77527b0defb6cb2a031913d654664096258383d80888cae77c15661b9593907
+            env:
+              DB_HOSTNAME: immich-db
+              DB_DATABASE_NAME: immich
+              DB_USERNAME: postgres
+              DB_PASSWORD:
+                secretKeyRef: &pgPassword {name: immich, key: POSTGRES_PASSWORD}
+              REDIS_HOSTNAME: immich-valkey
+              TZ: Etc/UTC
+              IMMICH_ALLOW_SETUP: "false"
+              IMMICH_WORKERS_INCLUDE: api
+              IMMICH_IGNORE_MOUNT_CHECK_ERRORS: "true"
+              IMMICH_MEDIA_LOCATION: /usr/src/app/upload
+              IMMICH_CONFIG_MACHINE_LEARNING_URLS: http://immich-ml:3003
+            probes:
+              startup:
+                enabled: true
+                type: HTTP
+                path: /api/server/ping
+                port: 2283
+                spec: {periodSeconds: 30, timeoutSeconds: 30, failureThreshold: 12}
+              readiness: &appProbe
+                enabled: true
+                type: HTTP
+                path: /api/server/ping
+                port: 2283
+                spec: {periodSeconds: 30, timeoutSeconds: 30, failureThreshold: 3}
+              liveness: *appProbe
+            securityContext: &locked
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities: {drop: [ALL]}
+            resources:
+              requests: {cpu: 100m, memory: 1024Mi}
+              limits: {memory: 4Gi}
+      ml:
+        replicas: 0
+        strategy: Recreate
+        pod:
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            fsGroupChangePolicy: OnRootMismatch
+            seccompProfile: *seccomp
+        containers:
+          app:
+            image:
+              repository: ghcr.io/immich-app/immich-machine-learning
+              tag: v4.0.1
+              digest: sha256:0d8d2f2fcb6da353f4b1ed033300f96748b4a22153bea0d7c47f95053637ccc5
+            env:
+              MACHINE_LEARNING_MODEL_REVISION: main
+              HF_HUB_DISABLE_XET: "1"
+            probes:
+              startup:
+                enabled: true
+                type: HTTP
+                path: /ping
+                port: 3003
+                spec: {periodSeconds: 30, timeoutSeconds: 30, failureThreshold: 12}
+              readiness: &mlProbe
+                enabled: true
+                type: HTTP
+                path: /ping
+                port: 3003
+                spec: {periodSeconds: 30, timeoutSeconds: 30, failureThreshold: 3}
+              liveness: *mlProbe
+            securityContext: *locked
+            resources:
+              requests: {cpu: 50m, memory: 512Mi}
+              limits: {memory: 3584Mi}
+      db:
+        replicas: 0
+        strategy: Recreate
+        pod:
+          terminationGracePeriodSeconds: 60
+          securityContext: &storeUser
+            runAsNonRoot: true
+            runAsUser: 999
+            runAsGroup: 999
+            fsGroup: 999
+            fsGroupChangePolicy: OnRootMismatch
+            seccompProfile: *seccomp
+        containers:
+          app:
+            image:
+              repository: ghcr.io/immich-app/postgres
+              tag: 19-vectorchord1.5.0
+              digest: sha256:a1c18549fff597b92a7b7dbe25aac3f0a284195b2ca49d89a5fb15a1a226e0c3
+            env:
+              PGDATA: /var/lib/postgresql/data/19
+              POSTGRES_USER: postgres
+              POSTGRES_DB: immich
+              POSTGRES_INITDB_ARGS: --data-checksums
+              POSTGRES_PASSWORD:
+                secretKeyRef: *pgPassword
+            probes:
+              startup:
+                enabled: true
+                custom: true
+                spec:
+                  exec: &dbReady {command: [pg_isready, -h, 127.0.0.1, -U, postgres, -d, immich]}
+                  periodSeconds: 10
+                  timeoutSeconds: 5
+                  failureThreshold: 30
+              readiness: &dbProbe
+                enabled: true
+                custom: true
+                spec:
+                  exec: *dbReady
+                  periodSeconds: 10
+                  timeoutSeconds: 5
+                  failureThreshold: 6
+              liveness: *dbProbe
+            securityContext: *locked
+            resources:
+              requests: {cpu: 50m, memory: 256Mi}
+              limits: {memory: 1Gi}
+      valkey:
+        replicas: 0
+        strategy: Recreate
+        pod:
+          securityContext: *storeUser
+        containers:
+          app:
+            image:
+              repository: docker.io/valkey/valkey
+              tag: 9.2.2
+              digest: sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91
+            probes:
+              startup:
+                enabled: true
+                custom: true
+                spec:
+                  exec: &valkeyPing {command: [valkey-cli, ping]}
+                  periodSeconds: 30
+                  timeoutSeconds: 30
+                  failureThreshold: 6
+              readiness: &valkeyProbe
+                enabled: true
+                custom: true
+                spec:
+                  exec: *valkeyPing
+                  periodSeconds: 30
+                  timeoutSeconds: 30
+                  failureThreshold: 3
+              liveness: *valkeyProbe
+            securityContext: *locked
+            resources:
+              requests: {cpu: 10m, memory: 64Mi}
+              limits: {memory: 128Mi}
+    service:
+      app:
+        controller: app
+        ports:
+          http: {port: 2283}
+      ml:
+        controller: ml
+        ports:
+          http: {port: 3003}
+      db:
+        controller: db
+        ports:
+          postgres: {port: 5432, protocol: TCP}
+      valkey:
+        controller: valkey
+        ports:
+          valkey: {port: 6379, protocol: TCP}
+    persistence:
+      photos:
+        existingClaim: photos
+        advancedMounts:
+          app:
+            app:
+              - path: /usr/src/app/upload
+                readOnly: true
+      database:
+        type: persistentVolumeClaim
+        storageClass: app-data
+        accessMode: ReadWriteOnce
+        size: 5Gi
+        retain: true
+        advancedMounts:
+          db:
+            app:
+              - path: /var/lib/postgresql/data
+      model-cache:
+        type: persistentVolumeClaim
+        storageClass: app-data
+        accessMode: ReadWriteOnce
+        size: 5Gi
+        retain: true
+        advancedMounts:
+          ml:
+            app:
+              - path: /cache
+      postgres-shm:
+        type: emptyDir
+        medium: Memory
+        sizeLimit: 128Mi
+        advancedMounts:
+          db:
+            app:
+              - path: /dev/shm
+      scratch:
+        type: emptyDir
+        advancedMounts:
+          app:
+            app:
+              - path: /tmp
+          ml:
+            app:
+              - path: /tmp
+          db:
+            app:
+              - {path: /tmp, subPath: tmp}
+              - {path: /var/run/postgresql, subPath: run}
+              - {path: /etc/postgresql, subPath: config}
+          valkey:
+            app:
+              - path: /data

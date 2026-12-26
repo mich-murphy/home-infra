@@ -1,0 +1,67 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: nextcloud
+  namespace: nextcloud
+  labels:
+    access.elmurphy.com/class: home
+spec:
+  parentRefs:
+    - {name: home, namespace: gateways, sectionName: https}
+  hostnames: [nextcloud.local.elmurphy.com, owncloud.local.elmurphy.com]
+  rules:
+    - matches:
+        - path: {type: Exact, value: /.well-known/caldav}
+        - path: {type: Exact, value: /.well-known/carddav}
+      filters:
+        - type: RequestRedirect
+          requestRedirect:
+            path: {type: ReplaceFullPath, replaceFullPath: /remote.php/dav}
+            statusCode: 308
+    - timeouts: {request: 0s}
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - {name: X-Forwarded-Proto, value: https}
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            set:
+              - {name: Strict-Transport-Security, value: 'max-age=15552000; includeSubDomains; preload'}
+              - {name: X-Content-Type-Options, value: nosniff}
+              - {name: X-Frame-Options, value: SAMEORIGIN}
+              - {name: X-XSS-Protection, value: '1; mode=block'}
+      backendRefs:
+        - {name: nextcloud, port: 80}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: nextcloud-office
+  namespace: nextcloud
+  labels:
+    access.elmurphy.com/class: home
+spec:
+  parentRefs:
+    - {name: home, namespace: gateways, sectionName: https}
+  hostnames: [office.local.elmurphy.com]
+  rules:
+    - timeouts: {request: 0s}
+      backendRefs:
+        - {name: nextcloud-office, port: 9980}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: nextcloud-redirect
+  namespace: nextcloud
+  labels:
+    access.elmurphy.com/class: home
+spec:
+  parentRefs:
+    - {name: home, namespace: gateways, sectionName: http}
+  hostnames: [nextcloud.local.elmurphy.com, owncloud.local.elmurphy.com, office.local.elmurphy.com]
+  rules:
+    - filters:
+        - type: RequestRedirect
+          requestRedirect: {scheme: https, statusCode: 308}

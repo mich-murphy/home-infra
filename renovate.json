@@ -53,8 +53,8 @@
     },
     {
       "description": "Nextcloud 35 supports PostgreSQL through 18; revisit this cap when Nextcloud supports PostgreSQL 19",
-      "matchFileNames": ["docker/nextcloud/compose.yml"],
-      "matchPackageNames": ["postgres"],
+      "matchFileNames": ["docker/nextcloud/compose.yml", "kubernetes/apps/nextcloud/release.yaml"],
+      "matchPackageNames": ["postgres", "docker.io/library/postgres"],
       "allowedVersions": "<19"
     },
     {
