@@ -102,6 +102,7 @@ Before a large restore, raise both daily caps on the Caps & Alerts page.
 | --- | --- | --- |
 | 2026-12-25 | Encrypted `owncloud` | Restored to a laptop with rclone, using only the 1Password item. All 1,138 files matched the live copy by SHA-256. File permissions weren't checked. |
 | 2026-12-25 | One folder of encrypted `owncloud` | Restored with the commands in the [recovery kit](runbooks/recovery-kit.md). All 49 files matched the live copy by SHA-256. |
+| 2026-12-27 | Immich's scheduled database dump, from the TrueNAS copy | Restored to a throwaway PostgreSQL on the cluster. All 359,916 rows in 88 tables matched the dump. The Backblaze copy of the dump and the photos weren't tested. |
 
 ## Resolved: SSD link errors on PHY 3
 
