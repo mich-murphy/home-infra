@@ -41,22 +41,32 @@ manager=cutover-window
 k wait --for=condition=Ready externalsecret --all --timeout=120s
 ```
 
-Keep `$work` for retries, aborts and deferred proof; set it to the same private
-path before running setup again. Freeze changes to these
-Flux objects, including the child's Git suspend field, until the hold is released.
-Load the functions before running the fence commands.
+Set `$work` to the same private path before running setup again, but only to
+continue the same window while the original Docker writer has not been restarted
+after the copy, or to finish that window's deferred proof. Once rollback returns
+service to Docker, archive `$work` and use a new directory for any later move:
+take a fresh Docker copy or dump and repeat parity. If the scheduled sources are
+still absent, carry forward only their saved specs and the PVC UID records, after
+verifying the live claims still match. Never reuse proof markers, dumps or
+snapshots from the old window. Resolve retained `cutover-cold-*` snapshot names
+before a new local proof.
+
+Freeze changes to these Flux objects, including the child's Git suspend field,
+until the hold is released. Load the functions before running the fence commands.
+Call each function on its own line, never inside `if`, `&&` or `||`: Bash ignores
+`set -e` there.
 
 ```bash
 flux_request() {
   local cli=$1 obj=$2 token
   token=$(uuidgen)
-  "$cli" annotate "$obj" "reconcile.fluxcd.io/requestedAt=$token" --overwrite --field-manager="$manager" >/dev/null
+  "$cli" annotate "$obj" "reconcile.fluxcd.io/requestedAt=$token" --overwrite --field-manager="$manager" >/dev/null || return 1
   "$cli" wait --for="jsonpath={.status.lastHandledReconcileAt}=$token" "$obj" --timeout=10m >/dev/null
 }
 held() { "$1" get "$2" -o json | jq -e '.spec.suspend == true' >/dev/null; }
 set_suspend() {
-  "$1" patch "$2" --type=merge --field-manager="$manager" -p "{\"spec\":{\"suspend\":$3}}" >/dev/null
-  flux_request "$1" "$2"
+  "$1" patch "$2" --type=merge --field-manager="$manager" -p "{\"spec\":{\"suspend\":$3}}" >/dev/null || return 1
+  flux_request "$1" "$2" || return 1
   "$1" get "$2" -o json | jq -e --argjson want "$3" '(.spec.suspend // false) == ($want // false)' >/dev/null
 }
 ready_at() {
@@ -86,8 +96,13 @@ stop_k() {
   k_off "$@"
 }
 k_off() {
-  k get "deploy/$1" -o json | jq -e '.spec.replicas == 0' >/dev/null
+  k get "deploy/$1" -o json | jq -e '.spec.replicas == 0' >/dev/null || return 1
   k get pod -l "app.kubernetes.io/controller=$2" -o json | jq -e '.items | length == 0' >/dev/null
+}
+ready_k() {
+  k rollout status "deploy/$1" --timeout=180s || return 1
+  k get "deploy/$1" -o json | jq -e '.status.observedGeneration == .metadata.generation and
+    .spec.replicas == 1 and .status.readyReplicas == 1 and .status.updatedReplicas == 1' >/dev/null
 }
 close_cluster() {
   hold_flux
@@ -117,20 +132,22 @@ claim_uid() {
 same_claims() {
   local claim now
   for claim in "${claims[@]}"; do
-    now=$(claim_uid "$claim")
-    test "$now" = "$(<"$work/$claim.pvc-uid")"
+    now=$(claim_uid "$claim") || return 1
+    test -s "$work/$claim.pvc-uid" || return 1
+    test "$now" = "$(<"$work/$claim.pvc-uid")" || return 1
   done
 }
 no_movers() {
-  k get jobs -o json | jq -e '.items | length == 0' >/dev/null
+  k get jobs -o json | jq -e '.items | length == 0' >/dev/null || return 1
   k get pods -o json | jq -e 'all(.items[];
     .metadata.labels["app.kubernetes.io/created-by"] != "volsync" and
     all(.metadata.ownerReferences[]?; .kind != "Job"))' >/dev/null
 }
 no_sources() {
-  held f "kustomization/$app"
-  k get replicationsources,replicationdestinations -o json | jq -e '.items | length == 0' >/dev/null
-  no_movers
+  held f "kustomization/$app" || return 1
+  k get replicationsources,replicationdestinations -o json |
+    jq -e '.items | length == 0' >/dev/null || return 1
+  no_movers || return 1
   same_claims
 }
 fence_sources() {
@@ -347,7 +364,8 @@ local_proof() {
 }
 ```
 
-After reset, with `no_sources` still passing, use
+After reset, load every function block in this guide, confirm `no_sources` still
+passes, then use
 `restore_pvc "$claim" snapshot.storage.k8s.io VolumeSnapshot "cutover-cold-$claim" cutover-cold-data`
 and `proof "$claim" cutover-cold-data` for each claim. Repeat the checks and
 `finish_proof "$claim"`, then delete the scratch `cutover-cold-data` PVC. Once
@@ -372,11 +390,6 @@ if [[ $app == miniflux ]]; then
 fi
 k patch "hr/$app" --type=merge --field-manager="$manager" -p "{\"spec\":{\"values\":{\"controllers\":$values}}}"
 set_suspend k "hr/$app" null
-ready_k() {
-  k rollout status "deploy/$1" --timeout=180s
-  k get "deploy/$1" -o json | jq -e '.status.observedGeneration == .metadata.generation and
-    .spec.replicas == 1 and .status.readyReplicas == 1 and .status.updatedReplicas == 1' >/dev/null
-}
 ready_k "$deploy"
 if [[ $app == miniflux ]]; then ready_k miniflux-db; fi
 k get "hr/$app" -o json | jq -e '
@@ -415,26 +428,37 @@ for denial. After parity and functional activation pass, record
 on the confirmed-cap path if `no_sources` still passes. **Run
 `restore_schedules` only after off-site proof** (or on the unchanged-target abort below).
 A recreated source starts an initial sync immediately, before its cron tick.
+If `restore_schedules` fails, the hold may already be lifted: run `hold_flux`,
+then `fence_sources` once any running sync is idle, before investigating.
 
 ```bash
 restore_schedules() {
   local claim rev
-  no_sources
+  no_sources || return 1
   if [[ -e $work/target-written ]]; then
     test -e "$work/offsite-ok" && test -e "$work/activation-ok" || return 1
+    docker_stopped "$app" || return 1
+    ready_k "$deploy" || return 1
+    if [[ $app == miniflux ]]; then
+      docker_stopped miniflux-db || return 1
+      ready_k miniflux-db || return 1
+    fi
+  else
+    held k "hr/$app" || return 1
+    k_off "$deploy" app || return 1
   fi
-  rev=$(root_ok)
-  set_suspend f "kustomization/$app" null
-  ready_at "$app" "$rev"
-  same_claims
+  rev=$(root_ok) || return 1
+  set_suspend f "kustomization/$app" null || return 1
+  ready_at "$app" "$rev" || return 1
+  same_claims || return 1
   for claim in "${claims[@]}"; do
-    k get replicationsource "$claim" -o json | jq -Se '.spec | select(.trigger.schedule != null)' > "$work/$claim.restored-spec"
-    jq -S '.spec' "$work/$claim.source" > "$work/$claim.original-spec"
-    cmp -s "$work/$claim.original-spec" "$work/$claim.restored-spec"
+    k get replicationsource "$claim" -o json | jq -Se '.spec | select(.trigger.schedule != null)' > "$work/$claim.restored-spec" || return 1
+    jq -S '.spec' "$work/$claim.source" > "$work/$claim.original-spec" || return 1
+    cmp -s "$work/$claim.original-spec" "$work/$claim.restored-spec" || return 1
   done
   if [[ -e $work/activation-ok ]]; then
-    ready_k "$deploy"
-    if [[ $app == miniflux ]]; then ready_k miniflux-db; fi
+    ready_k "$deploy" || return 1
+    if [[ $app == miniflux ]]; then ready_k miniflux-db || return 1; fi
   fi
 }
 ```
@@ -517,9 +541,15 @@ already unavailable. Rollback loses cluster entries, read/star state and setting
 
 **Before** the outage, restore an audiobook sample from the encrypted B2
 copy using the [recovery kit](runbooks/recovery-kit.md#restore-files-from-backblaze)
-and compare hashes (a confirmed cap defers only the off-site sample; retain
-and verify the local NAS snapshot). The kit restores bytes, not permissions. Snapshot the NAS dataset after stopping Docker. Copy
-both components from that one stop, then prove both with `proof` and
+and compare its hash. The kit restores bytes, not permissions; verify those
+separately. Snapshot the NAS dataset after stopping Docker.
+
+If a confirmed daily cap deferred the B2 sample, restore the same sample from
+the NAS snapshot to private scratch and compare its hash before provisional
+activation. After reset, repeat the B2 sample restore; do not mark `offsite-ok`
+or restore the schedules until it and both claim restores pass.
+
+Copy both components from that one stop, then prove both with `proof` and
 `check_proof <claim> .`, including SQLite checks before cleanup. Keep
 `/data/audiobooks`, root 0:0 and port 80. On activation set `readOnly: false`
 in Git and, with the child suspended, on the HelmRelease:
@@ -596,7 +626,7 @@ NAS writes before reopening. Choose the exit by state:
 
 | When | Backup and data action | What stays closed |
 | --- | --- | --- |
-| **Before target writes** | Verify the original bound PVC UIDs and unchanged payload (`target-written` absent). Finish any interrupted source deletion with `fence_sources`. Once Git keeps the cluster app at zero, use `restore_schedules` to restore the original schedule; this is the untouched staging state, not a completed move. | Keep cluster writer at zero and the HelmRelease held during schedule restoration. If unchanged state is uncertain, take the next exit. |
+| **Before target writes** (`target-written` absent) | If no source deletion was attempted and the original scheduled sources are still present, leave them alone. If deletion began, require the saved PVC UID and source-spec records, verify the payload is unchanged, finish fencing with `fence_sources`, then use `restore_schedules` once Git keeps the app at zero. If the payload is uncertain, fence the sources before taking the next exit. | Keep the cluster writer at zero and the HelmRelease held. Do not delete healthy scheduled sources just to undo an abort before fencing. |
 | **After writes, before acceptance** | Cancel any proof with `finish_proof <claim>` and verify `no_sources`. If activation passed (including provisional access), take the rescue below; otherwise keep failed data only for diagnosis. Restore Docker from retained volumes. | Keep child and HelmRelease held, backup sources absent and cluster routes closed. No normal backups until repaired and proved. |
 | **After schedules were restored** | Re-fence with `fence_sources` before target repair or rescue. Save a cold cluster rescue after proving the writer is gone, then restore Docker as below. | Keep the child and HelmRelease held, sources absent and routes closed until a deliberate retry. |
 
@@ -612,6 +642,11 @@ is up, use `k exec deploy/miniflux-db -c app -- sh -ec
 then `stop_k miniflux-db db`. If it is already off, use a cold PVC archive.
 For incomplete replacements stop the DB; do not label any export a rescue.
 
+After any rescue and before starting Docker, remove `"$work/activation-ok"`,
+`"$work/offsite-ok"` and `"$work/local-ok"`. Keep `"$work/target-written"`, the
+source specs, PVC UID records and any rescue. Do not finish a deferred proof or
+restore cluster schedules from a rolled-back attempt.
+
 Restart only Docker containers that were stopped. Use the existing originals;
 Pocket ID has a separate profile fallback. For Miniflux require the Docker DB healthy before starting
 the app (an early abort may have left it running):
@@ -625,8 +660,10 @@ start_retained() {
 }
 ```
 
-If Miniflux, run `start_retained miniflux-db` and wait for healthy; then run
-`start_retained "$app"`. Test the recorded Docker access matrix and function.
+For Pocket ID, return to its [own rollback](pocket-id-cutover.md#roll-back)
+before starting Docker. For Miniflux, run `start_retained miniflux-db` and wait
+for healthy first. For the four Portainer apps, run `start_retained "$app"`, then
+test the recorded Docker access matrix and function.
 Once Docker passes and Kubernetes remains fenced, restore a saved policy with
 `d docker update --restart="$(<"$work/$app.restart")" "$app"` (also for the
 Miniflux DB if recorded), and restore original automation. No saved file means

@@ -123,8 +123,12 @@ egress and its dedicated Traefik allow only after acceptance.
 ## Roll back
 
 Follow the [shared abort or rollback sequence](small-apps-cutover.md#abort-or-roll-back)
-and keep Pocket ID at zero in Git. Wait out any remaining host heartbeat.
-Before opening callers, reverse the exact caller change: restore any removed
+through the cluster stop, backup fencing, rescue and proof-marker removal. Keep
+Pocket ID at zero in Git. Do not run the shared Docker restart or automation
+steps. Wait out any remaining host heartbeat, then reverse the caller policy and
+DNS below before starting Docker.
+
+Reverse the exact caller change: restore any removed
 Docker HTTPS egress and dedicated Traefik allow for the migrated callers;
 remove the Immich `hostAliases` entry and Pocket ID TCP 1411 allow; replace the
 three deny selectors with the original namespace `Exists` + `NotIn:
