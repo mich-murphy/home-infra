@@ -49,7 +49,8 @@ Do not change DNS, router, or Portainer automation just to stage the release.
    `python3 scripts/nextcloud-state-parity.py TREE`, with `--html` only for the
    standalone HTML volume. Save only its JSON in a private location; pass it as
    `--expect-json` on the destination. A nonzero exit or differing digest stops
-   the move. On NFS, compare through the same squash mapping and verify ACLs
+   the move. The script skips an empty `lost+found` at the top of a tree, because
+   every new cluster volume has one. On NFS, compare through the same squash mapping and verify ACLs
    separately; on the clone verify UID 33 can create, rename, lock and delete a
    disposable file. The digest checks contents, paths, symlink targets, numeric
    owners and modes, not ACLs, xattrs, times or hard-link relationships. Local

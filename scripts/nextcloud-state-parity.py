@@ -40,6 +40,8 @@ def manifest(root, html):
         entries += 1
         if stat.S_ISDIR(st.st_mode) and not (html and path == root / 'data'):
             for child in sorted(path.iterdir()):
+                if child == root / 'lost+found' and stat.S_ISDIR(child.lstat().st_mode) and not any(child.iterdir()):
+                    continue
                 record(child)
 
     record(root)
