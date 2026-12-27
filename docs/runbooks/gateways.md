@@ -81,6 +81,21 @@ app content. An app that logs in through Pocket ID needs an exception to
 `no-pods-through-gateways`. Limit it to that app, and allow only Pocket ID in the app's own
 egress policy, because Cilium decides by the pods behind the gateway and not by its address.
 
+## TrueNAS web page
+
+`kubernetes/apps/truenas-route` sends `truenas.local.elmurphy.com` on the `admin`
+gateway to TrueNAS. The gateway trusts only the certificate copied into `backend.yaml`.
+When TrueNAS's certificate is renewed, replaced or expires, the address returns 503, and
+no alert covers it. After a renewal, run this on TrueNAS and put the output in the
+`truenas-backend-ca` ConfigMap:
+
+```bash
+midclt call system.general.config | jq -r .ui_certificate.certificate
+```
+
+Print only that field, because the full reply can include the private key. If the new
+certificate's name isn't `localhost`, change `hostname` in the `BackendTLSPolicy` too.
+
 ## Undo
 
 1. Remove the `lan-gateways` rule from Talos. This closes every gateway.
