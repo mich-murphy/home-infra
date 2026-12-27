@@ -5,11 +5,11 @@ cd /opt/storage-lab
 [[ $(hostname -s) == lima-storage && $(systemd-detect-virt --vm) != none ]]
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
-apt-get install -y --no-install-recommends busybox-static nfs-kernel-server nfs-common python3-venv iptables
+apt-get install -y --no-install-recommends busybox-static git nfs-kernel-server nfs-common python3-venv iptables
 python3 -m venv venv
 venv/bin/pip install 'ansible-core==2.21.1'
-version=$(venv/bin/python -c 'import yaml; print(next(c["version"] for c in yaml.safe_load(open("ansible/requirements.yaml"))["collections"] if c["name"] == "ansible.posix"))')
-venv/bin/ansible-galaxy collection install "ansible.posix:==${version}"
+posix=$(venv/bin/python -c 'import yaml; print(next("git+{name},{version}".format(**c) for c in yaml.safe_load(open("ansible/requirements.yaml"))["collections"] if c["name"].endswith("/ansible.posix.git")))')
+venv/bin/ansible-galaxy collection install "${posix}"
 venv/bin/ansible-playbook -i localhost, tests/storage/play.yaml --tags install
 
 mkdir -p /etc/exports.d /srv/{primary,other}/nextcloud-data /mnt/lab/nextcloud-data /mnt/control /under
