@@ -27,8 +27,9 @@ clients use them.
 - Leave `TMPDIR` unset; Tautulli's Python uses `/tmp`. Both SQLite runtimes
   completed `VACUUM` on disposable 300 MiB databases: Tautulli via Python and
   Plex via `Plex SQLite` as `plex` (UID 1000). Tautulli reached its 320 MiB
-  limit without an OOM kill. That leaves real-state memory and playback
-  capacity unverified.
+  limit without an OOM kill. On a copy of the real data, with egress blocked,
+  it started and peaked at 257 MiB. Plex's real-state memory and playback
+  capacity are unverified.
 - Still require representative concurrent CPU transcodes, scanning, scratch
   use, and backup overlap. Require no stalls or OOMs and the
   [C3 memory gate](kubernetes-migration.md#acceptance-criteria). For further
@@ -112,7 +113,8 @@ keep Tautulli on Docker. The shared device remains Seerr-only until this window.
    stopped state. Compare it [offline](#offline-parity) before edits. While
    the helpers are still mounted, disable Plex hardware decoding/encoding
    (`HardwareAcceleratedCodecs=0`, `HardwareAcceleratedEncoders=0`) in the
-   **target** preferences. Leave CPU video transcoding on and scratch at
+   **target** preferences. The live file sets neither, so add both attributes.
+   Leave CPU video transcoding on and scratch at
    `/transcode`; preserve Preferred secure connections, the 02:00–05:00
    window and authentication (no network exemptions). Remove the helpers.
 3. Prepare TCP 32400 egress from `friends-media` and matching Plex ingress,
@@ -211,6 +213,9 @@ ssh -n "$DOCKER_SSH" "sudo -n bash -euo pipefail -c '
   kubectl -n "$APP" exec -i "restore-$APP" -- \
     tar --numeric-owner --same-permissions "${opts[@]}" -C /restore -xpf -
 ```
+
+Allow for the copy in the outage: with real data it took 440 s for Plex and
+27 s for Tautulli, before the parity checks.
 
 Set the Plex root to `1000:1000` / `0755` with the root helper. For Tautulli
 keep the mount root (typically `0:1000` / `2775`), requiring group 1000,
