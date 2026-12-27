@@ -1,0 +1,67 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: truenas-backend-ca
+  namespace: truenas-route
+data:
+  ca.crt: |
+    -----BEGIN CERTIFICATE-----
+    MIIDrTCCApWgAwIBAgIENLR8kjANBgkqhkiG9w0BAQsFADCBgDELMAkGA1UEBhMC
+    VVMxEjAQBgNVBAoMCWlYc3lzdGVtczESMBAGA1UEAwwJbG9jYWxob3N0MSEwHwYJ
+    KoZIhvcNAQkBFhJpbmZvQGl4c3lzdGVtcy5jb20xEjAQBgNVBAgMCVRlbm5lc3Nl
+    ZTESMBAGA1UEBwwJTWFyeXZpbGxlMB4XDTI2MDUxNDIwMjg1MloXDTI3MDYxNTIw
+    Mjg1MlowgYAxCzAJBgNVBAYTAlVTMRIwEAYDVQQKDAlpWHN5c3RlbXMxEjAQBgNV
+    BAMMCWxvY2FsaG9zdDEhMB8GCSqGSIb3DQEJARYSaW5mb0BpeHN5c3RlbXMuY29t
+    MRIwEAYDVQQIDAlUZW5uZXNzZWUxEjAQBgNVBAcMCU1hcnl2aWxsZTCCASIwDQYJ
+    KoZIhvcNAQEBBQADggEPADCCAQoCggEBANDx3L3BFV1E/V2l+dKTYGYubuOVqtbz
+    Of7NKi0z6k/L19Q0MKOsIEszghNaaPHBMV3T+oDZQB/QiKxF1VUevRFsT6tkYasr
+    oJrvZXztjvw+QXzsWN8gp3NRyAQiKD/ab81ADSu7TgTjut669qeSpb5KsIHCvtZf
+    2X4Leh/s8lKg99u+GlaxUpzUxAfYHTlEmvwAVQHxdgmLCNYxBZ7vHfSU47fwR49f
+    wx8lBVRWllHHutkjoXz+WlWxz+H8sNYon+wh/tO0uPUsa0JzktwnUNCMJhEbCuja
+    hsPXJa0NLL1qQCSsM2vhI0kgu/pQtvx36rbTwW1vT/7K5/QQnCQVRe8CAwEAAaMt
+    MCswFAYDVR0RBA0wC4IJbG9jYWxob3N0MBMGA1UdJQQMMAoGCCsGAQUFBwMBMA0G
+    CSqGSIb3DQEBCwUAA4IBAQCbm1vMtHWJo9MgxZDYnOKn6UFW94FnkVqw3Ml3MHfA
+    bFGQd3OOJAOvH1a1bi4cB2UUhjSmSWo2K1mU6EJqdxAnISVFwf3iFnS6F5BExwfz
+    dN8KZRaqK+rpEO9safPACHmSoJol7OtAHavUgEPQxDyPlciSMuVyOG3X4Zqr680y
+    BXEM5Ey4+O57PXYO3zp1D46EY2SFNGNf0Av6bfVDdaCgwzN8Z1rc+bmiqQ4oAsn1
+    l/dUAE/zHXk5WymxOR1KfW03nRUKyUOu76LcgFpD3tpoTGEgt5hxZk4sHPcI1VEw
+    KPlTYIryCSH02XjK8XDin81idBN4N9ZuK212EWzTAJ7z
+    -----END CERTIFICATE-----
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: truenas
+  namespace: truenas-route
+spec:
+  ports:
+    - name: https
+      port: 443
+---
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata:
+  name: truenas
+  namespace: truenas-route
+  labels:
+    kubernetes.io/service-name: truenas
+    endpointslice.kubernetes.io/managed-by: home-infra
+addressType: IPv4
+ports:
+  - {name: https, protocol: TCP, port: 443}
+endpoints:
+  - addresses: [10.77.20.101]
+    conditions: {ready: true}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: BackendTLSPolicy
+metadata:
+  name: truenas
+  namespace: truenas-route
+spec:
+  targetRefs:
+    - {group: '', kind: Service, name: truenas, sectionName: https}
+  validation:
+    hostname: localhost
+    caCertificateRefs:
+      - {group: '', kind: ConfigMap, name: truenas-backend-ca}
