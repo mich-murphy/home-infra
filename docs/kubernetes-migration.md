@@ -47,7 +47,7 @@ space. These targets, in GiB, are estimates to confirm at each step:
 | Step | TrueNAS | Docker | Talos | Host and ARC | Spare |
 | --- | --- | --- | --- | --- | --- |
 | Before 24 December | 10 | 10 | 0 | 5 | 6 |
-| Empty cluster (now) | 8 | 8 | 6 | 5 | 4 |
+| Empty cluster | 8 | 8 | 6 | 5 | 4 |
 | Pilot | 8 | 8 | 7 | 5 | 3 |
 | Downloads moved | 8 | 6 | 9 | 5 | 3 |
 | Immich and Nextcloud moved | 8 | 4 | 11 | 5 | 3 |
@@ -65,6 +65,14 @@ about 1,771 MiB. These rules manage the risk that remains:
   backups.
 - Move the downloads and the Immich and Nextcloud waves one app at a time, and
   resize between apps. The cluster has to hold an app before Docker can shrink.
+- Take the step to 4 GiB for Docker and 11 GiB for Talos in two parts:
+  1. Before shrinking Docker, measure what stays on it at startup and at peak. Go ahead
+     only if at least 15% of the smaller VM's usable memory stays free, without
+     sustained swapping.
+  1. Shrink Docker. Check its NAS mounts, services, and Jellyfin's hardware
+     transcoding, then a normal night of backups.
+  1. Grow Talos only after that. Any memory-heavy rehearsal runs between the two parts,
+     and its volume must be gone before Talos grows.
 - Limit heavy jobs, such as unpacking and photo processing, to one at a time.
 - If C3 fails, stop. The choices are then fewer platform parts or more RAM.
 
