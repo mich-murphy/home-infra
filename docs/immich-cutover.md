@@ -139,7 +139,9 @@ absolute media paths and full-file SHA-1 are accepted; legacy path hashes and
 external roots cannot prove content and stop the gate. Every original and
 referenced profile/derived file must be regular and readable with a nonzero
 original count; the full tree SHA-256 catches changes outside those references.
-Budget time to read both trees.
+Budget time to read both trees. With 36,143 files (106 GiB) the
+report took about 17 minutes on docker-host and 18 on the cluster. The dump took
+9 seconds and its restore 19.
 
 ### Functional rehearsal
 
