@@ -249,7 +249,7 @@ spec:
                 spec: {failureThreshold: 6, periodSeconds: 10, timeoutSeconds: 3}
             securityContext: *unprivileged
             resources:
-              requests: {cpu: 25m, memory: 1536Mi}
+              requests: {cpu: 25m, memory: 512Mi}
               limits: {memory: 2048Mi}
     service:
       web:
