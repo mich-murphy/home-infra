@@ -179,14 +179,14 @@
           - _routeros_gateway_routes | map(attribute='disabled') | unique == [false]
           - _routeros_local_dns_records | map(attribute='ttl') | unique == ['5m']
           - _routeros_local_dns_records | map(attribute='name') | unique | length == _routeros_local_dns_records | length
-          - _routeros_local_dns_records | length == routeros_docker_app_names | length + 1
+          - _routeros_local_dns_records | length == routeros_docker_app_names | union(routeros_gateway_apps.keys() | list) | length
           - _routeros_local_dns_records | selectattr('name', 'equalto', 'grafana.local.elmurphy.com') | map(attribute='address') | list == ['10.77.80.30']
 
-    - name: Keep Docker DNS when gateways are enabled before cutover
+    - name: Keep Docker DNS for every app that hasn't moved
       ansible.builtin.assert:
         that:
           - _routeros_local_dns_records | selectattr('name', 'equalto', item ~ '.local.elmurphy.com') | map(attribute='address') | list == [network.infrastructure.docker_host]
-      loop: "{{ routeros_docker_app_names }}"
+      loop: "{{ routeros_docker_app_names | difference(routeros_gateway_apps.keys() | list) }}"
 
     - name: Keep Docker peer NAT when gateways are enabled before cutover
       vars:
@@ -214,3 +214,45 @@
           - gateway_rules == allowed + drops
           - "comments.index(drops[-1].comment) < comments.index('MGMT admins -> WAN (managed: routeros role)')"
           - "comments.index('GST drop internal routing (managed: routeros role)') < comments.index(allowed[0].comment)"
+
+    - name: Move one app to the home gateway
+      ansible.builtin.set_fact:
+        routeros_docker_app_names: [stays, moves]
+        routeros_gateway_apps: {moves: home_lan}
+
+    - name: Derive policy with one app moved
+      ansible.builtin.include_tasks: ../roles/routeros/tasks/firewall-policy.yaml
+
+    - name: Point only the moved app at its gateway
+      ansible.builtin.assert:
+        that:
+          - >-
+            _routeros_local_dns_records | items2dict(key_name='name', value_name='address')
+            == {'stays.local.elmurphy.com': network.infrastructure.docker_host, 'moves.local.elmurphy.com': network.gateways.home_lan}
+          - _routeros_local_dns_records | length == 2
+
+    - name: Move every app
+      ansible.builtin.set_fact:
+        routeros_gateway_apps: {stays: home_lan, moves: home_lan}
+
+    - name: Derive policy with every app moved
+      ansible.builtin.include_tasks: ../roles/routeros/tasks/firewall-policy.yaml
+
+    - name: Leave no Docker record once every app has moved
+      ansible.builtin.assert:
+        that:
+          - _routeros_local_dns_records | length == 2
+          - _routeros_local_dns_records | map(attribute='address') | unique == [network.gateways.home_lan]
+
+    - name: Turn the gateways off after the moves
+      ansible.builtin.set_fact:
+        routeros_enable_cluster_gateways: false
+
+    - name: Derive policy with the gateways off again
+      ansible.builtin.include_tasks: ../roles/routeros/tasks/firewall-policy.yaml
+
+    - name: Send every app back to Docker when the gateways are off
+      ansible.builtin.assert:
+        that:
+          - _routeros_local_dns_records | length == 2
+          - _routeros_local_dns_records | map(attribute='address') | unique == [network.infrastructure.docker_host]

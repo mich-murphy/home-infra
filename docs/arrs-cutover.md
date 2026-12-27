@@ -211,8 +211,6 @@ peer Service are ready. Preserve the existing gateway permits and denies.
   `connection-nat-state: dstnat` accepts in `_routeros_forward_policy_yaml`,
   now targeting the VIP. Add a forward drop to the VIP immediately after
   those accepts, ahead of broader allows, only when gateways are enabled.
-  In `_routeros_docker_dns_yaml`, skip entries in `routeros_gateway_apps`
-  only when gateways are enabled so the role emits one answer per name.
 - In `ansible/roles/routeros/tasks/verify.yaml`, the observed `_routes` filter
   currently takes only `network.gateways` addresses. Include
   `routeros_qbittorrent_peer_vip` in its `/32` candidate list whenever the
@@ -222,8 +220,6 @@ peer Service are ready. Preserve the existing gateway permits and denies.
   `^Cluster gateway .*managed: routeros role.*` in the role's `main.yaml`
   so it reconciles and is removed when disabled. The role applies routes
   and DNS before verification; a failed verify does not undo them.
-- In the same activation PR, update `ansible/roles/routeros/README.md` to
-  keep moved names in the Docker fallback inventory, not remove them.
 - Update `ansible/tests/routeros-firewall-policy.yaml`: enabled expects the
   sixth route, the two VIP DNAT/accept rules before the VIP drop, and one
   5m record at `10.77.80.10` for each moved name; all other Docker answers

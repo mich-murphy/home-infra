@@ -42,12 +42,14 @@
       []
       {% endif %}
     _routeros_docker_dns_yaml: |
-      {% for app in routeros_docker_app_names %}
+      {% for app in routeros_docker_app_names if not (_gateways_enabled and app in routeros_gateway_apps) %}
       - name: "{{ app }}.local.elmurphy.com"
         type: A
         address: "{{ routeros_docker_host_srv_ip }}"
         ttl: 5m
         comment: "Docker app {{ app }} (managed: routeros role)"
+      {% else %}
+      []
       {% endfor %}
     _net: "{{ routeros_vlans | items2dict(key_name='name', value_name='subnet') }}"
     _routeros_input_policy_yaml: |
