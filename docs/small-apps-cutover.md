@@ -270,8 +270,9 @@ copy_state() {
   helper "$claim"
   inside bash -ec 'mkdir -p "$1"; test -w "$1";
     find "$1" -mindepth 1 -maxdepth 1 ! -name lost+found -exec rm -rf -- {} +' bash "$target"
-  d "tar -C '$src' --exclude=./lost+found -cpf - ." |
+  d "bash -euo pipefail -c 'cd \"\$1\"; find . -mindepth 1 -maxdepth 1 ! -name lost+found -print0 | tar --null -T - -cpf -' bash '$src'" |
     k exec -i pod/cutover-helper -- tar --no-same-owner --no-overwrite-dir -C "$target" -xpf -
+  inside find "$target" -mindepth 1 -path "$target/lost+found" -prune -o -type d -perm -2000 -exec chmod g-s {} +
   inside bash -euo pipefail -c "$tree" bash "$target" > "$work/$claim.target"
   cmp -s "$work/$claim.tree" "$work/$claim.target"
   owner_mode "$target"
@@ -398,8 +399,10 @@ k get "hr/$app" -o json | jq -e '
 ```
 
 With routes still absent, use a local port-forward for a private smoke test
-(`k port-forward "deploy/$deploy" 18080:APP_PORT --address=127.0.0.1`, using
-8080, 80, 5984, 8945 or 1411 respectively). Restore routes with
+(`kubectl -n "$app" port-forward "deploy/$deploy" 18080:APP_PORT --address=127.0.0.1`,
+using 8080, 80, 5984, 8945 or 1411 respectively). Check that the reply identifies
+this app, not just its status code: another forward on the same port can answer
+instead. Stop the forward afterwards. Restore routes with
 `k create -f "kubernetes/apps/$app/route.yaml"`; require both routes' current
 `Accepted`/`ResolvedRefs` and the HelmRelease's current Ready generation.
 Now TLS-test with `curl --resolve` or a temporary hosts override on an allowed
@@ -461,6 +464,22 @@ restore_schedules() {
     if [[ $app == miniflux ]]; then ready_k miniflux-db || return 1; fi
   fi
 }
+```
+
+Git doesn't set `replicas` for these apps, except Pocket ID. Once
+`restore_schedules` passes, remove the override that the start step left on the
+HelmRelease:
+
+```bash
+if [[ $app != pocket-id ]]; then
+  values='{"app":{"replicas":null}}'
+  if [[ $app == miniflux ]]; then values='{"app":{"replicas":null},"db":{"replicas":null}}'; fi
+  k patch "hr/$app" --type=merge --field-manager="$manager" -p "{\"spec\":{\"values\":{\"controllers\":$values}}}"
+  gen=$(k get "hr/$app" -o jsonpath='{.metadata.generation}')
+  k wait --for="jsonpath={.status.observedGeneration}=$gen" "hr/$app" --timeout=300s
+  k wait --for=condition=Ready "hr/$app" --timeout=300s
+  ready_k "$deploy"
+fi
 ```
 
 ## App-specific steps
