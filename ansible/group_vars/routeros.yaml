@@ -100,7 +100,6 @@ routeros_docker_app_names:
   - immich
   - jellyfin
   - lidarr
-  - miniflux
   - nextcloud
   - office
   - owncloud
@@ -123,6 +122,7 @@ routeros_enable_cluster_gateways: true
 
 routeros_gateway_apps:
   grafana: admin
+  miniflux: home_lan
 
 routeros_defconf_baseline:
   - { table: filter, chain: input, action: accept, comment: "defconf: accept established,related,untracked" }
