@@ -6,6 +6,7 @@ metadata:
 spec:
   interval: 30m
   retryInterval: 2m
+  timeout: 10m
   path: ./kubernetes/infrastructure/controllers/gateway-api
   sourceRef:
     kind: GitRepository
@@ -21,6 +22,7 @@ metadata:
 spec:
   interval: 30m
   retryInterval: 2m
+  timeout: 10m
   path: ./kubernetes/infrastructure/controllers/cilium
   sourceRef:
     kind: GitRepository
@@ -38,6 +40,7 @@ metadata:
 spec:
   interval: 30m
   retryInterval: 2m
+  timeout: 10m
   path: ./kubernetes/infrastructure/controllers/platform
   sourceRef:
     kind: GitRepository
@@ -55,6 +58,7 @@ metadata:
 spec:
   interval: 30m
   retryInterval: 2m
+  timeout: 10m
   path: ./kubernetes/infrastructure/configs/secrets-and-storage
   sourceRef:
     kind: GitRepository
@@ -76,6 +80,7 @@ metadata:
 spec:
   interval: 30m
   retryInterval: 2m
+  timeout: 10m
   path: ./kubernetes/infrastructure/configs/issuers
   sourceRef:
     kind: GitRepository

@@ -6,6 +6,7 @@ metadata:
 spec:
   interval: 30m
   retryInterval: 2m
+  timeout: 10m
   path: ./kubernetes/infrastructure/configs/network-policy
   sourceRef:
     kind: GitRepository
@@ -23,6 +24,7 @@ metadata:
 spec:
   interval: 30m
   retryInterval: 2m
+  timeout: 10m
   path: ./kubernetes/infrastructure/configs/gateways
   sourceRef:
     kind: GitRepository
@@ -48,6 +50,7 @@ metadata:
 spec:
   interval: 30m
   retryInterval: 2m
+  timeout: 10m
   path: ./kubernetes/infrastructure/configs/tailnet-router
   sourceRef:
     kind: GitRepository
