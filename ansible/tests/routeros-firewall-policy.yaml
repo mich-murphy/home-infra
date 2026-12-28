@@ -64,6 +64,19 @@
           - talos_rules[0].protocol == 'tcp'
           - talos_rules[0]['dst-port'] | string == '6443,50000'
 
+    - name: Allow only the Talos node to reach the Proxmox API across VLANs
+      vars:
+        pve: 'Talos -> Proxmox API (managed: routeros role)'
+        proxmox_rules: "{{ _routeros_forward_policy | selectattr('dst-address', 'defined') | selectattr('dst-address', 'equalto', network.mgmt.proxmox) | list }}"
+      ansible.builtin.assert:
+        that:
+          - proxmox_rules == [rules[pve]]
+          - >-
+            rules[pve] == {'chain': 'forward', 'in-interface': 'vlan20-srv', 'out-interface': 'bridge',
+            'src-address': network.infrastructure.talos, 'dst-address': network.mgmt.proxmox,
+            'protocol': 'tcp', 'dst-port': 8006, 'action': 'accept', 'comment': pve}
+          - "comments.index(pve) < comments.index('DEFAULT DROP (managed: routeros role)')"
+
     - name: Leave connection-state handling and masquerade to defconf
       ansible.builtin.assert:
         that:

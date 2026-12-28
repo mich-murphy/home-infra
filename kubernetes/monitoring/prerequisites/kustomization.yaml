@@ -5,3 +5,4 @@ resources:
   - secrets.yaml
   - metrics-access.yaml
   - ingress.yaml
+  - proxmox-access.yaml

@@ -184,6 +184,15 @@
         action: accept
         comment: "MGMT -> Talos and Kubernetes APIs (managed: routeros role)"
       - chain: forward
+        in-interface: "{{ _interfaces.srv }}"
+        out-interface: "{{ routeros_bridge }}"
+        src-address: "{{ network.infrastructure.talos }}"
+        dst-address: "{{ network.mgmt.proxmox }}"
+        protocol: tcp
+        dst-port: 8006
+        action: accept
+        comment: "Talos -> Proxmox API (managed: routeros role)"
+      - chain: forward
         src-address: "{{ _net.srv }}"
         dst-address: "{{ routeros_unifi_ctrl }}"
         action: accept
