@@ -96,7 +96,7 @@ recreated after every new clone.
 ## Network access
 
 - The router lets MGMT, DFLT, and KDS reach the Docker host on TCP 443 only.
-- In Traefik, the TrueNAS and Traefik dashboard routes use
+- In Traefik, the Portainer, TrueNAS, and Traefik dashboard routes use
   `mgmt-and-tailnet-only`, which restricts access to MGMT and administrator
   Tailscale devices. The Plex and Jellyfin routes have no allowlist. Every
   other app route uses `kds-media-only`, which blocks KDS.
