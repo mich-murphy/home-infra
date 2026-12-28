@@ -9,25 +9,27 @@ This repository defines a single-server Proxmox homelab as code: its virtual mac
 
 ## How it works
 
-The following diagram shows which tool sets up each part of the homelab:
+Apps are moving from Docker Compose on `docker-host` to a Talos Kubernetes cluster. [Issue #2190](https://github.com/mich-murphy/home-infra/issues/2190) shows where each app runs. On the cluster, OpenTofu creates the virtual machine and Flux deploys the apps from `kubernetes/`.
+
+The following diagram shows which tool sets up everything outside the cluster:
 
 <picture>
   <source media="(max-width: 1150px)" srcset="docs/images/deployment-narrow.svg">
   <img src="docs/images/deployment.svg" alt="From this repository, Terraform manages virtual machines and UniFi networks, Ansible configures the hosts and router, and Portainer deploys the apps.">
 </picture>
 
-**Figure 1.** Terraform manages the machines and networks, Ansible configures the hosts and router, and Portainer deploys the apps.
+**Figure 1.** Terraform manages the machines and networks, Ansible configures the hosts and router, and Portainer deploys the apps on `docker-host`.
 
 Terraform and Ansible share the VLANs, subnets, and most addresses in `network/inventory.yaml`.
 
-Most apps have a web page behind Traefik. The following diagram shows the typical path of a request:
+On the cluster, Cilium's Gateway API serves the apps' web pages. For details, see [Gateways and network policy](docs/runbooks/gateways.md). On `docker-host`, most apps have a web page behind Traefik. The following diagram shows the typical path of a request there:
 
 <picture>
   <source media="(max-width: 1150px)" srcset="docs/images/request-narrow.svg">
   <img src="docs/images/request.svg" alt="A browser request goes to Traefik on the Docker host, and then to an app container.">
 </picture>
 
-**Figure 2.** Traefik handles HTTPS for the apps behind it.
+**Figure 2.** Traefik handles HTTPS for the apps on `docker-host`.
 
 Traefik gets its certificate from Let's Encrypt by using a Cloudflare DNS challenge. Some stacks also store files on TrueNAS over NFS.
 
@@ -91,6 +93,9 @@ The following table shows where to find the main files:
 | `terraform/network/` | UniFi networks, WLANs, and access points |
 | `ansible/` | Hosts, the `init` stack, and the MikroTik router |
 | `docker/` | Compose stacks |
+| `kubernetes/` | Everything Flux deploys to the cluster |
+| `talos/` | Talos machine configuration |
+| `tofu/talos/` | The cluster's virtual machine |
 | `network/inventory.yaml` | VLAN IDs, subnets, and addresses |
 
 ## Learn more
@@ -101,7 +106,10 @@ The following table shows where to find the main files:
 - [Docker hardening policy](docs/docker-hardening.md)
 - [TrueNAS storage](docs/truenas-storage.md)
 - [Proxmox host](docs/proxmox-host.md)
+- [Kubernetes migration design](docs/kubernetes-migration.md)
 - [Install the cluster](docs/runbooks/install-cluster.md)
+- [Gateways and network policy](docs/runbooks/gateways.md)
+- [Home monitoring alerts](docs/runbooks/monitoring.md)
 - [Recovery kit](docs/runbooks/recovery-kit.md)
 - [Checks and CI](docs/checks.md)
 
