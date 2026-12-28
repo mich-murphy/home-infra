@@ -4,6 +4,4 @@ resources:
   - namespace.yaml
   - network-policy.yaml
   - release.yaml
-  - route.yaml
   - secret.yaml
-  - backup.yaml
