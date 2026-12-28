@@ -1,11 +1,17 @@
 apiVersion: source.toolkit.fluxcd.io/v1
-kind: HelmRepository
+kind: OCIRepository
 metadata:
   name: radarr-chart
   namespace: arrs
 spec:
   interval: 30m
-  url: https://bjw-s-labs.github.io/helm-charts
+  url: oci://ghcr.io/bjw-s-labs/helm/app-template
+  layerSelector:
+    mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
+    operation: copy
+  ref:
+    tag: 5.4.0
+    digest: sha256:40269a78a91c82d942218a170e0f45060623566284e265e03562506287a884c1
 ---
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
@@ -15,13 +21,9 @@ metadata:
 spec:
   interval: 30m
   releaseName: radarr
-  chart:
-    spec:
-      chart: app-template
-      version: "5.4.0"
-      sourceRef:
-        kind: HelmRepository
-        name: radarr-chart
+  chartRef:
+    kind: OCIRepository
+    name: radarr-chart
   driftDetection:
     mode: enabled
   values:
