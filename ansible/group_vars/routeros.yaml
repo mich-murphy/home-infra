@@ -94,7 +94,6 @@ routeros_wan_egress_subnets: >-
 routeros_default_dns: "{{ network.mgmt.gateway }}"
 
 routeros_docker_app_names:
-  - audiobookshelf
   - beszel
   - couchdb
   - immich
@@ -122,6 +121,7 @@ routeros_enable_cluster_gateways: true
 
 routeros_gateway_apps:
   grafana: admin
+  audiobookshelf: home_lan
   miniflux: home_lan
 
 routeros_defconf_baseline:

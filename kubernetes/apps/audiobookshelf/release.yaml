@@ -29,7 +29,6 @@ spec:
   values:
     controllers:
       app:
-        replicas: 0
         strategy: Recreate
         pod:
           terminationGracePeriodSeconds: 60
@@ -99,4 +98,4 @@ spec:
       audiobooks:
         existingClaim: audiobookshelf-audiobooks
         globalMounts:
-          - {path: /data/audiobooks, readOnly: true}
+          - {path: /data/audiobooks, readOnly: false}
