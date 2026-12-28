@@ -4,8 +4,6 @@ stacks:
     compose_path: docker/arrs/compose.yml
   - name: beszel
     compose_path: docker/beszel/compose.yml
-  - name: couchdb
-    compose_path: docker/couchdb/compose.yml
   - name: downloads
     compose_path: docker/downloads/compose.yml
   - name: immich
