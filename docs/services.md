@@ -19,7 +19,6 @@ The following table lists the services in each stack:
 | `jellyfin` | Jellyfin |
 | `immich` | Immich server, Immich machine learning, PostgreSQL, and Valkey |
 | `nextcloud` | Nextcloud, cron, PostgreSQL, Redis, and Collabora |
-| `miniflux` | Miniflux and PostgreSQL |
 | `couchdb` | CouchDB for Obsidian sync |
 | `audiobookshelf` | Audiobookshelf |
 | `pinchflat` | Pinchflat |

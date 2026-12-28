@@ -22,7 +22,7 @@ check_normalized_file() {
     local capability=$2
 
     case "${label}" in
-      arrs/radarr|arrs/sonarr|arrs/lidarr|arrs/prowlarr|downloads/qbittorrent|downloads/sabnzbd|immich/redis|immich/database|miniflux/miniflux-db|nextcloud/nextcloud|nextcloud/nextcloud-cron|nextcloud/nextcloud-postgres|nextcloud/nextcloud-redis|plex/plex|plex/tautulli)
+      arrs/radarr|arrs/sonarr|arrs/lidarr|arrs/prowlarr|downloads/qbittorrent|downloads/sabnzbd|immich/redis|immich/database|nextcloud/nextcloud|nextcloud/nextcloud-cron|nextcloud/nextcloud-postgres|nextcloud/nextcloud-redis|plex/plex|plex/tautulli)
         case "${capability}" in
           CHOWN|SETUID|SETGID|DAC_OVERRIDE|FOWNER|KILL) return 0 ;;
         esac

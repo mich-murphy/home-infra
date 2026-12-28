@@ -14,8 +14,6 @@ stacks:
     compose_path: docker/immich/compose.yml
   - name: jellyfin
     compose_path: docker/jellyfin/compose.yml
-  - name: miniflux
-    compose_path: docker/miniflux/compose.yml
   - name: nextcloud
     compose_path: docker/nextcloud/compose.yml
   - name: pinchflat
