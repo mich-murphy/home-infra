@@ -7,8 +7,6 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
-    devices:
-      - /dev/dri:/dev/dri
     networks:
       - proxy
       - immich-backend
