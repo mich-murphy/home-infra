@@ -1,9 +1,9 @@
 # Recyclarr
 
 Recyclarr syncs Radarr and Sonarr custom formats, quality profiles, and quality
-definitions from `docker/recyclarr/recyclarr.yml`. Don't edit them in the app
-UIs. Recyclarr 9 runs as a server in the `recyclarr` Portainer stack and reaches
-both apps on the `proxy` network.
+definitions from `kubernetes/apps/recyclarr/config/recyclarr.yml`. Don't edit them
+in the app UIs. Recyclarr 9 runs as a server in the `arrs` namespace and reaches
+both apps by their Service names.
 
 ## What Recyclarr manages
 
@@ -16,7 +16,7 @@ both apps on the `proxy` network.
 - **Scores**: `reset_unmatched_scores` is on for every managed profile. A
   score set in the UI for an unlisted format resets to 0 at the next sync.
 - **Custom formats** come from the guide plus two local formats in
-  `docker/recyclarr/custom-formats/`. `local-dual-audio-original-english-*`
+  `kubernetes/apps/recyclarr/config/`. `local-dual-audio-original-english-*`
   applies only to non-English profiles so English titles don't prefer foreign
   dubs.
 - `delete_old_custom_formats` is `false` so zero-scored streaming-service
@@ -28,34 +28,17 @@ both apps on the `proxy` network.
 - Delay profiles, indexers, download clients, and root folders.
 - Lidarr. Recyclarr supports only Radarr and Sonarr.
 
-## Deploy Recyclarr
-
-In Portainer, set the stack as follows:
-
-- Turn on **Enable relative path volumes**, with **Local filesystem path** set
-  to `/srv/portainer`.
-- Turn off **Force redeployment**.
-- Keep Git polling or the webhook on.
-- Set `TZ`, `RADARR_API_KEY`, `SONARR_API_KEY`, and `RECYCLARR_API_KEY` in the
-  stack environment. `RECYCLARR_API_KEY` needs at least 32 characters.
-
-Compose mounts Portainer's stable `stacks` directory read-only at
-`/portainer-stacks`. `RECYCLARR_CONFIG_DIR` points through it to the current
-checkout. The `recyclarr-data` volume at `/config` holds the cache, logs, and
-state. Don't publish the Recyclarr port. If you rename the stack or change
-Portainer's unpacker path, update the Compose paths first.
-
 ## Sync changes
 
-Recyclarr syncs daily at 04:00 in the stack time zone. It reloads profile edits
-within a minute after Portainer pulls them. Restart the container after you
-change `settings.yml`.
-
-After you edit a profile, wait a minute, then preview the sync for both apps:
+Flux applies the files in `kubernetes/apps/recyclarr/config/` as a ConfigMap. After
+an edit is applied, restart Recyclarr so that it reads the new files, then preview
+the sync for both apps:
 
 ```sh
-docker exec recyclarr recyclarr sync --preview
+kubectl -n arrs delete pod -l app.kubernetes.io/instance=recyclarr
+kubectl -n arrs rollout status deploy/recyclarr
+kubectl -n arrs exec deploy/recyclarr -c app -- recyclarr sync --preview
 ```
 
 `--preview` reads both APIs and changes nothing. Check each app's changes before
-the next scheduled sync.
+the next scheduled sync, which runs daily at 04:00.

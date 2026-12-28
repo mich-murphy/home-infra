@@ -9,6 +9,9 @@
   vars:
     comments: "{{ _routeros_forward_policy | map(attribute='comment') | list }}"
     rules: "{{ dict(comments | zip(_routeros_forward_policy)) }}"
+    moved_apps: [lidarr, prowlarr, qbittorrent, qbitwebui, radarr, sabnzbd, sonarr]
+    peer_vip: 10.77.80.40
+    peer_drop: 'Drop other traffic to qBittorrent peers (managed: routeros role)'
   tasks:
     - name: Start with the gateways off
       ansible.builtin.set_fact:
@@ -162,6 +165,8 @@
           - _routeros_gateway_routes == []
           - _routeros_local_dns_records | map(attribute='address') | unique == [network.infrastructure.docker_host]
           - _routeros_forward_policy | selectattr('comment', 'search', ' -> cluster gateway ') | list | length == 0
+          - peer_drop not in comments
+          - _routeros_qbittorrent_dstnat_policy | map(attribute='to-addresses') | unique == [network.infrastructure.docker_host]
 
     - name: Stage the gateways
       ansible.builtin.set_fact:
@@ -173,7 +178,7 @@
     - name: Verify gateway routes and exact DNS records
       ansible.builtin.assert:
         that:
-          - _routeros_gateway_routes | map(attribute='dst-address') | sort == ['10.77.80.10/32', '10.77.80.11/32', '10.77.80.20/32', '10.77.80.21/32', '10.77.80.30/32']
+          - _routeros_gateway_routes | map(attribute='dst-address') | sort == ['10.77.80.10/32', '10.77.80.11/32', '10.77.80.20/32', '10.77.80.21/32', '10.77.80.30/32', '10.77.80.40/32']
           - _routeros_gateway_routes | map(attribute='gateway') | unique == [network.infrastructure.talos]
           - _routeros_gateway_routes | map(attribute='routing-table') | unique == ['main']
           - _routeros_gateway_routes | map(attribute='disabled') | unique == [false]
@@ -188,14 +193,39 @@
           - _routeros_local_dns_records | selectattr('name', 'equalto', item ~ '.local.elmurphy.com') | map(attribute='address') | list == [network.infrastructure.docker_host]
       loop: "{{ routeros_docker_app_names | difference(routeros_gateway_apps.keys() | list) }}"
 
-    - name: Keep Docker peer NAT when gateways are enabled before cutover
-      vars:
-        peer_accepts: "{{ _routeros_forward_policy | selectattr('comment', 'search', '^WAN -> qBittorrent peers') | list }}"
+    - name: Send the seven download-app names to the home gateway
       ansible.builtin.assert:
         that:
-          - _routeros_qbittorrent_dstnat_policy | map(attribute='to-addresses') | unique == [network.infrastructure.docker_host]
-          - peer_accepts | map(attribute='dst-address') | list == [network.infrastructure.docker_host, network.infrastructure.docker_host]
-          - "'Drop other traffic to qBittorrent peers (managed: routeros role)' not in comments"
+          - _routeros_local_dns_records | selectattr('name', 'equalto', item ~ '.local.elmurphy.com') | map(attribute='address') | list == ['10.77.80.10']
+      loop: "{{ moved_apps }}"
+
+    - name: Restrict the peer VIP to both WAN destination-NAT forwards, ahead of the drop
+      vars:
+        peer_rule: "{{ rules['WAN -> qBittorrent peers ' ~ item.protocol ~ ' (managed: routeros role)'] }}"
+      ansible.builtin.assert:
+        that:
+          - _routeros_qbittorrent_dstnat_policy | map(attribute='protocol') | sort == ['tcp', 'udp']
+          - item.chain == 'dstnat'
+          - item.action == 'dst-nat'
+          - item['in-interface-list'] == 'WAN'
+          - item['to-addresses'] == peer_vip
+          - item['dst-port'] | int == routeros_qbittorrent_peer_port
+          - item['to-ports'] | int == routeros_qbittorrent_peer_port
+          - peer_rule.chain == 'forward'
+          - peer_rule.action == 'accept'
+          - peer_rule['in-interface-list'] == 'WAN'
+          - peer_rule['connection-nat-state'] == 'dstnat'
+          - peer_rule.protocol == item.protocol
+          - peer_rule['dst-port'] | int == routeros_qbittorrent_peer_port
+          - peer_rule['dst-address'] == peer_vip
+          - >-
+            rules[peer_drop] == {'chain': 'forward', 'action': 'drop', 'dst-address': peer_vip, 'comment': peer_drop}
+          - comments.index(peer_rule.comment) < comments.index(peer_drop)
+          - "comments.index(peer_drop) < comments.index('DFLT -> Docker host HTTPS (managed: routeros role)')"
+          - "comments.index(peer_drop) < comments.index('MGMT admins -> WAN (managed: routeros role)')"
+      loop: "{{ _routeros_qbittorrent_dstnat_policy }}"
+      loop_control:
+        label: "{{ item.protocol }}"
 
     - name: Verify the complete gateway allow matrix and terminal drops
       vars:

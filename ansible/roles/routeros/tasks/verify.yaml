@@ -366,7 +366,7 @@
         _routeros_verify_routes.msg
         | select('mapping')
         | selectattr('dst-address', 'defined')
-        | selectattr('dst-address', 'in', network.gateways.values() | map('regex_replace', '$', '/32') | list)
+        | selectattr('dst-address', 'in', ((network.gateways.values() | list) + [routeros_qbittorrent_peer_vip]) | map('regex_replace', '$', '/32') | list)
         | list
       }}
 

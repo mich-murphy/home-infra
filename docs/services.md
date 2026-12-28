@@ -12,9 +12,6 @@ The following table lists the services in each stack:
 | Stack | Services |
 | --- | --- |
 | `init` | Traefik, socket proxy, Portainer, and Pocket ID |
-| `arrs` | Radarr, Sonarr, Lidarr, and Prowlarr |
-| `recyclarr` | Recyclarr |
-| `downloads` | qBittorrent, qbitwebui, and SABnzbd |
 | `plex` | Plex, Tautulli, and Seerr |
 | `jellyfin` | Jellyfin |
 | `immich` | Immich server, Immich machine learning, PostgreSQL, and Valkey |
