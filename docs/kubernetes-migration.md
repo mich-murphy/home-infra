@@ -343,13 +343,13 @@ The waves run in this order:
 
 | Wave | Apps | Reason |
 | --- | --- | --- |
-| 1 | Radarr, Sonarr, Lidarr, Prowlarr, Recyclarr, qBittorrent, qbitwebui, SABnzbd | One dependency group; see [restore and rollback](arrs-cutover.md) |
-| 2 | Immich | Second-largest; runs on CPU until wave 7 |
-| 3 | Nextcloud, cron, and Collabora | Database and files must match |
-| 4 | CouchDB, Pinchflat | Low risk and few dependencies |
-| 5 | Pocket ID | Other logins depend on it; use the [separate window](pocket-id-cutover.md) |
-| 6 | Seerr, then Plex and Tautulli | [Move Seerr separately](media-cutover.md#seerr-cutover) after the download group. Verify CPU playback and friends’ access when moving Plex. |
-| 7 | Jellyfin | Stays on Docker with QSV until the owner approves the iGPU move |
+| 1 | CouchDB, Pinchflat | Low risk and few dependencies |
+| 2 | Radarr, Sonarr, Lidarr, Prowlarr, Recyclarr, qBittorrent, qbitwebui, SABnzbd | One dependency group; see [restore and rollback](arrs-cutover.md) |
+| 3 | Seerr | [Moves separately](media-cutover.md#seerr-cutover), after the download group |
+| 4 | Nextcloud with cron and Collabora, and Immich | Both need more cluster memory first. Nextcloud's database and files must match. Immich runs on CPU until wave 6. |
+| 5 | Plex and Tautulli | Verify CPU playback and friends’ access |
+| 6 | Jellyfin | Stays on Docker with QSV until the owner approves its move |
+| 7 | Pocket ID | Last, because other logins depend on it; use the [separate window](pocket-id-cutover.md) |
 
 Traefik, the socket proxy, Portainer, and Beszel are replaced, not moved.
 
@@ -447,9 +447,9 @@ state, restore or transfer a matching pair before restarting Docker. See the
 - **Two failures on the same problem:** stop, find the cause, and change one
   thing at a time.
 - **Done without asking:** repository work, everything inside the new VM, waves 1
-  and 4, and the DNS records for the apps in those waves.
+  and 2, and the DNS records for the apps in those waves.
 - **Agreed with you first:** other changes to TrueNAS, the router, the tailnet policy,
-  or Proxmox; a time for waves 2, 3, 5, and 6; and anything that deletes data.
+  or Proxmox; a time for waves 3, 4, 5, and 7; and anything that deletes data.
 
 These tests can show that each criterion is met. They can't guarantee that
 nothing will ever fail, which is why rollback stays available until phase 5.

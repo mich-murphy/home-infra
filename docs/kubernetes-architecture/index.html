@@ -166,7 +166,7 @@ footer{padding:40px 0 80px;color:var(--muted);font-size:15.5px}
 <main class="wrap">
 <header>
   <h1>One server, one cluster, three doors</h1>
-  <p>Agreed design, updated 25 December 2026. The empty cluster is running, and every app is still on Docker.</p>
+  <p>The design agreed on 25 December 2026, before any app moved. <a href="https://github.com/mich-murphy/home-infra/issues/2190">Issue #2190</a> shows where each app runs, and the <a href="../kubernetes-migration.md">migration design</a> has the current move order.</p>
 </header>
 
 <section id="system">
@@ -216,7 +216,7 @@ footer{padding:40px 0 80px;color:var(--muted);font-size:15.5px}
     <div class="hd">Door</div><div class="hd">At home</div><div class="hd">Away</div>
     <div class="t">Admin</div><div class="why">Tailscale, or the management network</div><div class="why">Tailscale, your devices only</div>
     <div class="t">Home</div><div class="why">Direct through your router</div><div class="why">Tailscale</div>
-    <div class="t">Media</div><div class="why">Direct through your router</div><div class="why">Tailscale, friends included</div>
+    <div class="t">Media</div><div class="why">Direct through your router</div><div class="why">Tailscale, your devices only. Friends use a separate shared device.</div>
   </div></div>
   <p class="note">Admin differs for security. Your router only knows that a device is on the Wi-Fi, but Tailscale knows whose device it is.</p>
 </section>
