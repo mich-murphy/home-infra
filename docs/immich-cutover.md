@@ -171,15 +171,19 @@ Review each transition in its own PR; a fresh clone needs no private patches.
    database has no application tables (for example `to_regclass('public.asset')`
    is null); do not run Immich migrations before restore.
 2. **Writer handoff.** Block clients, drain wait/active/delayed/prioritized/
-   paused/waiting-children Valkey work, and stop the Docker server. Save its
+   paused/waiting-children Valkey work, and stop the Docker server. Look for
+   that work under the `immich_bull` key prefix; a search without the prefix can
+   look empty while jobs remain. Save the server's
    Compose definition and database volume. Take the final frozen report, dump
    and matched photo snapshot while Docker's DB still runs and the server is
-   stopped. Then remove the Immich stack from Portainer **without removing
-   volumes**. Verify it cannot recreate the writer. Restore from the verified
+   stopped. Keep the stopped container, its stack and its volumes, because
+   rollback needs them. Set the server's restart policy to `no` and turn off the
+   stack's automatic updates and webhooks, so nothing can start it again.
+   Restore from the verified
    transfer and compare the final pair with the cluster server still at zero.
-3. **Production configuration.** With the server at zero, include `route.yaml`
-   in the Immich Kustomization; replace the API ingress deny with ingress from
-   `ingress` only; remove the photo mount's `readOnly` and both
+3. **Production configuration.** Leave `route.yaml` out of the Immich
+   Kustomization until step 5. With the server at zero, replace the API ingress
+   deny with ingress from `ingress` only; remove the photo mount's `readOnly` and both
    `IMMICH_WORKERS_INCLUDE` and `IMMICH_IGNORE_MOUNT_CHECK_ERRORS`. Permit API
    HTTPS only to `version.immich.cloud` and, while Pocket ID stays on Docker,
    `10.77.20.246/32:443`. For ML HTTPS, restrict to `huggingface.co` and
@@ -202,10 +206,12 @@ Review each transition in its own PR; a fresh clone needs no private patches.
    In `no-pods-through-gateways`, preserve the rest of the deny and exempt only
    namespace `immich`, instance `immich`, controller `app`; keep denies for
    other Immich pods. Retire the Docker exception. Keep the HTTPS issuer URL.
-5. **DNS.** Test fresh web/mobile OAuth, media, a slow upload, WebSockets and
-   jobs before the DNS switch. A tester-only DNS override is **not** access
-   control: other eligible gateway clients can resolve the route themselves.
-   Keep the window controlled and treat all writes as production. For LAN DNS,
+5. **Route and DNS.** Over a private path, test fresh sign-in on web and mobile,
+   media, a slow upload, WebSockets and jobs. Only then add `route.yaml` to the
+   Kustomization. Keep clients blocked until DNS and the real HTTPS paths pass:
+   once the route exists, any eligible gateway client can reach it, and a
+   tester-only DNS override is **not** access control. Treat all writes as
+   production. For LAN DNS,
    leave `immich` in `routeros_docker_app_names` and keep the Docker Compose
    `Host(...)` rule. Add `immich: home_lan` to `routeros_gateway_apps`; as in the
    arrs cutover, derive Docker DNS only for entries not overridden when gateways
@@ -226,7 +232,10 @@ Choose with the owner: recommend moving the existing dump to 12:30 UTC
 restore. Only a writer freeze gives a deliberately matched dump and photo tree.
 
 To roll back, block clients, set the cluster app and queue to zero in Git and
-wait for actual termination. Preserve a separate post-cutover dump and photo
+wait for actual termination. Just before starting Docker's server again, check
+that no other pod or job in the namespace could write. If the cluster server
+never started, Docker's database and the photos are unchanged, so skip the
+restore. Otherwise preserve a separate post-cutover dump and photo
 snapshot. Restore the matching pre-cutover photo snapshot and either its DB dump
 or the verified preserved Docker database volume. Check parity and verify an
 empty queue before reopening Docker; never replay stale jobs. Reverse only
