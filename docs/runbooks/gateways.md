@@ -68,7 +68,8 @@ and connect to it directly.
 - Label its namespace and routes with `access.elmurphy.com/class`. CI rejects a route
   whose class, namespace, and gateway don't match, but it can't tell that an admin app was
   given the wrong class.
-- Copy Grafana's two routes and its ingress rule from `kubernetes/monitoring/configs/route.yaml`.
+- Copy Grafana's route and its ingress rule from `kubernetes/monitoring/configs/route.yaml`.
+  All gateways share one redirect from HTTP to HTTPS, so don't add one for the app.
   Don't list ports in the rule for the `ingress` identity.
 - Pods can use only DNS until a policy allows more. For internet access, copy the ranges in
   `kubernetes/apps/storage-trial/network-policy.yaml`, which leave out home networks.
