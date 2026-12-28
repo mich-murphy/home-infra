@@ -7,3 +7,5 @@ resources:
   - storage.yaml
   - release.yaml
   - backup-secret.yaml
+components:
+  - ../../components/backup

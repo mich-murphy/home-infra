@@ -7,3 +7,5 @@ resources:
   - nfs.yaml
   - route.yaml
   - backup.yaml
+components:
+  - ../../components/backup

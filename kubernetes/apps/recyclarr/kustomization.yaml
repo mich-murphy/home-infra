@@ -18,3 +18,5 @@ configMapGenerator:
       - custom-formats-sonarr-dual-audio-release-title.json=config/custom-formats-sonarr-dual-audio-release-title.json
     options:
       disableNameSuffixHash: true
+components:
+  - ../../components/backup
