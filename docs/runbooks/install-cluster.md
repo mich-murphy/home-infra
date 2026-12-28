@@ -81,6 +81,14 @@ OpenTofu keeps its state in `tofu/talos/terraform.tfstate`. Git ignores it, so k
 
 ## Install Talos
 
+The stock ISO is the bootstrap environment. The installer recorded in
+[`talos/installer-image`](../../talos/installer-image) installs i915 from
+[`talos/image-factory.yaml`](../../talos/image-factory.yaml). When changing
+Talos versions, update the ISO, CLI and installer together. For a schematic
+change, submit the checked-in schematic to Image Factory and record the
+returned ID in the installer reference. The DRM rule in the machine patches
+sets the Intel render device to group 44 and mode 0660 for allocated pods.
+
 1. On the **first build**, create the cluster's secrets and save them. Don't use the
    vault that the cluster reads:
 
@@ -103,6 +111,7 @@ OpenTofu keeps its state in `tofu/talos/terraform.tfstate`. Git ignores it, so k
      patches+=(--config-patch-control-plane "@$patch")
    done
    "$PRIVATE/talosctl" gen config talos-home https://10.77.20.20:6443 \
+     --install-image "$(<talos/installer-image)" \
      --with-secrets "$PRIVATE/secrets.yaml" --kubernetes-version "$(<kubernetes/version)" \
      --additional-sans 127.0.0.1 --output-types controlplane,talosconfig \
      --output "$PRIVATE" "${patches[@]}"
