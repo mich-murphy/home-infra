@@ -9,7 +9,7 @@
   vars:
     comments: "{{ _routeros_forward_policy | map(attribute='comment') | list }}"
     rules: "{{ dict(comments | zip(_routeros_forward_policy)) }}"
-    moved_apps: [lidarr, prowlarr, qbittorrent, qbitwebui, radarr, sabnzbd, sonarr]
+    moved_apps: [lidarr, prowlarr, qbittorrent, qbitwebui, radarr, sabnzbd, seerr, sonarr]
     peer_vip: 10.77.80.40
     peer_drop: 'Drop other traffic to qBittorrent peers (managed: routeros role)'
   tasks:
