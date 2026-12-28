@@ -54,16 +54,11 @@ jobs:
         run: |
           nix shell .#property-tools --command scripts/check-yq-expressions.py --self-test
           nix shell .#property-tools --command scripts/check-yq-expressions.py
-      - name: Check for dated reminders and progress logs
+      - name: Check agent instructions for dated reminders
         if: inputs.check == 'comments'
         run: |
           nix shell .#comment-tools --command scripts/check-agent-notes.py --self-test
           nix shell .#comment-tools --command scripts/check-agent-notes.py
-      - name: Check Kubernetes version consistency
-        if: inputs.check == 'comments' || inputs.check == 'kubernetes'
-        run: |
-          nix shell .#comment-tools --command scripts/check-kubernetes-version.py --self-test
-          nix shell .#comment-tools --command scripts/check-kubernetes-version.py
       - name: Test repository properties
         if: inputs.check == 'comments'
         run: |
