@@ -27,6 +27,7 @@ spec:
   values:
     controllers:
       app:
+        replicas: 0
         strategy: Recreate
         pod:
           securityContext:
