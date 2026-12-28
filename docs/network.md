@@ -20,7 +20,7 @@ because it hosts the apps:
 
 | Network | Internet | Apps on the cluster | Apps on `docker-host` | Router settings |
 | --- | --- | --- | --- | --- |
-| MGMT | Yes | `admin` gateway | All | Yes |
+| MGMT | Yes | All three gateways | All | Yes |
 | DFLT | Yes | `home` and `media` gateways | All except Portainer, TrueNAS, and the Traefik dashboard | No |
 | KDS | Yes, with filtered DNS | `media` gateway | Plex and Jellyfin | No |
 | GST | Yes | None | None | No |

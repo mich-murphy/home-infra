@@ -2,8 +2,8 @@
 
 | Gateway | Router DNS | Tailscale and public DNS | Who connects directly |
 | --- | --- | --- | --- |
-| `home` | 10.77.80.10 | 10.77.80.11 | DFLT to .10 |
-| `media` | 10.77.80.20 | 10.77.80.21 | DFLT and KDS to .20, KDS also to .21 |
+| `home` | 10.77.80.10 | 10.77.80.11 | DFLT and MGMT to .10 |
+| `media` | 10.77.80.20 | 10.77.80.21 | DFLT, KDS and MGMT to .20, KDS also to .21 |
 | `admin` | 10.77.80.30 | 10.77.80.30 | MGMT |
 
 The router and each gateway's source ranges keep the networks apart. Talos can't, because

@@ -16,6 +16,8 @@
       - {source: dflt, door: media_lan}
       - {source: kds, door: media_lan}
       - {source: kds, door: media_tail}
+      - {source: mgmt, door: home_lan}
+      - {source: mgmt, door: media_lan}
       - {source: mgmt, door: admin}
     _routeros_gateway_routes_yaml: |
       {% if _gateways_enabled %}

@@ -101,8 +101,8 @@ The `admin` gateway is the exception:
 
 | Gateway | At home | Away |
 | --- | --- | --- |
-| `home` | Direct, from the main Wi-Fi | Tailscale, for you and the people you share with |
-| `media` | Direct, from the main and KDS Wi-Fi | Tailscale, your devices only |
+| `home` | Direct, from the main Wi-Fi or MGMT | Tailscale, for you and the people you share with |
+| `media` | Direct, from the main and KDS Wi-Fi or MGMT | Tailscale, your devices only |
 | `admin` | Tailscale, or directly from MGMT | Tailscale, your devices only |
 
 - **Why `admin` differs:** the router sees only that a device is on the main Wi-Fi, not
