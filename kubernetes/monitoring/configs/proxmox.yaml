@@ -1,0 +1,144 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: proxmox-ca
+  namespace: monitoring
+data:
+  pve-root-ca.pem: |
+    -----BEGIN CERTIFICATE-----
+    MIIF3TCCA8WgAwIBAgIUID/NuWH1BLtlx4lQ1jntSB/9Cg4wDQYJKoZIhvcNAQEL
+    BQAwdjEkMCIGA1UEAwwbUHJveG1veCBWaXJ0dWFsIEVudmlyb25tZW50MS0wKwYD
+    VQQLDCRlYzk0OTRhMy1hYWI4LTQ1YjQtYWE5Yi0xNDEyMjhhOWI5NmExHzAdBgNV
+    BAoMFlBWRSBDbHVzdGVyIE1hbmFnZXIgQ0EwHhcNMjYxMjExMjMwMjEzWhcNMzYx
+    MjA4MjMwMjEzWjB2MSQwIgYDVQQDDBtQcm94bW94IFZpcnR1YWwgRW52aXJvbm1l
+    bnQxLTArBgNVBAsMJGVjOTQ5NGEzLWFhYjgtNDViNC1hYTliLTE0MTIyOGE5Yjk2
+    YTEfMB0GA1UECgwWUFZFIENsdXN0ZXIgTWFuYWdlciBDQTCCAiIwDQYJKoZIhvcN
+    AQEBBQADggIPADCCAgoCggIBAMCj08gkSNKfYSCdpq7OMxKFkwQ+t3rbuw3L5G9S
+    KerL8V8+S1kSpcAb4XslVdrxGfL2TZ3vn+m+nebNHaH9+m7bNw2VwWrDYn6PJATa
+    0EopFUg/BZFkHWFcUTHJROgwO2nd1svpjIW8+H5s7xcaS5xEkHYjToNDmU+4F79c
+    kylShysu88fXm6bSiLmlYCyIKOpfNEwU6JAzeJMFvN+N88/FC2bFTpiItv/xMiIh
+    dxQivQ77y9Hcchb6TTPzDTWYdrSsxr+2Cf9aw7Rl/dbLSZOdFO+8uVJedxJVdww3
+    RhllAW+t0Gt/8kcS0X5soxvypS/PQQC7dh5kSBl0JDdx7VeDyj8ByVOUOvQihYsi
+    NRSwG7fMJSfTNd8H4g2TVW/7+3qSXGZE7fF+TR6MXl2tj7B4eg10GgEmHRGi+P2f
+    WbTN1PPxRiBxWC8R+hUpl17+tvQKafzBNeR49TDKiTQXMr95SSIJJNNX8KBx7UkW
+    YbqEf9ipfQemktzHKh74hfS2iCy6fNR5i8omWbmdNxK5L43Z1TaBqEjynQ6MhYt/
+    XrZrGsZrHXE83usDJywKVnm8dwqbYt4+0/FZqw0I9HmPH9Q+Df5nwh5e7SA3DGUJ
+    LDaoVDUI6vftRPouAEZCb7jkaWRaTUNQ/zI7akTgukrJIBXeLbSpJBzefyp+VpiT
+    IHv7AgMBAAGjYzBhMB0GA1UdDgQWBBQJW6Ryl8421El6EhlyZUF2POuAyDAfBgNV
+    HSMEGDAWgBQJW6Ryl8421El6EhlyZUF2POuAyDAPBgNVHRMBAf8EBTADAQH/MA4G
+    A1UdDwEB/wQEAwIBBjANBgkqhkiG9w0BAQsFAAOCAgEAi+U8TnsK/7u+8MzmtFtZ
+    cl5yNcBKIREqJY3IEEUlRYI9UmBb+6TLj2mPsub+AH3oScxv7bkhwHholVWgADt0
+    Nvp8ea32OiMoTa7saGYaOCwzvf2WS4WA/w7HLvM5Y0xVOBNWDdXa5IKh8gJfHGjU
+    0XfJNEOVJRxvQI0gQRADkumc80sEQHEJoklUNife+PznfPnuTl3CFhHtmYdxcm03
+    DPLJ5I39CBVQaKrEJFr9ulMI02pMucxfLL4fc/suZS4hgv7hoKtkE74ldigsC8Xg
+    tu+W/+3W5DS5FX+On974J0ZafWM0ToUKvtw7cssAJmZL5OvT26RqoDu9AegD2Pcq
+    Jy8HInSt1AThFW737gryqU2R28NtEyDtpzU+bXrMqtDZeFbDpGrnPMYtvLy4ec16
+    pe+/0TzQr+5AAu87mRJ6tusbUfkkfyHJom1XqI4e2BD4y9SPp0mmsRlqDD2Dz1mu
+    8aNsQhg2xlv9fDZRI1qkXnNHpQv2n1ESqoMFwF4jielQkcxwNPE8X33IARsMwXCe
+    rQ1X4VvleG/eIBonK3OWgdz9rPygmEWRwLlJtAn6UoAGMJMJcuMVPordnM+Kd6ty
+    t/A0WucveVaITm2YpprvhLHzxlUKr/vXOqkh/MBskgr6sZ8IF0a+rFLVaBE1Js3o
+    JCd96sfZt/M9CWMAqLZRfmU=
+    -----END CERTIFICATE-----
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: proxmox-exporter
+  namespace: monitoring
+spec:
+  refreshInterval: 24h
+  secretStoreRef:
+    name: home-platform
+    kind: ClusterSecretStore
+  target:
+    name: proxmox-exporter
+  data:
+    - secretKey: token-value
+      remoteRef:
+        key: proxmox-monitoring/token-value
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: proxmox-exporter
+  namespace: monitoring
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: proxmox-exporter
+  namespace: monitoring
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app.kubernetes.io/name: proxmox-exporter}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: proxmox-exporter}
+    spec:
+      serviceAccountName: proxmox-exporter
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: exporter
+          image: prompve/prometheus-pve-exporter:3.12.0@sha256:e49466559449074596e762dd09c9a76c9be9b6a1ffacf7bc8ceb827169cb180e
+          args:
+            - --no-collector.backup-info
+            - --no-collector.qdevice
+            - --no-collector.config
+            - --no-collector.replication
+            - --no-collector.subscription
+          ports:
+            - {name: http-metrics, containerPort: 9221}
+          env:
+            - {name: PVE_USER, value: prometheus@pve}
+            - {name: PVE_TOKEN_NAME, value: monitoring}
+            - {name: PVE_VERIFY_SSL, value: "true"}
+            - {name: REQUESTS_CA_BUNDLE, value: /etc/proxmox-ca/pve-root-ca.pem}
+            - name: PVE_TOKEN_VALUE
+              valueFrom:
+                secretKeyRef: {name: proxmox-exporter, key: token-value}
+          readinessProbe:
+            httpGet: {path: /metrics, port: http-metrics}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {memory: 96Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: proxmox-ca, mountPath: /etc/proxmox-ca, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: proxmox-ca
+          configMap:
+            name: proxmox-ca
+            items:
+              - {key: pve-root-ca.pem, path: pve-root-ca.pem}
+        - {name: tmp, emptyDir: {sizeLimit: 8Mi}}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: proxmox-exporter
+  namespace: monitoring
+spec:
+  jobLabel: app.kubernetes.io/name
+  selector:
+    matchLabels: {app.kubernetes.io/name: proxmox-exporter}
+  podMetricsEndpoints:
+    - port: http-metrics
+      path: /pve
+      scrapeTimeout: 20s
+      params:
+        target: [10.77.1.100]
+        node: ["0"]
+      relabelings:
+        - targetLabel: instance
+          replacement: 10.77.1.100:8006

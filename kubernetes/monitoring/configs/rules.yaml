@@ -59,3 +59,29 @@ spec:
           annotations:
             summary: Loki is discarding log lines, or Alloy failed to deliver them.
             runbook_url: *runbook
+        - alert: HomeProxmoxUnreachable
+          expr: >-
+            absent(pve_up{job="proxmox-exporter",id=~"node/.+"} == 1)
+          for: 5m
+          labels: {severity: warning, job: proxmox-exporter}
+          annotations:
+            summary: Prometheus cannot confirm that the Proxmox node is up.
+            runbook_url: *runbook
+        - alert: HomeProxmoxStorageFilling
+          expr: >-
+            pve_disk_usage_bytes{job="proxmox-exporter",id=~"storage/.+"}
+              / (pve_disk_size_bytes{job="proxmox-exporter",id=~"storage/.+"} > 0) > 0.9
+          for: 15m
+          labels: {severity: warning}
+          annotations:
+            summary: Proxmox storage is over 90% full.
+            runbook_url: *runbook
+        - alert: HomeProxmoxMemoryHigh
+          expr: >-
+            pve_memory_usage_bytes{job="proxmox-exporter",id=~"node/.+"}
+              / (pve_memory_size_bytes{job="proxmox-exporter",id=~"node/.+"} > 0) > 0.9
+          for: 15m
+          labels: {severity: warning}
+          annotations:
+            summary: Proxmox reports over 90% of host memory used.
+            runbook_url: *runbook

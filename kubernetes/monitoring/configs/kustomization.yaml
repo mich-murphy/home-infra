@@ -4,3 +4,4 @@ resources:
   - scrapes.yaml
   - rules.yaml
   - route.yaml
+  - proxmox.yaml
