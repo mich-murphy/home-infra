@@ -3,6 +3,7 @@ services:
   miniflux:
     image: miniflux/miniflux:2.3.6@sha256:80e9be0525e4aa9f73af94eeead7aa95bbbde719539ca0622ff9c344c6c7e4bf
     container_name: miniflux
+    profiles: [rollback]
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -37,6 +38,7 @@ services:
   miniflux-db:
     image: postgres:19@sha256:f8f9045d6c44914ba11f543c384de341695e210d2af440c6b82a409de20a80c6
     container_name: miniflux-db
+    profiles: [rollback]
     security_opt:
       - no-new-privileges:true
     cap_drop:
