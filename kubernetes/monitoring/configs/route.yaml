@@ -13,22 +13,6 @@ spec:
     - backendRefs:
         - {name: metrics-grafana, port: 80}
 ---
-apiVersion: gateway.networking.k8s.io/v1
-kind: HTTPRoute
-metadata:
-  name: grafana-redirect
-  namespace: monitoring
-  labels:
-    access.elmurphy.com/class: admin
-spec:
-  parentRefs:
-    - {name: admin, namespace: gateways, sectionName: http}
-  hostnames: [grafana.local.elmurphy.com]
-  rules:
-    - filters:
-        - type: RequestRedirect
-          requestRedirect: {scheme: https, statusCode: 308}
----
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:

@@ -5,3 +5,4 @@ resources:
   - home.yaml
   - media.yaml
   - admin.yaml
+  - redirect.yaml
