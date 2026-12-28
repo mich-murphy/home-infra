@@ -9,21 +9,6 @@ spec:
     schedule: "45 13 * * *"
   restic:
     repository: backup-nextcloud-html
-    copyMethod: Snapshot
-    volumeSnapshotClassName: app-lvm
-    storageClassName: app-lvm
-    cacheStorageClassName: app-lvm
-    cacheCapacity: 1Gi
-    pruneIntervalDays: 30
-    retain:
-      daily: 30
-    moverPodLabels:
-      backup.elmurphy.com/mover: "true"
-    moverSecurityContext:
-      seccompProfile: {type: RuntimeDefault}
-    moverResources:
-      requests: {cpu: 50m, memory: 128Mi}
-      limits: {memory: 384Mi}
 ---
 apiVersion: volsync.backube/v1alpha1
 kind: ReplicationSource
@@ -36,21 +21,6 @@ spec:
     schedule: "50 13 * * *"
   restic:
     repository: backup-nextcloud-database
-    copyMethod: Snapshot
-    volumeSnapshotClassName: app-lvm
-    storageClassName: app-lvm
-    cacheStorageClassName: app-lvm
-    cacheCapacity: 1Gi
-    pruneIntervalDays: 30
-    retain:
-      daily: 30
-    moverPodLabels:
-      backup.elmurphy.com/mover: "true"
-    moverSecurityContext:
-      seccompProfile: {type: RuntimeDefault}
-    moverResources:
-      requests: {cpu: 50m, memory: 128Mi}
-      limits: {memory: 384Mi}
 ---
 apiVersion: volsync.backube/v1alpha1
 kind: ReplicationSource
@@ -63,18 +33,3 @@ spec:
     schedule: "55 13 * * *"
   restic:
     repository: backup-nextcloud-cache
-    copyMethod: Snapshot
-    volumeSnapshotClassName: app-lvm
-    storageClassName: app-lvm
-    cacheStorageClassName: app-lvm
-    cacheCapacity: 1Gi
-    pruneIntervalDays: 30
-    retain:
-      daily: 30
-    moverPodLabels:
-      backup.elmurphy.com/mover: "true"
-    moverSecurityContext:
-      seccompProfile: {type: RuntimeDefault}
-    moverResources:
-      requests: {cpu: 50m, memory: 128Mi}
-      limits: {memory: 384Mi}

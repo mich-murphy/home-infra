@@ -7,3 +7,5 @@ resources:
   - release.yaml
   - route.yaml
   - backup.yaml
+components:
+  - ../../components/backup

@@ -7,3 +7,5 @@ resources:
   - secret.yaml
   - route.yaml
   - backup.yaml
+components:
+  - ../../components/backup

@@ -6,3 +6,5 @@ resources:
   - release.yaml
   - claim.yaml
   - backup-secret.yaml
+components:
+  - ../../components/backup

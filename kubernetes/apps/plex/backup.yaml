@@ -9,20 +9,6 @@ spec:
     schedule: "30 18 * * *"
   restic:
     repository: backup-plex-data
-    copyMethod: Snapshot
-    volumeSnapshotClassName: app-lvm
-    storageClassName: app-lvm
-    cacheStorageClassName: app-lvm
-    cacheCapacity: 1Gi
-    pruneIntervalDays: 30
-    retain:
-      daily: 30
-    moverPodLabels:
-      backup.elmurphy.com/mover: "true"
     moverSecurityContext:
       runAsUser: 0
       runAsGroup: 0
-      seccompProfile: {type: RuntimeDefault}
-    moverResources:
-      requests: {cpu: 50m, memory: 128Mi}
-      limits: {memory: 384Mi}
