@@ -143,14 +143,19 @@ jobs:
           yq '.' kubernetes/apps/storage-trial/*.yaml | render
           for release in kubernetes/infrastructure/controllers/platform/*.yaml kubernetes/monitoring/controllers/*.yaml kubernetes/apps/*/release.yaml; do
             [[ "${release##*/}" == kustomization.yaml ]] && continue
-            chart=$(yq -N 'select(.kind == "HelmRelease") | .spec.chart.spec.chart' "${release}")
-            version=$(yq -N 'select(.kind == "HelmRelease") | .spec.chart.spec.version' "${release}")
             namespace=$(yq -N 'select(.kind == "HelmRelease") | .metadata.namespace' "${release}")
             name=$(yq -N 'select(.kind == "HelmRelease") | .spec.releaseName' "${release}")
-            repo=$(yq -N 'select(.kind == "HelmRepository") | .spec.url' "${release}")
+            oci=$(yq -N 'select(.kind == "OCIRepository") | .spec.url + "@" + .spec.ref.digest' "${release}")
+            if [[ -n ${oci} ]]; then
+              chart=("${oci}")
+            else
+              chart=("$(yq -N 'select(.kind == "HelmRelease") | .spec.chart.spec.chart' "${release}")"
+                --repo "$(yq -N 'select(.kind == "HelmRepository") | .spec.url' "${release}")"
+                --version "$(yq -N 'select(.kind == "HelmRelease") | .spec.chart.spec.version' "${release}")")
+            fi
             yq 'select(.kind == "HelmRelease") | .spec.values' "${release}" |
-              helm template "${name}" "${chart}" --repo "${repo}" --namespace "${namespace}" \
-                --version "${version}" --kube-version "${kube_version}" --include-crds --values - | render
+              helm template "${name}" "${chart[@]}" --namespace "${namespace}" \
+                --kube-version "${kube_version}" --include-crds --values - | render
           done
           validate "$work/rendered.yaml"
           yq -o=json -I=0 '.' "$work/rendered.yaml" | jq -es '
