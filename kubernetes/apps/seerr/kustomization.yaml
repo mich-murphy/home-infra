@@ -6,5 +6,7 @@ resources:
   - network-policy.yaml
   - release.yaml
   - backup-secret.yaml
+  - backup.yaml
+  - route.yaml
 components:
   - ../../components/backup

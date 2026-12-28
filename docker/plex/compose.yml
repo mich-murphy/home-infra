@@ -91,6 +91,7 @@ services:
   seerr:
     image: ghcr.io/seerr-team/seerr:v3.5.2@sha256:aadee014b40e28cf9aa4928bc9d1183a6eb08f8c44d543cddc9efdcb16549be2
     container_name: seerr
+    profiles: [rollback]
     init: true
     security_opt:
       - no-new-privileges:true
@@ -103,12 +104,6 @@ services:
       - LOG_LEVEL=info
     volumes:
       - seerr-data:/app/config
-    labels:
-      - traefik.enable=true
-      - traefik.http.routers.seerr.rule=Host(`seerr.local.elmurphy.com`)
-      - traefik.http.routers.seerr.tls=true
-      - traefik.http.routers.seerr.middlewares=kds-media-only@file
-      - traefik.http.services.seerr.loadbalancer.server.port=5055
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:5055/api/v1/status"]
       interval: 30s

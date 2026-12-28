@@ -104,7 +104,6 @@ routeros_docker_app_names:
   - plex
   - pocket-id
   - portainer
-  - seerr
   - tautulli
   - traefik
   - truenas
@@ -120,6 +119,7 @@ routeros_gateway_apps:
   qbitwebui: home_lan
   radarr: home_lan
   sabnzbd: home_lan
+  seerr: home_lan
   sonarr: home_lan
   pinchflat: admin
   couchdb: home_lan

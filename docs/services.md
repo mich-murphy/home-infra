@@ -12,7 +12,7 @@ The following table lists the services in each stack:
 | Stack | Services |
 | --- | --- |
 | `init` | Traefik, socket proxy, Portainer, and Pocket ID |
-| `plex` | Plex, Tautulli, and Seerr |
+| `plex` | Plex and Tautulli |
 | `jellyfin` | Jellyfin |
 | `immich` | Immich server, Immich machine learning, PostgreSQL, and Valkey |
 | `nextcloud` | Nextcloud, cron, PostgreSQL, Redis, and Collabora |
