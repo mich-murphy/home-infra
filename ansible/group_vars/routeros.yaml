@@ -101,7 +101,6 @@ routeros_docker_app_names:
   - nextcloud
   - office
   - owncloud
-  - pinchflat
   - plex
   - pocket-id
   - portainer
@@ -120,6 +119,7 @@ routeros_enable_cluster_gateways: true
 
 routeros_gateway_apps:
   grafana: admin
+  pinchflat: admin
   couchdb: home_lan
   audiobookshelf: home_lan
   miniflux: home_lan
