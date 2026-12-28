@@ -79,12 +79,13 @@ backups for rollback.
    include temporary/incomplete paths and test readability under UID 1215 on
    the actual NFS mount. Use a separate read-only media inspection pod, not
    the restore helper; do not proceed on any unexpected missing or changed file.
-   **Known gap:** 15 of the 749 torrents have none of their files on the NAS
-   (292 files, about 5.4 GiB), although 14 of them are recorded as complete.
-   Docker can't see those files either. Recount before the stop and treat only
-   newly missing files as a fault. Unless the owner has already dealt with these
-   torrents, keep them stopped on first start: whether qBittorrent would
-   download them again on the cluster is unverified.
+   When building these paths from a `.torrent` file, first remove U+200E,
+   U+200F and U+202A to U+202E from each name, as libtorrent does. Otherwise
+   14 complete torrents look as if their files are missing.
+   **Known gap:** one of the 749 torrents has no file on the NAS because it has
+   never downloaded anything. The other 748 have all their files. Recount before
+   the stop, and treat a missing file as a fault unless its resume data records
+   no downloaded pieces.
    Verify qBittorrent does not pin a Docker interface/address and listens on
    25565. Keep a recoverable untouched copy of all stopped state. On first
    start keep torrents stopped where possible; if any unexpected recheck
