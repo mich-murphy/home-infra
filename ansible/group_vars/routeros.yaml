@@ -123,6 +123,7 @@ routeros_enable_cluster_gateways: true
 
 routeros_gateway_apps:
   grafana: admin
+  miniflux: home_lan
 
 routeros_defconf_baseline:
   - { table: filter, chain: input, action: accept, comment: "defconf: accept established,related,untracked" }
