@@ -5,5 +5,4 @@ resources:
   - claim.yaml
   - network-policy.yaml
   - release.yaml
-  - route.yaml
-  - backup.yaml
+  - backup-secret.yaml
