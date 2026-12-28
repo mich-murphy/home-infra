@@ -12,8 +12,6 @@ stacks:
     compose_path: docker/jellyfin/compose.yml
   - name: nextcloud
     compose_path: docker/nextcloud/compose.yml
-  - name: pinchflat
-    compose_path: docker/pinchflat/compose.yml
   - name: plex
     compose_path: docker/plex/compose.yml
   - name: recyclarr
