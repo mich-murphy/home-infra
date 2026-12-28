@@ -1,19 +1,15 @@
 # Immich cutover
 
-The staged revision has four zero-replica controllers, no route, API worker
-only, and one read-only photo mount. Change each `replicas` value in Git;
-suspension and hand-scaling are not stops. Wait for actual pod termination.
-Never delete the namespace, release or photo claim to stop Immich.
+Use the [shared Git cutover](kubernetes-migration.md#how-one-app-moves). Stage four controllers at zero with
+no route, API worker only and the photo mount read-only. Never delete the
+namespace, release or photo claim to stop Immich.
 
 ## Prepare and rehearse
 
-- Add 1Password `home-kubernetes/immich`, field `password`, using the existing
-  Docker database password. Confirm `ExternalSecret/immich` is Ready. Restore
-  app settings from PostgreSQL; the ML URL alone is overridden to the ClusterIP
-  Service. Resize the node before starting any workload. DB steady probes use
-  Miniflux's 10-second cadence. Startup budgets are five minutes for DB and
-  six for server/ML inside the 10-minute Helm timeout; measure cold startup
-  before increasing them. Manual restore runs after DB startup, outside Helm.
+- Verify `ExternalSecret/immich` is Ready and the target uses the existing
+  database password. Restore app settings from PostgreSQL. Override only the
+  ML URL to its Service. Check capacity and measure cold startup before
+  increasing DB, API or ML probe budgets.
 - Seed the 5 GiB ML claim from the existing Docker model cache before starting
   ML, using a temporary restricted copy helper and preserving readability and
   ownership for UID/GID 1000. Keep revision `main`. Rehearsal ML has no HTTPS
@@ -157,68 +153,34 @@ discard the Valkey pod/`emptyDir`. Keep the rehearsal DB claim until approved.
 
 ## Production PRs and cutover
 
-Review each transition in its own PR; a fresh clone needs no private patches.
-
-1. **Fresh DB claim.** While all controllers are stopped, rename
-   `values.persistence.database` to `database-final` in the HelmRelease,
-   retaining type, storage class, size, `retain: true` and the DB-only mount at
-   `/var/lib/postgresql/data`. Do not set `existingClaim` to the rehearsal
-   claim. The pinned chart renders `immich-database-final` instead of
-   `immich-database`. Verify the new PVC UID and Bound PV (`.spec.volumeName`)
-   differ from the recorded rehearsal pair. The old retained claim is detached,
-   not deleted without owner approval. Start DB alone in a subsequent Git
-   change. Verify the running DB pod references the new claim and the connected
-   database has no application tables (for example `to_regclass('public.asset')`
-   is null); do not run Immich migrations before restore.
-2. **Writer handoff.** Block clients, drain wait/active/delayed/prioritized/
-   paused/waiting-children Valkey work, and stop the Docker server. Look for
-   that work under the `immich_bull` key prefix; a search without the prefix can
-   look empty while jobs remain. Save the server's
-   Compose definition and database volume. Take the final frozen report, dump
-   and matched photo snapshot while Docker's DB still runs and the server is
-   stopped. Keep the stopped container, its stack and its volumes, because
-   rollback needs them. Set the server's restart policy to `no` and turn off the
-   stack's automatic updates and webhooks, so nothing can start it again.
-   Restore from the verified
-   transfer and compare the final pair with the cluster server still at zero.
-3. **Production configuration.** Leave `route.yaml` out of the Immich
-   Kustomization until step 5. With the server at zero, replace the API ingress
-   deny with ingress from `ingress` only; remove the photo mount's `readOnly` and both
-   `IMMICH_WORKERS_INCLUDE` and `IMMICH_IGNORE_MOUNT_CHECK_ERRORS`. Permit API
-   HTTPS only to `version.immich.cloud` and, while Pocket ID stays on Docker,
-   `10.77.20.246/32:443`. For ML HTTPS, restrict to `huggingface.co` and
-   `us.aws.cdn.hf.co` with DNS proxying; test an empty cache deliberately on
-   disposable state before relying on downloads. Keep all replica counts
-   unchanged in this transition. Check that `kubectl -n flux-system get
-   kustomization immich` is Ready at the intended `.status.lastAppliedRevision`
-   and the HelmRelease is Ready. Check the running DB pod's
-   `.spec.volumes[].persistentVolumeClaim.claimName` and the server template's
-   writable photo mount and absent rehearsal flags. Start empty Valkey and verified ML, then
-   the server, through Git. Valkey is disposable; ask the owner to accept queue
-   loss on pod replacement.
-4. **Pocket ID access.** Only when testing sign-in, if the issuer is still on
-   Docker, give just its Traefik router a dedicated copy of `kds-media-only`
-   plus node `10.77.20.20/32`. Do not broaden the shared allowlist. DNS already
-   points at Docker LAN; no host alias. Confirm discovery and keys from the
-   Immich pod and that other routers still reject the node. After Pocket ID
-   moves, a separate PR removes Docker HTTPS egress and allows only the
-   `pocket-id` namespace's Pocket ID `app` endpoint on TCP 1411 via the gateway.
-   In `no-pods-through-gateways`, preserve the rest of the deny and exempt only
-   namespace `immich`, instance `immich`, controller `app`; keep denies for
-   other Immich pods. Retire the Docker exception. Keep the HTTPS issuer URL.
-5. **Route and DNS.** Over a private path, test fresh sign-in on web and mobile,
-   media, a slow upload, WebSockets and jobs. Only then add `route.yaml` to the
-   Kustomization. Keep clients blocked until DNS and the real HTTPS paths pass:
-   once the route exists, any eligible gateway client can reach it, and a
-   tester-only DNS override is **not** access control. Treat all writes as
-   production. For LAN DNS,
-   leave `immich` in `routeros_docker_app_names` and keep the Docker Compose
-   `Host(...)` rule. Add `immich: home_lan` to `routeros_gateway_apps`; as in the
-   arrs cutover, derive Docker DNS only for entries not overridden when gateways
-   are on. Keep the CI hostname diff unchanged. Assert one DNS record per app,
-   Immich to the home gateway while enabled, all other addresses unchanged and
-   Immich to Docker with gateways off. Switch public/tailnet DNS separately;
-   verify answers, TTLs and client paths before reopening traffic.
+1. **Fresh DB claim.** While all controllers are off, rename
+   `values.persistence.database` to `database-final`. Keep the size, class,
+   retention and DB-only mount. Check that `immich-database-final` has a new
+   PVC UID and Bound PV. Retain the rehearsal claim. Start only DB in Git
+   for the restore. Verify the pod uses the new claim and
+   `to_regclass('public.asset')` is null. Do not run app migrations yet.
+2. **Cold copy.** When activation CI passes, fence clients and drain all
+   Valkey work, including paused, delayed and waiting-children jobs. Check
+   the `immich_bull` key prefix. Stop and fence the Docker server. Leave its
+   DB running for the final report and dump. Capture the matching photo
+   snapshot, restore the dump and compare the final pair with the API off.
+3. **Activation PR.** Make the photo mount writable. Remove
+   `IMMICH_WORKERS_INCLUDE` and `IMMICH_IGNORE_MOUNT_CHECK_ERRORS`. Permit
+   ingress from `ingress` only. Permit API HTTPS only to `version.immich.cloud`
+   and, while Pocket ID is on Docker, `10.77.20.246/32:443`. Limit ML HTTPS to
+   `huggingface.co` and `us.aws.cdn.hf.co` through DNS proxying. Test model
+   downloads on disposable data. Enable verified ML, fresh Valkey and API.
+   List `route.yaml`. Point the scheduled dump at the new DB as part of
+   the backup handoff. Get approval for queue loss on Valkey replacement. Verify the reconciled API mount and flags.
+4. **Pocket ID access.** If the issuer is on Docker, give only its Traefik
+   router a dedicated copy of `kds-media-only` plus `10.77.20.20/32`. Keep
+   the shared allowlist unchanged. Confirm discovery and keys from the API,
+   and confirm unrelated routers reject the node. For the cluster issuer,
+   follow the [Pocket ID caller steps](pocket-id-cutover.md#fence-docker-bootstrap-and-prepare-callers).
+5. **Verify before DNS.** Keep ordinary clients fenced. Test fresh web and
+   mobile sign-in, media, a slow upload, WebSockets and jobs. Check the first
+   dump and encrypted file backup, then switch the LAN `home_lan` mapping
+   and public record. Check both paths before reopening traffic.
 
 ## Backups and rollback
 
@@ -231,18 +193,13 @@ Choose with the owner: recommend moving the existing dump to 12:30 UTC
 01:10 encrypted sync. Verify timestamps, completion margin and an encrypted
 restore. Only a writer freeze gives a deliberately matched dump and photo tree.
 
-To roll back, block clients, set the cluster app and queue to zero in Git and
-wait for actual termination. Just before starting Docker's server again, check
-that no other pod or job in the namespace could write. If the cluster server
-never started, Docker's database and the photos are unchanged, so skip the
-restore. Otherwise preserve a separate post-cutover dump and photo
-snapshot. Restore the matching pre-cutover photo snapshot and either its DB dump
-or the verified preserved Docker database volume. Check parity and verify an
-empty queue before reopening Docker; never replay stale jobs. Reverse only
-Immich's `home_lan` assignment (keep the shared override logic), reverse its
-public/tailnet DNS, and check exact Docker answers after verifying Docker health.
-Reverting loses post-freeze uploads, edits, deletions, albums, metadata and
-queued work unless separately salvaged. Get owner approval before discarding it.
+Use the shared rollback order. Block clients and verify no cluster pod or
+job can write before starting Docker's server. If the API never ran and the
+source pair is unchanged, no restore is needed. Otherwise save a separate
+post-move dump and photo snapshot, then restore the matching pre-move photos
+and DB. Check parity and an empty queue. Do not replay stale jobs. The old
+point loses uploads, edits, deletions, albums, metadata and queued work
+unless salvaged. Get owner approval before discarding them.
 
 [restore]: https://github.com/immich-app/immich/blob/v4.0.1/docs/docs/administration/backup-and-restore.md
 [storage]: https://github.com/immich-app/immich/blob/v4.0.1/server/src/services/storage.service.ts
