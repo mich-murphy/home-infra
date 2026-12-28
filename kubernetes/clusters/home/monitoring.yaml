@@ -6,6 +6,7 @@ metadata:
 spec:
   interval: 30m
   retryInterval: 2m
+  timeout: 10m
   path: ./kubernetes/monitoring/prerequisites
   sourceRef:
     kind: GitRepository
@@ -27,6 +28,7 @@ metadata:
 spec:
   interval: 30m
   retryInterval: 2m
+  timeout: 10m
   path: ./kubernetes/monitoring/controllers
   sourceRef:
     kind: GitRepository
@@ -44,6 +46,7 @@ metadata:
 spec:
   interval: 30m
   retryInterval: 2m
+  timeout: 10m
   path: ./kubernetes/monitoring/configs
   sourceRef:
     kind: GitRepository

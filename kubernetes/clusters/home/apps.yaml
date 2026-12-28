@@ -6,6 +6,7 @@ metadata:
 spec:
   interval: 30m
   retryInterval: 2m
+  timeout: 10m
   path: ./kubernetes/apps/miniflux
   sourceRef:
     kind: GitRepository
@@ -27,6 +28,7 @@ metadata:
 spec:
   interval: 30m
   retryInterval: 2m
+  timeout: 10m
   path: ./kubernetes/apps/audiobookshelf
   sourceRef:
     kind: GitRepository
@@ -48,6 +50,7 @@ metadata:
 spec:
   interval: 30m
   retryInterval: 2m
+  timeout: 10m
   path: ./kubernetes/apps/couchdb
   sourceRef:
     kind: GitRepository
@@ -69,6 +72,7 @@ metadata:
 spec:
   interval: 30m
   retryInterval: 2m
+  timeout: 10m
   path: ./kubernetes/apps/pinchflat
   sourceRef:
     kind: GitRepository
@@ -90,6 +94,7 @@ metadata:
 spec:
   interval: 30m
   retryInterval: 2m
+  timeout: 10m
   path: ./kubernetes/apps/pocket-id
   sourceRef:
     kind: GitRepository
@@ -111,6 +116,7 @@ metadata:
 spec:
   interval: 30m
   retryInterval: 2m
+  timeout: 15m
   path: ./kubernetes/apps/arrs
   sourceRef:
     kind: GitRepository
@@ -132,6 +138,7 @@ metadata:
 spec:
   interval: 30m
   retryInterval: 2m
+  timeout: 10m
   path: ./kubernetes/apps/nextcloud
   sourceRef:
     kind: GitRepository
@@ -153,6 +160,7 @@ metadata:
 spec:
   interval: 30m
   retryInterval: 2m
+  timeout: 15m
   path: ./kubernetes/apps/immich
   sourceRef:
     kind: GitRepository
@@ -174,6 +182,7 @@ metadata:
 spec:
   interval: 30m
   retryInterval: 2m
+  timeout: 10m
   path: ./kubernetes/apps/plex
   sourceRef:
     kind: GitRepository
@@ -195,6 +204,7 @@ metadata:
 spec:
   interval: 30m
   retryInterval: 2m
+  timeout: 10m
   path: ./kubernetes/apps/tautulli
   sourceRef:
     kind: GitRepository
@@ -216,6 +226,7 @@ metadata:
 spec:
   interval: 30m
   retryInterval: 2m
+  timeout: 10m
   path: ./kubernetes/apps/friends-media
   sourceRef:
     kind: GitRepository
@@ -233,6 +244,7 @@ metadata:
 spec:
   interval: 30m
   retryInterval: 2m
+  timeout: 10m
   path: ./kubernetes/apps/truenas-route
   sourceRef:
     kind: GitRepository
