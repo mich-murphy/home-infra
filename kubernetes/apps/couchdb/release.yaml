@@ -29,7 +29,6 @@ spec:
   values:
     controllers:
       app:
-        replicas: 0
         strategy: Recreate
         pod:
           terminationGracePeriodSeconds: 60

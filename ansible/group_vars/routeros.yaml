@@ -95,7 +95,6 @@ routeros_default_dns: "{{ network.mgmt.gateway }}"
 
 routeros_docker_app_names:
   - beszel
-  - couchdb
   - immich
   - jellyfin
   - lidarr
@@ -121,6 +120,7 @@ routeros_enable_cluster_gateways: true
 
 routeros_gateway_apps:
   grafana: admin
+  couchdb: home_lan
   audiobookshelf: home_lan
   miniflux: home_lan
 
