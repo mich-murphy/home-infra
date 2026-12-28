@@ -37,7 +37,8 @@ routeros_unifi_ctrl: "{{ network.mgmt.unifi_controller }}"
 routeros_truenas_host: "{{ network.infrastructure.truenas }}"
 routeros_docker_host_srv_ip: "{{ network.infrastructure.docker_host }}"
 routeros_qbittorrent_peer_port: 25565
-routeros_qbittorrent_peer_target: "{{ routeros_docker_host_srv_ip }}"
+routeros_qbittorrent_peer_vip: 10.77.80.40
+routeros_qbittorrent_peer_target: "{{ routeros_qbittorrent_peer_vip if (routeros_enable_cluster_gateways | default(false) | bool) else routeros_docker_host_srv_ip }}"
 routeros_tailscale_port: 41641
 routeros_qbittorrent_peer_protocols:
   - tcp
@@ -97,20 +98,13 @@ routeros_docker_app_names:
   - beszel
   - immich
   - jellyfin
-  - lidarr
   - nextcloud
   - office
   - owncloud
   - plex
   - pocket-id
   - portainer
-  - prowlarr
-  - qbittorrent
-  - qbitwebui
-  - radarr
-  - sabnzbd
   - seerr
-  - sonarr
   - tautulli
   - traefik
   - truenas
@@ -119,6 +113,13 @@ routeros_enable_cluster_gateways: true
 
 routeros_gateway_apps:
   grafana: admin
+  lidarr: home_lan
+  prowlarr: home_lan
+  qbittorrent: home_lan
+  qbitwebui: home_lan
+  radarr: home_lan
+  sabnzbd: home_lan
+  sonarr: home_lan
   pinchflat: admin
   couchdb: home_lan
   audiobookshelf: home_lan

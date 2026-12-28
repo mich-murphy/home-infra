@@ -26,6 +26,11 @@
         disabled: false
         comment: "Cluster gateway {{ door }} (managed: routeros role)"
       {% endfor %}
+      - dst-address: "{{ routeros_qbittorrent_peer_vip }}/32"
+        gateway: "{{ network.infrastructure.talos }}"
+        routing-table: main
+        disabled: false
+        comment: "Cluster gateway qBittorrent peers (managed: routeros role)"
       {% else %}
       []
       {% endif %}
@@ -130,6 +135,12 @@
         action: accept
         comment: "WAN -> qBittorrent peers {{ protocol }} (managed: routeros role)"
       {% endfor %}
+      {% if _gateways_enabled %}
+      - chain: forward
+        dst-address: "{{ routeros_qbittorrent_peer_vip }}"
+        action: drop
+        comment: "Drop other traffic to qBittorrent peers (managed: routeros role)"
+      {% endif %}
       - chain: forward
         src-address: "{{ _net.kds }}"
         protocol: tcp

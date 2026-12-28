@@ -77,8 +77,7 @@ If a stack binds files from the checkout, do the following:
 
 1. Turn on **Enable relative path volumes**.
 1. Set **Local filesystem path** to `/srv/portainer`.
-1. Bind a stable parent directory read-only instead of a `./` path. For an
-   example, see [Recyclarr](recyclarr.md#deploy-recyclarr).
+1. Bind a stable parent directory read-only instead of a `./` path.
 1. Turn off **Force redeployment**.
 
 If you can't avoid a direct `./` bind, then confirm that the container is
