@@ -2,8 +2,6 @@
 stacks:
   - name: arrs
     compose_path: docker/arrs/compose.yml
-  - name: audiobookshelf
-    compose_path: docker/audiobookshelf/compose.yml
   - name: beszel
     compose_path: docker/beszel/compose.yml
   - name: couchdb

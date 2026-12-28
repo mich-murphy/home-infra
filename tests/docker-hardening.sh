@@ -35,7 +35,7 @@ check_normalized_file() {
     esac
 
     case "${label}/${capability}" in
-      audiobookshelf/audiobookshelf/NET_BIND_SERVICE|nextcloud/nextcloud-redis/SETPCAP)
+      nextcloud/nextcloud-redis/SETPCAP)
         return 0
         ;;
     esac
