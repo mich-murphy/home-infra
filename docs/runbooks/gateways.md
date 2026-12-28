@@ -59,8 +59,8 @@ The pod keeps its identity on a volume, so it joins once. If that volume is lost
 1. Open it as the tailnet admin and approve the device. It joins as `tag:gateways`, and
    its routes are approved automatically.
 
-The pod may reach only the gateways, apps in namespaces with an access class, DNS, and the
-internet. Give every app an ingress rule, because without one the pod could skip the gateway
+The pod may reach only the gateways, apps in namespaces with an access class, TrueNAS's web
+page, DNS, and the internet. Give every app an ingress rule, because without one the pod could skip the gateway
 and connect to it directly.
 
 ## Add an app
