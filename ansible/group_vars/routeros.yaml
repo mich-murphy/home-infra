@@ -113,6 +113,7 @@ routeros_enable_cluster_gateways: true
 
 routeros_gateway_apps:
   grafana: admin
+  truenas: admin
   lidarr: home_lan
   prowlarr: home_lan
   qbittorrent: home_lan
