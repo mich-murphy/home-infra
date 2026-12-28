@@ -1,11 +1,17 @@
 apiVersion: source.toolkit.fluxcd.io/v1
-kind: HelmRepository
+kind: OCIRepository
 metadata:
   name: loki
   namespace: monitoring
 spec:
   interval: 30m
-  url: https://grafana-community.github.io/helm-charts
+  url: oci://ghcr.io/grafana-community/helm-charts/loki
+  layerSelector:
+    mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
+    operation: copy
+  ref:
+    tag: 22.6.1
+    digest: sha256:9d7a05701f2f34c531fe686843c60f707f8f1370de3703e26ecf5d6f993d4a28
 ---
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
@@ -15,13 +21,9 @@ metadata:
 spec:
   interval: 30m
   releaseName: loki
-  chart:
-    spec:
-      chart: loki
-      version: "22.6.1"
-      sourceRef:
-        kind: HelmRepository
-        name: loki
+  chartRef:
+    kind: OCIRepository
+    name: loki
   install:
     crds: Create
   upgrade:

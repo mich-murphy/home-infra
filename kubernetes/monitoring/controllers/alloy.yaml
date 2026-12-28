@@ -1,11 +1,17 @@
 apiVersion: source.toolkit.fluxcd.io/v1
-kind: HelmRepository
+kind: OCIRepository
 metadata:
   name: alloy
   namespace: monitoring
 spec:
   interval: 30m
-  url: https://grafana.github.io/helm-charts
+  url: oci://ghcr.io/grafana/helm-charts/alloy
+  layerSelector:
+    mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
+    operation: copy
+  ref:
+    tag: 1.17.0
+    digest: sha256:6210a850475c0e6aaba496b07c6b9c1f5413444fb29b40b7a39f21a02a8094d7
 ---
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
@@ -15,13 +21,9 @@ metadata:
 spec:
   interval: 30m
   releaseName: alloy
-  chart:
-    spec:
-      chart: alloy
-      version: "1.17.0"
-      sourceRef:
-        kind: HelmRepository
-        name: alloy
+  chartRef:
+    kind: OCIRepository
+    name: alloy
   dependsOn:
     - name: metrics
   install:

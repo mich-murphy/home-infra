@@ -4,13 +4,19 @@ metadata:
   name: snapshot-system
 ---
 apiVersion: source.toolkit.fluxcd.io/v1
-kind: HelmRepository
+kind: OCIRepository
 metadata:
   name: snapshot-controller
   namespace: snapshot-system
 spec:
   interval: 30m
-  url: https://piraeus.io/helm-charts
+  url: oci://ghcr.io/piraeusdatastore/helm-charts/snapshot-controller
+  layerSelector:
+    mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
+    operation: copy
+  ref:
+    tag: 5.4.1
+    digest: sha256:dae3f46022b42a46a1f6d2489a4ee16d9b55f85e07c36c3d6063bcb0e1b35a69
 ---
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
@@ -20,13 +26,9 @@ metadata:
 spec:
   interval: 30m
   releaseName: snapshot-controller
-  chart:
-    spec:
-      chart: snapshot-controller
-      version: "5.4.1"
-      sourceRef:
-        kind: HelmRepository
-        name: snapshot-controller
+  chartRef:
+    kind: OCIRepository
+    name: snapshot-controller
   driftDetection:
     mode: enabled
   values:
