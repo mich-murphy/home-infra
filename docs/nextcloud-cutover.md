@@ -1,8 +1,7 @@
 # Nextcloud and Collabora cutover
 
-The staged release has four Deployments at `replicas: 0`. Change one controller
-at a time in Git and verify the reconciled workloads, not just Flux Ready. Do
-not rely on manual scaling with drift detection.
+Use the [shared Git cutover](kubernetes-migration.md#how-one-app-moves). Stage four controllers at zero, with
+`route.yaml` unlisted and no gateway ingress.
 
 Background jobs run in the web pod's `cron` container, because the storage
 driver lets only one pod mount `nextcloud-html`. They start whenever web does,
@@ -10,10 +9,6 @@ so **maintenance mode is what holds them back**. Don't assume that it stops a
 run already under way: check that no `cron.php` process is left before copying
 or stopping dependencies. The scheduler ignores SIGTERM, so the web pod takes
 its full 30 s to stop.
-
-`route.yaml` is in the app folder but isn't listed in its Kustomization, so the
-staged revision installs no Nextcloud HTTPRoutes. It has no gateway ingress rules.
-Do not change DNS, router, or Portainer automation just to stage the release.
 
 ## Establish one recovery point
 
@@ -301,12 +296,14 @@ it intact until the owner separately approves its removal.
 
 ## Move production
 
-Repeat the freeze with fresh cold copies, a new cutover snapshot and production
-claims. Never reuse rehearsal state. Keep Docker and client ingress fenced.
-Only with Docker stopped, change both production data mounts to writable in
-Git. Don't merge the activation PR yet. Start PG, compare
-all table counts, start Redis and check its load, then start Office and web in
-maintenance mode. Verify the merged config and these stored Office settings:
+Repeat the freeze with fresh cold copies, a new snapshot and production
+claims. Never reuse rehearsal state. Keep clients and Docker fenced. Compare
+the stopped trees and run the offline PG and Redis checks before merging.
+The activation PR makes both data mounts writable, starts the controllers,
+lists `route.yaml`, enables backups and permits gateway ingress to
+`nextcloud-web` port 80 and `nextcloud-office` port 9980. Keep web in
+maintenance mode. After Flux applies the PR, check PG table counts and Redis
+load before disabling maintenance. Verify these stored Office settings:
 
 | Setting | Docker value and required Kubernetes value |
 | --- | --- |
@@ -326,36 +323,25 @@ attribution and rejection of forged forwarding headers. Keep trusted domains,
 public HTTPS overwrites, Redis/PG Service names and the cron mode.
 
 While clients are still fenced, verify config/version and turn maintenance off
-**only on Kubernetes**. Background jobs start then and write to the database and
-files, so treat this as the start of production writes. Test via the localhost forwards above. When these
-checks pass and the owner approves, merge the reviewed activation PR. It lists
-`route.yaml` in the Kustomization, and adds this ingress rule to `nextcloud-web`
-on port 80 and to `nextcloud-office` on port 9980:
-
-```yaml
-- fromEntities: [ingress]
-  toPorts:
-    - ports:
-        - {port: "80", protocol: TCP}
-```
+only on Kubernetes. This starts background writes. Use the local forwards
+above for initial checks.
 
 Keep ordinary clients fenced on
 both DNS planes while approved testers verify canonical TLS, access controls,
 WOPI edit/save/reopen, sync, DAV, large uploads/resume and WebSockets. A DNS
 change alone does not fence a client that knows the gateway address. If a
 selective test fence is unavailable, stop and agree an access test window with
-the owner. Then switch all three names together in router and public DNS,
+the owner. Check the first backups, then switch all three names together in router and public DNS,
 and verify client access. Confirm that scheduled `cron.php` runs complete as
 UID 33. Don't upgrade until the move is accepted.
 
 ## Roll back and back up
 
-Fence both client paths and Portainer redeploys first. Drain sessions,
-enable maintenance and wait for any `cron.php` run to finish. Commit
-web/Office to zero and revert the activation PR to remove routes and gateway
-ingress. Capture PG table and Redis baselines, then stop PG/Redis at zero.
-Verify actual termination and no NFS writers. Preserve a separate matching
-Kubernetes cold copy and snapshot before any restore.
+Follow the shared rollback order. Fence both client paths, drain sessions,
+enable maintenance and wait for `cron.php` to finish. Capture PG table and
+Redis baselines before reverting. Verify the revert leaves no routes, jobs
+or writers. Preserve a separate matching cold copy and NAS snapshot before
+restoring anything.
 
 **Never pair an old database with newer files.** Either transfer a newly
 quiesced, verified matching state to Docker, or obtain owner approval to restore

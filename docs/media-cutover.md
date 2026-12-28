@@ -1,19 +1,16 @@
-# Plex, Tautulli and friends’ access cutover
+# Seerr, Plex, Tautulli and friends’ access cutover
 
-Plex, Tautulli and `friends-media` are staged at zero replicas with no new
-routes. Plex and Tautulli have nightly VolSync sources and ExternalSecret
-health checks. Keep Jellyfin on Docker with QSV, its existing DNS and
-published 8096 until the owner approves the GPU move. Audit saved direct
-URLs before changing DNS; the live socket sample did not establish which
-clients use them.
+Use the [shared Git cutover](kubernetes-migration.md#how-one-app-moves).
+Move Seerr on its own after the [eight download apps](arrs-cutover.md),
+then move Plex and Tautulli. Keep Jellyfin on Docker with QSV and port
+8096 until its move is approved. Audit saved direct URLs before changing DNS.
 
-## Prepare storage and rehearse
+## Prepare Plex and Tautulli storage and rehearse
 
 - `plex/plex-data` is 12 GiB (source 6.65 GiB); `tautulli/tautulli-data` is
   2 GiB (source 422 MiB). Both have been mounted and formatted as ext4;
-  each volume root was `0:0` / `0755` with only `lost+found`. Verify claims
-  bind, have room, and are still empty apart from `lost+found` before the
-  copy. Mount any new or replacement claim once before its first VolSync
+  verify that each claim binds, has room and is empty before copying.
+  Prove `lost+found` is empty before ignoring it. Mount any new or replacement claim once before its first VolSync
   backup; the first copy can start immediately, not at the cron time. Check
   both backup ExternalSecrets are Ready. Plex uses the privileged mover
   without `fsGroup`; Tautulli's mover runs as `1000:1000`.
@@ -28,15 +25,56 @@ clients use them.
   completed `VACUUM` on disposable 300 MiB databases: Tautulli via Python and
   Plex via `Plex SQLite` as `plex` (UID 1000). Tautulli reached its 320 MiB
   limit without an OOM kill. On a copy of the real data, with egress blocked,
-  it started and peaked at 257 MiB. Plex's real-state memory and playback
-  capacity are unverified.
+  it started and peaked at 257 MiB. Measure Plex’s memory and playback with real state during activation.
 - Still require representative concurrent CPU transcodes, scanning, scratch
   use, and backup overlap. Require no stalls or OOMs and the
   [C3 memory gate](kubernetes-migration.md#acceptance-criteria). For further
   rehearsal use fresh disposable data, block internet egress and use only a
   local port-forward. Remove disposable pods before restoring real state.
 
-## Seerr-only device and the first wave
+## Seerr cutover
+
+Keep Plex and Tautulli on Docker during this window. Stage Seerr at zero
+without a route or scheduled backup source. Seerr’s `route.yaml` and
+`ReplicationSource` are listed separately from the replica setting; remove
+them from staging in Git while keeping the backup ExternalSecret. Check the
+claim, secret and absence of active movers.
+
+1. Prepare activation for Seerr only: start the app, list its route and
+   enable the backup schedule. Keep its Docker service in
+   [`docker/plex/compose.yml`](../docker/plex/compose.yml) with
+   `profiles: [rollback]`. Dropping it from the shared file would let a
+   Portainer redeploy delete the stopped container. Remove Seerr’s active
+   `Host(...)` rule and Docker DNS name in Git. Verify default Compose still
+   includes Plex and Tautulli but not Seerr. Add the `home_lan` mapping for
+   Seerr without touching download DNS or peer forwarding.
+2. With CI green, freeze requests and notifications. Fence and stop only
+   Docker Seerr. Copy `seerr-data` (`/app/config` in the app) to the cluster
+   claim as UID/GID 1000. Use the [restricted restore helper and parity checks](arrs-cutover.md#restore-and-compare-state).
+   Compare SQLite integrity, counts and hashes before editing the copy. Keep
+   the original state and remove the helper before startup.
+3. In the restored copy, change `http://plex:32400` to
+   `https://plex.local.elmurphy.com:443` with TLS enabled. Keep the Plex
+   association, libraries and credentials. Change `http://radarr:7878`
+   to `http://radarr.arrs:7878` and `http://sonarr:8989` to
+   `http://sonarr.arrs:8989`. Do not change the selected media-server type.
+   Keep the scoped Docker TCP 443 rule for Plex; do not add a Docker to
+   cluster proxy or widen Traefik access.
+4. Merge activation. Check both gateways, a fresh backup, Plex sync and a
+   controlled request to each Arr. Verify the private recipient path below.
+   Switch only Seerr’s router record (`10.77.80.10`) and public A record
+   (`10.77.80.11`), then reopen requests.
+
+**Rollback:** close requests and remove the cluster route and scheduled
+backup through the shared Git revert. Keep a cold copy of valid cluster data.
+The old Docker Seerr uses Docker Radarr and Sonarr, not the cluster Services.
+Do not reopen or restart it as a working fallback while those Docker apps
+are stopped. Keep requests closed and fix forward, or coordinate the
+[download group rollback](arrs-cutover.md#roll-back) before restarting
+Docker Seerr and restoring its DNS. A retained Docker copy loses new
+requests and settings. Leave Plex and Tautulli running throughout.
+
+### Seerr-only sharing device
 
 **Settle identity before starting `friends-media`.** A tagged machine cannot
 be shared with outside users. Sharing quarantine restricts calls into the
@@ -50,65 +88,49 @@ already allow no outbound tailnet access. Otherwise use a separate restricted
 member if the plan permits; otherwise defer. Non-admin is not an isolation
 boundary: check wildcard, member and group grants for the actual identity
 against other devices, subnet/gateway addresses and admin services. Do not
-invite the recipients into the tailnet. The owner has not chosen an identity
-or approved a policy change. See [sharing][sharing], [user management][users],
+invite the recipients into the tailnet. Get owner approval for the identity
+and any policy change. See [sharing][sharing], [user management][users],
 [roles][roles] and [grants][grants].
 
 1. Enable and verify MagicDNS and tailnet HTTPS first. Confirm Alloy still
    runs the rule verified on `tailnet-router`, including its `friends-media`
-   selector. The friends pod has not run, so verify its exclusion with
-   harmless output after enrollment. Never emit a login link for this test.
+   selector. Verify its log exclusion with harmless output after enrollment.
    See [the log exception](runbooks/monitoring.md#tailscale-logs).
 2. With owner approval set `friends-media` to one in Git and enroll as the
    agreed user, without tags, an auth key, subnet routes, an exit node or
-   Funnel. Read login links privately using direct pod logs; don't restart
-   the router or the node. Protect the state PVC. If lost, revoke the old
-   device before granting access to its replacement.
+   Funnel. Enroll privately without restarting the router or node. Protect
+   the state PVC. If lost, revoke the old device before sharing its replacement.
 3. An authorized tailnet admin shares only this device with the intended
    recipients, with TCP 8443 only. Send the actual
    `https://<serve-fqdn>:8443/` privately; its name can appear in certificate
-   transparency. Keep Seerr sign-in. `/readyz` proves neither HTTPS nor the
-   backend. Once Seerr is up, require real TLS validation and a recipient
-   login/request, and check denial to uninvited users and unrelated ports.
-   Check identity persistence across an approved restart of **this device
-   only**. If the handoff cannot be arranged, defer the **whole first wave**.
-   If it fails after activation, fix it inside the window or
-   [roll back the dependent apps together](arrs-cutover.md#roll-back).
-   Never restart Docker Seerr alone while Docker Radarr and Sonarr are stopped.
-
-Move Arrs and Seerr first using [their runbook](arrs-cutover.md). Leave Plex,
-Tautulli and Jellyfin on Docker during that wave. Cluster DNS points the
-Docker HTTPS names at Traefik; Plex `/identity` and Jellyfin `/health`
-returned 200 from a restricted pod, while Seerr and Tautulli returned 403.
-Do not widen Traefik or add a proxy, NodePort or gateway exception.
-
-During that wave Radarr, Sonarr and Seerr use
-`https://plex.local.elmurphy.com:443` via Docker Traefik and the existing
-Docker-LAN TCP 443 rule. Docker Tautulli stays on `http://plex:32400` on the
-Docker bridge; 32400 isn't a host port. There is no staged Docker-to-cluster
-path. After Plex moves all four callers use
-`http://plex.plex.svc.cluster.local:32400`. Set Tautulli's URL manually and
-check discovery doesn't overwrite it. Keep Radarr/Sonarr's Docker 443 rule
-for Jellyfin and Seerr's through the Plex rollback window. Leave Seerr's
-`radarr.arrs:7878` and `sonarr.arrs:8989` integrations, credentials and
-library associations intact.
+   transparency. Keep Seerr sign-in. Device Ready does not prove safe grants,
+   HTTPS or a working backend. Test that the device identity cannot reach
+   unrelated tailnet devices, gateways or admin services. Check effective
+   grants, including broad grants, before sharing. Once Seerr is up, check
+   real TLS, a recipient sign-in and request, and denial to uninvited users
+   and unrelated ports. Check identity across an approved restart of only
+   this device. Defer Seerr if the handoff is not ready. A failed handoff
+   does not require rolling back the eight download apps.
 
 ## Plex and Tautulli cutover window
+
+Radarr, Sonarr and cluster Seerr reach Docker Plex via
+`https://plex.local.elmurphy.com:443`. Docker Tautulli uses `http://plex:32400`
+on the bridge; 32400 is not a host port. After Plex moves, set all four
+callers to `http://plex.plex.svc.cluster.local:32400`. Set Tautulli’s URL
+manually and check discovery does not overwrite it. Keep Radarr/Sonarr’s
+Docker HTTPS path for Jellyfin and Seerr’s Plex path through rollback.
+Leave Seerr’s Arr connections and library associations intact.
 
 **Friends lose Plex when Docker Plex stops**, even if the old share remains.
 Schedule that outage and prepare the replacement before stopping Plex. If
 its recipient, grant or private advertisement isn’t ready, defer Plex and
 keep Tautulli on Docker. The shared device remains Seerr-only until this window.
 
-1. Pause imports, notifications and Seerr requests/sync. Privately record
-   the two Docker containers' original restart policies (including retry
-   counts) and service-specific Portainer/automation settings. Disable them.
-   Confirm zero target pods, unlisted routes and no Plex Serve handler. Stop
-   Docker Tautulli, then use `docker stop --timeout 60 plex` on the Docker
-   host. Production Plex shutdown time is unmeasured; 60 s is a starting
-   allowance, not a guarantee. Check the exit status and private shutdown
-   logs to confirm Plex exited cleanly, not by SIGKILL or OOM. Do not copy
-   after a forced or unverified stop. Keep both stopped for the cold copy.
+1. Pause imports, notifications and Seerr work. Apply the shared Docker
+   fence. Stop Tautulli, then use `docker stop --timeout 60 plex` on Docker.
+   Check the exit status and logs for clean shutdown. Do not copy after a
+   forced or unverified stop.
 2. Use the [restore helper](#restore-helper-and-cold-copy) to copy the exact
    stopped state. Compare it [offline](#offline-parity) before edits. While
    the helpers are still mounted, disable Plex hardware decoding/encoding
@@ -131,15 +153,16 @@ keep Tautulli on Docker. The shared device remains Seerr-only until this window.
    Immediately before setting Plex to one, confirm Docker Plex is stopped
    and cannot be recreated; recheck after **any** docker-host restart while
    cluster Plex is up. If fencing is uncertain, don't run the target.
-5. Start Plex, check identity and counts, switch the three Kubernetes callers
-   to the Service URL, then start Tautulli. Verify Arr callbacks, Seerr
-   sync/request, and Tautulli WebSocket/history. Only now add HTTPS `443` to
+5. Merge the activation PR for both apps, routes and schedules. Check Plex
+   identity and counts, then check all four callers use its Service URL.
+   Verify Arr callbacks, Seerr sync/request and Tautulli WebSocket/history.
+   Only now add HTTPS `443` to
    Serve `TCP` and `${TS_CERT_DOMAIN}:443` with proxy
    `http://plex.plex.svc.cluster.local:32400`. Confirm the intended TCP 443
    grant, real recipient TLS, Plex discovery/playback/seek, and denials. Fix
    failures in the same window or roll back. Keep Seerr 8443 unchanged.
-6. List each app's `route.yaml` when ready. Check HTTPS and redirects with
-   `/usr/bin/curl --resolve` on the Mac, then [switch DNS](#plex-and-tautulli-dns).
+6. Check HTTPS and redirects with `/usr/bin/curl --resolve` on both gateway
+   addresses. Check the first scheduled backups, then [switch DNS](#plex-and-tautulli-dns).
    Verify intended client paths and denials, CPU playback, bitrate, Relay and
    LAN/WAN classification. Don't widen auth to compensate for proxy addresses.
 7. After acceptance, resume the paused jobs, notifications, Seerr sync and
@@ -147,8 +170,8 @@ keep Tautulli on Docker. The shared device remains Seerr-only until this window.
 
 ### Restore helper and cold copy
 
-In an approved window, use a formatted claim empty apart from `lost+found`
-for each copy. Substitute
+Use a formatted empty claim for each copy. Prove `lost+found` is an empty
+directory before ignoring it. Substitute
 `APP` (`plex` or `tautulli`) and `CLAIM` (the exact local claim); use only that
 PVC, no app command, routes or service account token. This Tautulli variant
 is restricted. For Plex, replace `runAsNonRoot` with `false`, set UID and
@@ -227,13 +250,18 @@ metadata; recheck it on restore. No source child dirs had setgid to preserve.
 
 Run this Bash block with `APP` set, using GNU tools on each stopped config
 root. Compare count and digest, and check child types, modes, owners and
-symlink targets without logging paths. Ignore only the filesystem-created,
-empty `lost+found` in the metadata comparison. Record a fresh baseline after edits
+symlink targets without logging paths. Ignore `lost+found` in the metadata comparison only after the block below
+proves it is an empty directory. Record a fresh baseline after edits
 for the backup proof. An empty or incomplete copy is a failure.
 
 ```bash
 set -euo pipefail
 export LC_ALL=C
+if [[ -e ./lost+found || -L ./lost+found ]]; then
+  [[ -d ./lost+found && ! -L ./lost+found ]] || exit 1
+  found=$(find ./lost+found -mindepth 1 -print -quit) || exit 1
+  [[ -z $found ]] || exit 1
+fi
 case "$APP" in
   plex)
     dbdir='Library/Application Support/Plex Media Server/Plug-in Support/Databases'
@@ -260,19 +288,15 @@ Never boot a restored Plex to check it.
 
 ### Prove the real-state backups
 
-After the cold copies and target edits, with the apps stopped and helpers
-removed, wait for both `ReplicationSource` objects (`plex-data`,
-`tautulli-data`) to be idle, with no sync or cleanup in progress. Record
-both previous `status.lastSyncTime` values. Away from the scheduled runs,
-set a fresh `spec.trigger.manual` value for each source in Git. Keep the
-schedule in the file; manual takes precedence. Observe a fresh
-`status.lastSyncStartTime` after the edits and the trigger, then require its
-matching `status.lastManualSync` and a successful `status.lastSyncTime` newer
-than the recorded one. A pre-existing scheduled
-sync can finish under the new manual tag; don't count it as a fresh copy.
-Keep both apps stopped and retain the offline parity check. Remove `manual`
-from both sources in Git after the proof, **also on failure or abandonment**:
-a leftover manual value suppresses the nightly schedule.
+After cold parity and target edits, remove the helpers. Keep both apps off.
+Use a reviewed Git change to add a temporary manual-only source per claim.
+Use a unique `spec.trigger.manual` value and preserve earlier backup points.
+Wait for the matching `status.lastManualSync` and a fresh successful
+`status.lastSyncTime`. If using this procedure with an active schedule,
+first verify the source is idle. Require a sync started after the manual
+request; an older run may finish under the new tag. Remove the temporary
+source after proof, including on failure. On an active source, remove the
+manual value instead; leaving it suppresses the schedule.
 
 Check thin-pool headroom for the separate proof claims, snapshots and mover
 caches. Use a fresh `ReplicationDestination` per app and a separate PVC that
@@ -348,15 +372,13 @@ both new traffic paths closed. See the VolSync 0.17.0 [source schema][vsrc],
 
 ### Plex and Tautulli DNS
 
-Use the [first-wave RouterOS pattern](arrs-cutover.md#first-wave-router-and-dns).
-In `ansible/group_vars/routeros.yaml`, keep the Docker inventory list for
-fallback and add `plex: media_lan` and `tautulli: home_lan` to
-`routeros_gateway_apps`. The firewall policy must emit only the gateway
+In `ansible/group_vars/routeros.yaml`, remove the two Docker names and add
+`plex: media_lan` and `tautulli: home_lan` to `routeros_gateway_apps`. The firewall policy must emit only the gateway
 record for each moved app while enabled. Extend the assertions in
 `ansible/tests/routeros-firewall-policy.yaml` to expect exactly one 5m
-record at each LAN address below, unchanged first-wave peer NAT and the
-Docker fallback when disabled. Keep the CI Docker-hostname inventory
-comparison exact. Check KDS's filtered/public DNS and the owner tailnet,
+record at each LAN address below, unchanged [download peer NAT](arrs-cutover.md#router-and-peer-forwarding) and no
+records for these names with gateways disabled until the revert. Keep the
+CI Docker-hostname inventory comparison exact. Check KDS's filtered/public DNS and the owner tailnet,
 not just the main Wi-Fi.
 
 | App | Router A record | Public A record for tailnet clients |
@@ -379,20 +401,16 @@ not a clean application checkpoint. Verify restored integrity and content.
 Keep Plex’s 133 MiB cache in the backup; library metadata is not disposable.
 Keep transcodes on disk-backed `emptyDir`. Don’t back up Tailscale state here.
 
-Freeze activity. Remove the new routes and Plex Serve handler/grant, return
-Kubernetes writers to zero in Git and wait for pod termination. Keep a cold
-target copy. Restore Docker DNS and caller URLs. Confirm Seerr’s Docker TCP
-443 exception is present **before** restoring its Docker HTTPS URL; restore
-the rule first if retired. Start only Docker Plex then Tautulli, and test
-DNS/TLS, Seerr sync and actual playback. Once both Docker containers are
-healthy and both cluster Deployments are confirmed at zero, restore the
-recorded restart policies and automation for just those two services.
-Don't redeploy the whole Docker stack: that could restart an already moved
-Seerr. Only then reopen requests. Untouched Docker
+Use the shared rollback order. Freeze activity and remove the Plex Serve
+handler and grant. Keep a cold target copy. Restore caller URLs and confirm
+Seerr’s Docker TCP 443 exception before restoring its Docker HTTPS URL.
+Start only Docker Plex, then Tautulli, before switching DNS back. Test
+DNS/TLS, Seerr sync and playback. Do not redeploy the whole Docker stack:
+that could restart Seerr. Untouched Docker
 volumes lose new watch progress, library and settings changes, and Tautulli
 history. Keeping those writes needs a verified cold reverse-copy of compatible
-state and reverting Service URLs and advertisements. If the Arrs/Seerr wave
-also needs rolling back, follow [its whole-wave rollback](arrs-cutover.md#roll-back).
+state and reverting Service URLs and advertisements. Leave the download
+apps and Seerr on Talos during Plex/Tautulli rollback.
 Never run both Plex identities.
 
 [sharing]: https://tailscale.com/docs/features/sharing

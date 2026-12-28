@@ -1,9 +1,6 @@
 # Kubernetes migration design
 
-**Status:** work started on 2026-12-24, after you wrote: "if weve got the cluster design
-locked in and the acceptance criteria and defnition of done confirmed then lets cook and
-drive this work through to completion". The cluster is running, and every live app is
-still on Docker. Progress is tracked in [#2190][issue-2190].
+See [#2190][issue-2190] for migration progress.
 
 The goal is to run every app on a new Talos Linux cluster, built beside the
 live Docker host. Docker stays live until you sign off, and is then removed.
@@ -14,19 +11,11 @@ server gains no high availability from Kubernetes. What it can gain is
 automatic reconciliation from Git, a rebuildable platform, and enforced
 network policy. The pilot in phase 2 tests whether that's worth the cost.
 
-## What the earlier attempts teach
+## Design lessons
 
-| Attempt | What happened | Lesson |
-| --- | --- | --- |
-| Jun–Sep 2025 | Three control-plane VMs with Longhorn. Volumes failed with multi-attach errors, and the cluster was reset in July and September. | Don't simulate several servers on one. |
-| Feb 2026 | One node. The Proxmox host hung within minutes of the first Flux deployment. Several VM settings changed in one commit, so no cause was isolated. | Change one thing at a time, and trust the hardware first. |
-| May 2026 | MemTest86 found a faulty 32 GB DIMM after a host crash on 18 May. | The DIMM might explain the February hangs. That's unproven, but Flux ran in November without a host hang. |
-| Jun–Aug 2026 | Manifests for all the apps, with a single switch that stopped Docker and started Talos. It never ran, because there wasn't enough RAM. | Get one app live before writing the rest. Never cut over everything at once. |
-| Nov 2026 | A live 3 GiB VM beside production: 135 commits and 78,068 added lines in 3 days. It stopped with 669 MiB available where the next test needed 832 MiB. | Size the VM first. Keep evidence proportionate. |
-
-These choices were sound and stay: one Talos node, Flux, Cilium,
-External Secrets with 1Password, cert-manager, local disks for app state,
-static NFS volumes for media, and image digests copied from Compose.
+Move one app or dependency group at a time. Size the VM first. On a single
+host, multiple control planes do not give hardware redundancy. Change one
+thing at a time when diagnosing a host failure.
 
 ## Capacity
 
@@ -35,18 +24,18 @@ RAM decides whether both platforms can run together.
 | Item | Measured |
 | --- | --- |
 | Host RAM | 31,834 MiB, in one of four slots |
-| Host RAM available with TrueNAS and Docker running, 24 December | 5,867 MiB |
-| Docker containers at idle, 24 December | About 4.3 GiB |
-| Talos, Kubernetes, and Cilium with no apps, November | About 2.1 GiB working set |
-| Host RAM available with all three VMs running, 25 December | 4,088 MiB |
-| Cluster VM RAM available before monitoring, 25 December | 3,312 of 5,836 MiB |
+| Host RAM available with TrueNAS and Docker running | 5,867 MiB |
+| Docker containers at idle | About 4.3 GiB |
+| Talos, Kubernetes, and Cilium with no apps | About 2.1 GiB working set |
+| Host RAM available with all three VMs running | 4,088 MiB |
+| Cluster VM RAM available before monitoring | 3,312 of 5,836 MiB |
 
 The server has 32 GB, so Docker shrinks as apps leave and the cluster takes the
 space. These targets, in GiB, are estimates to confirm at each step:
 
 | Step | TrueNAS | Docker | Talos | Host and ARC | Spare |
 | --- | --- | --- | --- | --- | --- |
-| Before 24 December | 10 | 10 | 0 | 5 | 6 |
+| Docker only | 10 | 10 | 0 | 5 | 6 |
 | Empty cluster | 8 | 8 | 6 | 5 | 4 |
 | Pilot | 8 | 8 | 7 | 5 | 3 |
 | Downloads moved | 8 | 6 | 9 | 5 | 3 |
@@ -85,7 +74,7 @@ before any app moves.
 | Area | Choice | Why |
 | --- | --- | --- |
 | Topology | One Talos VM as control plane and worker | Three VMs would still fail together with the server. |
-| Versions | Talos 1.15.x and Kubernetes 1.36.x | Talos 1.14 community support [ended on 23 December][talos-matrix]. Cilium 1.20 [lists Kubernetes only up to 1.36][cilium-k8s]. |
+| Versions | Talos 1.15.x and Kubernetes 1.36.x | Use a [supported Talos release][talos-matrix]. Cilium 1.20 [lists Kubernetes only up to 1.36][cilium-k8s]. |
 | VM | OVMF, q35, `host` CPU, VirtIO SCSI (not Single), no ballooning | [Talos guidance for Proxmox][talos-pve]. |
 | Machine config | `talosctl` patches in Git, secrets in 1Password | No extra tool. talhelper is archived. |
 | VM provisioning | OpenTofu, in a new root with its own state | The old root state is lost, so a new root can't touch the live VMs. |
@@ -93,7 +82,7 @@ before any app moves.
 | App packaging | bjw-s app-template, plain manifests for exceptions | June's hand-written manifests repeated the same six files per app. |
 | Network | Cilium 1.20.x, replacing kube-proxy | One component for pod networking, policy, load balancing, and ingress. The single-node Talos bug that pinned the June design is [closed][cilium-46010]. |
 | Service addresses | Cilium LB IPAM, with a fixed route on the MikroTik router for each address | With one node, the next hop never changes, so BGP would add a moving part for no gain. The addresses sit outside every existing subnet, so all traffic to them passes the router's firewall. Cilium BGP becomes the choice if a second node is added. L2 announcements are still [beta][cilium-l2]. |
-| Ingress | Cilium Gateway API, with separate `admin`, `home`, and `media` gateways and addresses | Nothing extra to run. It served HTTP and HTTPS here in November and returned 404 for unknown hostnames. Envoy Gateway separates the gateways better, but by default it reserves 1.75 GiB. See [Network rules](#network-rules) for the trade-off. |
+| Ingress | Cilium Gateway API, with separate `admin`, `home`, and `media` gateways and addresses | Nothing extra to run. Envoy Gateway separates the gateways better, but by default it reserves 1.75 GiB. See [Network rules](#network-rules) for the trade-off. |
 | Login | Native OIDC to Pocket ID where the app supports it. oauth2-proxy sits in front of apps with no login. | Admin pages need both an allowed network and a login. Cilium's own external auth is new in 1.20 and [experimental][gep-1494] in Gateway API. |
 | Tailnet access | One Tailscale subnet router pod, without the operator, that advertises only the gateways' Tailscale addresses. See [Home and away](#home-and-away). | Friends use machine sharing, which [doesn't carry subnet routes][ts-sharing]. They get a separate shared device that reaches only Plex and Seerr. Proxmox stays on the tailnet for recovery. |
 | App names | One record per app in public DNS, pointing at its gateway's Tailscale address, and one on the router, pointing at its home address | Separate records let apps move one at a time. On RouterOS a wildcard wins over an app's own record, so the router lists every Docker app by name instead. |
@@ -160,8 +149,8 @@ The `admin` gateway is the exception:
 - **Per-gateway source ranges use an alpha Cilium resource.** Read its release notes
   before each Cilium upgrade, and upgrade one minor version at a time.
 
-A comparison on 24 December rated Envoy Gateway moderately higher, because each of its
-gateways has its own proxy that app policies can tell apart. You chose Cilium to save
+Envoy Gateway separates gateways better, because each of its
+gateways has its own proxy that app policies can tell apart. The design uses Cilium to save
 memory. Envoy Gateway comes back only if Cilium fails a C5 test and has no supported
 fix. Both use the standard Gateway API, so most routes would carry over.
 
@@ -186,10 +175,6 @@ folder:
 - **What that costs:** major version upgrades are done by hand, using a dump and restore
   or Immich's upgrade image. Reconsider if a second server is added, or if losing up to a
   day of changes becomes unacceptable.
-- **Immich was upgraded on Docker first**, on 24 December. PostgreSQL 14 had
-  [lost support on 12 November][pg-versions]. The database is now on 19, and all 85 tables
-  kept their row counts. Immich moved from 3.4.3 to 4.0.1 the same day, because 3.4.3
-  can't back up PostgreSQL 19.
 - **Immich keeps its original search models**, through
   `MACHINE_LEARNING_MODEL_REVISION=main`. The setting has to move to Kubernetes with it.
   Version 4's default models would make new photos less comparable with the stored search
@@ -203,12 +188,11 @@ folder:
 | Exporters for Proxmox, TrueNAS, and the router | Disk health, pool state, and host memory | Phase 2 |
 | Loki and Alloy | Logs and Kubernetes events, 7 days kept to match the metrics. Alloy collects them, Loki stores them, and Grafana shows them beside the metrics. | Phase 1 |
 
-Alert rules run in Prometheus and show in Grafana. Nothing sends them to you, so you see
-a problem only when you open Grafana, and a dead server shows nothing at all. You chose
-this on 25 December: "loki/prometheus/grafana only".
+Prometheus evaluates alerts and Grafana shows them. There is no alert
+forwarding, and a dead server shows nothing.
 
 Loki runs as a single process on a local volume. The Docker containers wrote about
-0.36 MB of logs in one quiet hour on 24 December, or roughly 9 MB a day at that rate, so
+0.36 MB of logs in one quiet hour, or roughly 9 MB a day at that rate, so
 one process is plenty. The [Loki chart][loki-chart] turns on two memory caches by
 default, sized at 8 GB and 1 GB. Both are turned off, along with its canary and
 gateway. Alloy reads logs through the Kubernetes API, so it needs
@@ -219,16 +203,14 @@ metrics by default, so the machine config turns them on, to measure disk speed f
 Scheduler and controller metrics stay off. Alerts for kube-proxy, multi-node setups, and
 30-day availability are turned off.
 
-**No service probes the apps.** You ruled that out on 25 December: "testing and validation
-is critical but this doesnt need a dedicated service running anywhere". Each app is checked
-before and after its move, from real devices on the networks that should and shouldn't
-reach it.
+**No dedicated service probes the apps.** Check each app before and after
+its move from devices on networks that should and should not reach it.
 
 An AI agent on your laptop gets the same evidence you do, and can't change
 anything:
 
 - The official Grafana MCP server, with write tools off and a Viewer account. It was tested
-  on a throwaway Grafana, and not yet on the cluster.
+  on a throwaway Grafana.
 - The Talos `os:reader` role, and Cilium's Hubble for blocked connections.
 - Every alert links to a runbook, either upstream or in `docs/`.
 
@@ -290,11 +272,7 @@ That isn't a point-in-time copy, so a running SQLite database could be
 backed up corrupt. VolSync's automatic restore also [requires snapshots][volsync],
 which the chosen storage didn't have.
 
-The storage trial passed on the real cluster on 25 December, so app volumes use OpenEBS LVM
-LocalPV, and the fallback isn't needed. The trial restored a local snapshot, made three
-backups to Backblaze, deleted the original volume, and restored the newest data from
-Backblaze. Pruning also worked with the key that can't permanently delete, and a full check
-of the backup found no errors. It used about 20 MiB of test data, not a real app.
+App volumes use OpenEBS LVM LocalPV. The storage trial used disposable data.
 
 The two options were:
 
@@ -304,7 +282,7 @@ The two options were:
    pool filling up. ZFS LocalPV was dropped because it adds a second
    ZFS cache inside the VM. Mayastor was dropped because it
    [needs three nodes][mayastor].
-1. **Fallback:** local-path-provisioner, which worked here in November. Each app
+1. **Fallback:** local-path-provisioner. Each app
    then stops briefly at night while its data is copied.
 
 Each kind of data has one backup path to Backblaze B2, and all of it is encrypted
@@ -313,10 +291,10 @@ before it leaves the house:
 | Data | Path | Why |
 | --- | --- | --- |
 | App volumes | VolSync with restic, nightly | restic is VolSync's [backup mover][volsync-movers]. Its other movers copy or sync. |
-| Miniflux database | The same as other app volumes | The whole database is on one volume, so PostgreSQL allows [a snapshot while it runs][pg-snapshot]. A restored copy replays its log on first start. This needs no separate dump job, and one alert covers every app. You accepted losing up to a day of changes on 24 December. |
+| Miniflux database | The same as other app volumes | The whole database is on one volume, so PostgreSQL allows [a snapshot while it runs][pg-snapshot]. A restored copy replays its log on first start. This needs no separate dump job, and one alert covers every app. |
 | Immich database | Nightly `pg_dump` into the same TrueNAS dataset as its photos, then the snapshot | Immich says stopping its server is safest, and otherwise to [save the database first and the files second][immich-backup]. The worst case is then usually a photo that has to be added again. |
 | Nextcloud database | The same, in maintenance mode until the snapshot is taken | Nothing can change in between, so the database and files match. |
-| Photos, files, music, audiobooks | TrueNAS Cloud Sync from a snapshot, with remote encryption on | Works when the cluster is down. The older jobs use only Backblaze's server-side encryption, so new encrypted jobs started in a new bucket on 25 December. The old jobs and copies stay until a restore from the new ones works. |
+| Photos, files, music, audiobooks | TrueNAS Cloud Sync from a snapshot, with remote encryption on | Works when the cluster is down. Keep old copies until an encrypted restore works. |
 
 This replaces the AWS design in that earlier plan, because it needs no
 off-site server. Backblaze can't read file contents, but it can see the names of the
@@ -329,8 +307,7 @@ server, the laptop, or a 1Password login: account recovery codes, encryption pas
 and salts, the Backblaze keys, and the Talos secrets.
 
 **Accepted risk: there's no second copy at home.** Snapshots share a pool with the
-originals, so losing the pool leaves only Backblaze. You accepted this on 24 December,
-and no external disk is planned.
+originals, so losing the pool leaves only Backblaze.
 
 To stop a hacked cluster from erasing backups, its Backblaze key can't delete old
 versions, and the bucket keeps replaced or deleted files for 30 days. Object Lock isn't assumed: restic
@@ -355,7 +332,7 @@ flowchart TD
 
 | Phase | Work | Exit criteria |
 | --- | --- | --- |
-| 0. Safety net | Repair off-site backups. Save the credentials that exist only on this server or laptop. | The installed RAM module is the one that passed MemTest86 in May, with no ECC errors logged. Host memory, disk space, and pool health are measured. Every kind of irreplaceable data, audiobooks included, has a current encrypted off-site copy, and one of each has been restored. |
+| 0. Safety net | Repair off-site backups. Save the credentials that exist only on this server or laptop. | The installed RAM module is the one that passed MemTest86, with no ECC errors logged. Host memory, disk space, and pool health are measured. Every kind of irreplaceable data, audiobooks included, has a current encrypted off-site copy, and one of each has been restored. |
 | 1. Empty cluster | Build the VM, platform, and storage trial. | Criteria C1–C6 pass, using a throwaway app. |
 | 2. Pilot | Move Miniflux (PostgreSQL) and Audiobookshelf (SQLite and NFS). | Both meet the app definition of done, and one has been rolled back to Docker and moved again. |
 | 3. Waves | See the next table. | Every app meets the app definition of done. |
@@ -366,37 +343,70 @@ The waves run in this order:
 
 | Wave | Apps | Reason |
 | --- | --- | --- |
-| 1 | Radarr, Sonarr, Lidarr, Prowlarr, Recyclarr, qBittorrent, qbitwebui, SABnzbd, Seerr | One dependency group; see [the cutover runbook](arrs-cutover.md) |
+| 1 | Radarr, Sonarr, Lidarr, Prowlarr, Recyclarr, qBittorrent, qbitwebui, SABnzbd | One dependency group; see [restore and rollback](arrs-cutover.md) |
 | 2 | Immich | Second-largest; runs on CPU until wave 7 |
 | 3 | Nextcloud, cron, and Collabora | Database and files must match |
 | 4 | CouchDB, Pinchflat | Low risk and few dependencies |
 | 5 | Pocket ID | Other logins depend on it; use the [separate window](pocket-id-cutover.md) |
-| 6 | Plex and Tautulli | Move after Arrs and Seerr; verify CPU playback and friends’ replacement access in the [media window](media-cutover.md) |
+| 6 | Seerr, then Plex and Tautulli | [Move Seerr separately](media-cutover.md#seerr-cutover) after the download group. Verify CPU playback and friends’ access when moving Plex. |
 | 7 | Jellyfin | Stays on Docker with QSV until the owner approves the iGPU move |
 
 Traefik, the socket proxy, Portainer, and Beszel are replaced, not moved.
 
 ### How one app moves
 
-1. Rehearse with a restored copy of app data, except Plex: use disposable
-   config and check production-state parity offline. Media is
-   mounted read-only, and outgoing jobs are off.
-1. Disable Portainer Git polling and webhooks, then stop the app. Keep its
-   stack, containers and volumes for rollback. Follow the
-   [small-app handoff](small-apps-cutover.md#preflight-and-fences) where applicable.
-1. Snapshot its files on TrueNAS and its database at the same moment.
-1. Copy the final data at the same app version, and compare checksums or row counts.
-1. Start it on Kubernetes, and point its hostname at the new gateway in public DNS
-   and on the router.
-1. Leave the Docker volume untouched until phase 5.
+Use Git for production activation and rollback. Do not suspend Flux or patch
+live replica counts. Follow the app runbook for data checks, dependency order
+and access fences. Rehearse on separate data with jobs off and shared files
+read-only. For Plex, rehearse with disposable config only.
 
-To roll back, stop the Kubernetes app in Git, restore the matching files and database
-from the snapshot as needed, restore the hostname, and start the retained Docker
-containers before re-enabling automation. Starting Docker
-without restoring the files would pair an old database with newer files. Data written
-since the move is lost unless it's exported first, so problems need to be found early.
-Each app is checked straight after its move. App upgrades wait until that check
-passes.
+1. Stage the app at zero replicas in Git, with no routes or backup schedule.
+   Check the applied revision, claims, secrets and actual pods. Zero replicas
+   neither removes routes nor stops VolSync. Verify there is no scheduled
+   source or active mover for the target before copying. Dependencies needed
+   for a restore may be started separately through Git; keep the app off.
+2. Open the activation PR and get green CI while Docker still serves traffic.
+   The PR starts the app, adds its routes and backup schedule, and removes the
+   old Compose file, its `docker/portainer-stacks.yaml` entry and Docker DNS
+   name. Stage the router's gateway mapping in Git without applying it yet.
+   For a shared Compose file, use a rollback profile instead of deleting the
+   service from the file; test the default service list and keep active DNS and
+   CI inventory consistent. The hostname check reads Compose `Host(...)` rules
+   even for profiled services. Remove the old rule in Git with the DNS name;
+   the retained container keeps its labels. Portainer can delete it when its
+   service disappears from a Compose file that remains. A rollback profile
+   (for example, `profiles: [rollback]`) or removing the whole file avoids that.
+3. Fence clients, jobs and Docker redeploys. Record the old restart policy.
+   Set `docker update --restart=no <container>`, stop it cleanly and verify
+   both the stop and the policy. Keep the container and its volumes. Take any
+   required matching NAS snapshot and database copy. Copy the stopped data at
+   the same app version and compare files or database contents before merging.
+   Use a fresh target and remove copy helpers before starting the app. Skip
+   `lost+found` only if it is a real directory and you can prove it is empty;
+   stop if it is unreadable or contains files.
+4. Merge the activation PR. Wait for Flux to apply that revision and verify
+   the workloads, routes and backup configuration. Check TLS and real app
+   behavior on both the LAN and tailnet gateway addresses using the production
+   hostname without changing DNS. Check allowed and denied clients. Verify a
+   fresh successful backup and any app-specific restore gate. A DNS override
+   is not an access fence.
+5. Apply the router mapping and change public DNS. Check answers and TTLs on
+   both paths, then repeat the client tests. Keep Docker stopped and leave its
+   data intact. Resume jobs only after acceptance. Do not upgrade during the move.
+
+**Before merge:** if aborting, keep the cluster app off and start the retained
+Docker container. Check it before restoring its restart policy and automation.
+
+**After merge:** freeze access and jobs, revert the activation PR, and wait
+for Flux to apply the revert. Verify the cluster app, routes and scheduled
+backups are off, and that no writer, helper or mover remains. Keep redeploys
+held. Start the retained Docker container and check it, then switch router and
+public DNS back. Restore the old restart policy and automation only after
+Docker is healthy and the cluster is fenced. Keep newer cluster data separately
+if it may be needed. The retained Docker copy loses changes made on Talos since
+the move. A Git revert does not undo NAS writes. For paired database and file
+state, restore or transfer a matching pair before restarting Docker. See the
+[small app restore checks](small-apps-cutover.md) for their retained state.
 
 ## Acceptance criteria
 
@@ -444,22 +454,6 @@ passes.
 These tests can show that each criterion is met. They can't guarantee that
 nothing will ever fail, which is why rollback stays available until phase 5.
 
-## Not yet verified
-
-- Memory use of the monitoring stack on the real cluster.
-- Restores of the encrypted photos, audiobooks, and music.
-- A production Let's Encrypt certificate.
-- Logins through oauth2-proxy and Pocket ID, including when sessions expire.
-- Peak container memory. The recorded peaks cover only the hours since docker-host's
-  last restart.
-- Fixed routes from this router to Cilium's addresses, and whether one gateway
-  refuses another's hostnames.
-- Restoring a backup made by the live Immich 4.0.1 server. A backup made on a copy was
-  restored.
-- Whether devices connect to the subnet router pod
-  directly or through Tailscale's slower relays.
-- iGPU passthrough to a Talos VM on this server.
-
 [alloy-logs]: https://grafana.com/docs/alloy/latest/reference/components/loki/loki.source.kubernetes/
 [cilium-46010]: https://github.com/cilium/cilium/issues/46010
 [cilium-48706]: https://github.com/cilium/cilium/issues/48706
@@ -480,7 +474,6 @@ nothing will ever fail, which is why rollback stays available until phase 5.
 [loki-chart]: https://github.com/grafana-community/helm-charts/blob/main/charts/loki/values.yaml
 [lvm-snapshot]: https://github.com/openebs/lvm-localpv/blob/develop/docs/snapshot.md
 [mayastor]: https://openebs.io/docs/quickstart-guide/prerequisites
-[pg-versions]: https://www.postgresql.org/support/versioning/
 [pg-snapshot]: https://www.postgresql.org/docs/current/backup-file.html
 [pve-nfs]: https://forum.proxmox.com/threads/cant-seem-to-share-zfs-pool-out-via-nfs-on-5-1.37945/
 [restic-lock]: https://forum.restic.net/t/backblaze-object-lock-ransomware-protection/6651
