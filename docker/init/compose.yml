@@ -21,7 +21,7 @@ services:
       - traefik.enable=true
       - traefik.http.routers.portainer.rule=Host(`portainer.local.elmurphy.com`)
       - traefik.http.routers.portainer.tls=true
-      - traefik.http.routers.portainer.middlewares=kds-media-only@file
+      - traefik.http.routers.portainer.middlewares=mgmt-and-tailnet-only@file
       - traefik.http.services.portainer.loadbalancer.server.port=9000
     depends_on:
       - traefik
