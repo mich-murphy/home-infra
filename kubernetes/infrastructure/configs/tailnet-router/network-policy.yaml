@@ -15,6 +15,10 @@ spec:
               operator: Exists
             - key: k8s:io.cilium.k8s.namespace.labels.access.elmurphy.com/class
               operator: Exists
+    - toCIDR: [10.77.20.101/32]
+      toPorts:
+        - ports:
+            - {port: "443", protocol: TCP}
     - toCIDRSet:
         - cidr: 0.0.0.0/0
           except:
