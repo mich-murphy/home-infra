@@ -142,10 +142,14 @@ jobs:
             render
           yq '.' kubernetes/apps/storage-trial/*.yaml | render
           for release in kubernetes/infrastructure/controllers/platform/*.yaml kubernetes/monitoring/controllers/*.yaml kubernetes/apps/*/release.yaml; do
-            [[ "${release##*/}" == kustomization.yaml ]] && continue
+            [[ "${release##*/}" == kustomization.yaml || "${release##*/}" == app-template.yaml ]] && continue
+            source=${release}
+            if [[ $(yq -N 'select(.kind == "HelmRelease") | .spec.chartRef.name' "${release}") == app-template ]]; then
+              source=kubernetes/infrastructure/controllers/platform/app-template.yaml
+            fi
             namespace=$(yq -N 'select(.kind == "HelmRelease") | .metadata.namespace' "${release}")
             name=$(yq -N 'select(.kind == "HelmRelease") | .spec.releaseName' "${release}")
-            oci=$(yq -N 'select(.kind == "OCIRepository") | .spec.url + "@" + .spec.ref.digest' "${release}")
+            oci=$(yq -N 'select(.kind == "OCIRepository") | .spec.url + "@" + .spec.ref.digest' "${source}")
             if [[ -n ${oci} ]]; then
               chart=("${oci}")
             else
