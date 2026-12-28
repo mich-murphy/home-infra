@@ -1,36 +1,3 @@
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: backup-nextcloud-html
-  namespace: nextcloud
-spec:
-  refreshInterval: 24h
-  secretStoreRef:
-    name: home-platform
-    kind: ClusterSecretStore
-  target:
-    name: backup-nextcloud-html
-    deletionPolicy: Retain
-    template:
-      data:
-        RESTIC_REPOSITORY: 'b2:{{ .bucket }}:apps/nextcloud-html'
-        RESTIC_PASSWORD: '{{ .password }}'
-        B2_ACCOUNT_ID: '{{ .keyId }}'
-        B2_ACCOUNT_KEY: '{{ .applicationKey }}'
-  data:
-    - secretKey: bucket
-      remoteRef:
-        key: app-backups/bucket
-    - secretKey: password
-      remoteRef:
-        key: app-backups/password
-    - secretKey: keyId
-      remoteRef:
-        key: app-backups/key-id
-    - secretKey: applicationKey
-      remoteRef:
-        key: app-backups/application-key
----
 apiVersion: volsync.backube/v1alpha1
 kind: ReplicationSource
 metadata:
@@ -58,39 +25,6 @@ spec:
       requests: {cpu: 50m, memory: 128Mi}
       limits: {memory: 384Mi}
 ---
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: backup-nextcloud-database
-  namespace: nextcloud
-spec:
-  refreshInterval: 24h
-  secretStoreRef:
-    name: home-platform
-    kind: ClusterSecretStore
-  target:
-    name: backup-nextcloud-database
-    deletionPolicy: Retain
-    template:
-      data:
-        RESTIC_REPOSITORY: 'b2:{{ .bucket }}:apps/nextcloud-database'
-        RESTIC_PASSWORD: '{{ .password }}'
-        B2_ACCOUNT_ID: '{{ .keyId }}'
-        B2_ACCOUNT_KEY: '{{ .applicationKey }}'
-  data:
-    - secretKey: bucket
-      remoteRef:
-        key: app-backups/bucket
-    - secretKey: password
-      remoteRef:
-        key: app-backups/password
-    - secretKey: keyId
-      remoteRef:
-        key: app-backups/key-id
-    - secretKey: applicationKey
-      remoteRef:
-        key: app-backups/application-key
----
 apiVersion: volsync.backube/v1alpha1
 kind: ReplicationSource
 metadata:
@@ -117,39 +51,6 @@ spec:
     moverResources:
       requests: {cpu: 50m, memory: 128Mi}
       limits: {memory: 384Mi}
----
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: backup-nextcloud-cache
-  namespace: nextcloud
-spec:
-  refreshInterval: 24h
-  secretStoreRef:
-    name: home-platform
-    kind: ClusterSecretStore
-  target:
-    name: backup-nextcloud-cache
-    deletionPolicy: Retain
-    template:
-      data:
-        RESTIC_REPOSITORY: 'b2:{{ .bucket }}:apps/nextcloud-cache'
-        RESTIC_PASSWORD: '{{ .password }}'
-        B2_ACCOUNT_ID: '{{ .keyId }}'
-        B2_ACCOUNT_KEY: '{{ .applicationKey }}'
-  data:
-    - secretKey: bucket
-      remoteRef:
-        key: app-backups/bucket
-    - secretKey: password
-      remoteRef:
-        key: app-backups/password
-    - secretKey: keyId
-      remoteRef:
-        key: app-backups/key-id
-    - secretKey: applicationKey
-      remoteRef:
-        key: app-backups/application-key
 ---
 apiVersion: volsync.backube/v1alpha1
 kind: ReplicationSource

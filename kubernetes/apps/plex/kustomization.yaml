@@ -6,4 +6,4 @@ resources:
   - release.yaml
   - media.yaml
   - claim.yaml
-  - backup.yaml
+  - backup-secret.yaml

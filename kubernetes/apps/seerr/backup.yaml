@@ -1,36 +1,3 @@
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: backup-seerr-data
-  namespace: seerr
-spec:
-  refreshInterval: 24h
-  secretStoreRef:
-    name: home-platform
-    kind: ClusterSecretStore
-  target:
-    name: backup-seerr-data
-    deletionPolicy: Retain
-    template:
-      data:
-        RESTIC_REPOSITORY: 'b2:{{ .bucket }}:apps/seerr-data'
-        RESTIC_PASSWORD: '{{ .password }}'
-        B2_ACCOUNT_ID: '{{ .keyId }}'
-        B2_ACCOUNT_KEY: '{{ .applicationKey }}'
-  data:
-    - secretKey: bucket
-      remoteRef:
-        key: app-backups/bucket
-    - secretKey: password
-      remoteRef:
-        key: app-backups/password
-    - secretKey: keyId
-      remoteRef:
-        key: app-backups/key-id
-    - secretKey: applicationKey
-      remoteRef:
-        key: app-backups/application-key
----
 apiVersion: volsync.backube/v1alpha1
 kind: ReplicationSource
 metadata:
