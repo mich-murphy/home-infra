@@ -1,11 +1,17 @@
 apiVersion: source.toolkit.fluxcd.io/v1
-kind: HelmRepository
+kind: OCIRepository
 metadata:
   name: metrics
   namespace: monitoring
 spec:
   interval: 30m
-  url: https://prometheus-community.github.io/helm-charts
+  url: oci://ghcr.io/prometheus-community/charts/kube-prometheus-stack
+  layerSelector:
+    mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
+    operation: copy
+  ref:
+    tag: 96.9.5
+    digest: sha256:8a035d623b1c7b1064596e6cbb693c70d936101869660d7bb19cb093384da113
 ---
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
@@ -15,13 +21,9 @@ metadata:
 spec:
   interval: 30m
   releaseName: metrics
-  chart:
-    spec:
-      chart: kube-prometheus-stack
-      version: "96.9.5"
-      sourceRef:
-        kind: HelmRepository
-        name: metrics
+  chartRef:
+    kind: OCIRepository
+    name: metrics
   install:
     crds: Create
   upgrade:
