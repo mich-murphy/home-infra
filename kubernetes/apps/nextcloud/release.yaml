@@ -127,7 +127,7 @@ spec:
               POSTGRES_PASSWORD:
                 secretKeyRef: {name: nextcloud, key: POSTGRES_PASSWORD}
             probes:
-              startup: &dbProbe
+              readiness:
                 enabled: true
                 custom: true
                 spec:
@@ -135,8 +135,6 @@ spec:
                   periodSeconds: 10
                   timeoutSeconds: 5
                   failureThreshold: 12
-              readiness: *dbProbe
-              liveness: *dbProbe
             securityContext:
               <<: &unprivileged
                 allowPrivilegeEscalation: false
@@ -175,7 +173,7 @@ spec:
             env:
               REDIS_PASSWORD: *redisPassword
             probes:
-              startup: &redisProbe
+              readiness:
                 enabled: true
                 custom: true
                 spec:
@@ -184,8 +182,6 @@ spec:
                   periodSeconds: 10
                   timeoutSeconds: 5
                   failureThreshold: 6
-              readiness: *redisProbe
-              liveness: *redisProbe
             securityContext:
               <<: *unprivileged
               readOnlyRootFilesystem: true

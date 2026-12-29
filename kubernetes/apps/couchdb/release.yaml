@@ -36,23 +36,11 @@ spec:
                 valueFrom:
                   secretKeyRef: {name: couchdb, key: password}
             probes:
-              startup: &probe
+              readiness:
                 enabled: true
                 type: HTTP
                 path: /_up
                 port: 5984
-                spec:
-                  periodSeconds: 10
-                  timeoutSeconds: 5
-                  failureThreshold: 12
-              liveness:
-                <<: *probe
-                spec:
-                  periodSeconds: 30
-                  timeoutSeconds: 5
-                  failureThreshold: 3
-              readiness:
-                <<: *probe
                 spec:
                   periodSeconds: 10
                   timeoutSeconds: 5
