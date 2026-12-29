@@ -21,8 +21,7 @@ spec:
           app:
             image: &nextcloudImage
               repository: docker.io/library/nextcloud
-              tag: 35.0.4-apache
-              digest: sha256:5595ae2387a168ecb18f68deb26bd6d18da38e10da689a1b229cc74a231a40cc
+              tag: 35.0.4-apache@sha256:5595ae2387a168ecb18f68deb26bd6d18da38e10da689a1b229cc74a231a40cc
             command: [/bin/sh, -ec]
             args:
               - &nextcloudStart |
@@ -108,8 +107,7 @@ spec:
           app:
             image:
               repository: docker.io/library/postgres
-              tag: "18.7"
-              digest: sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+              tag: 18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
             command: [/bin/sh, -ec]
             args:
               - |
@@ -158,8 +156,7 @@ spec:
           app:
             image:
               repository: docker.io/library/redis
-              tag: 8.12.2
-              digest: sha256:f0f308ce3b9a22a57e11df9e8d7fdfc48daf4351c3ca3d2c017a2fb0e9df071a
+              tag: 8.12.2@sha256:f0f308ce3b9a22a57e11df9e8d7fdfc48daf4351c3ca3d2c017a2fb0e9df071a
             command: [/bin/sh, -ec]
             args:
               - |
@@ -207,8 +204,7 @@ spec:
           app:
             image:
               repository: docker.io/collabora/code
-              tag: 26.04.7.1.1
-              digest: sha256:4bd55e0ce1d019bd491c661136c69eac51d8e2d0b273ce3d3da33f54f2fc798d
+              tag: 26.04.7.1.1@sha256:4bd55e0ce1d019bd491c661136c69eac51d8e2d0b273ce3d3da33f54f2fc798d
             env:
               aliasgroup1: https://nextcloud.local.elmurphy.com:443
               aliasgroup2: http://nextcloud:80

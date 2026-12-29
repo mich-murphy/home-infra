@@ -30,8 +30,7 @@ spec:
           run:
             image: &image
               repository: ghcr.io/linuxserver/prowlarr
-              tag: "3.1.0.5799-ls173"
-              digest: sha256:1aa1afd6c10534389d0659d61108d9a5a983dff0e7e03e39c93b53a64c2df0e0
+              tag: 3.1.0.5799-ls173@sha256:1aa1afd6c10534389d0659d61108d9a5a983dff0e7e03e39c93b53a64c2df0e0
             securityContext: &securityContext
               allowPrivilegeEscalation: false
               readOnlyRootFilesystem: true

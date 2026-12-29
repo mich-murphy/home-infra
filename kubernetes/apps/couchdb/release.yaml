@@ -29,8 +29,7 @@ spec:
           app:
             image:
               repository: docker.io/apache/couchdb
-              tag: 3.5.4
-              digest: sha256:b9cf90a577feace24781abd1c50b4094c275113d966952313e01b40d3aa559f1
+              tag: 3.5.4@sha256:b9cf90a577feace24781abd1c50b4094c275113d966952313e01b40d3aa559f1
             env:
               COUCHDB_USER: admin
               COUCHDB_PASSWORD:
