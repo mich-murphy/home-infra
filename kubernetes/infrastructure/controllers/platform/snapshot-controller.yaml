@@ -36,6 +36,10 @@ spec:
     controller:
       args:
         featureGates: CSIVolumeGroupSnapshot=false
+      securityContext:
+        runAsGroup: 1000
+        allowPrivilegeEscalation: false
+        seccompProfile: {type: RuntimeDefault}
       resources:
         requests: {cpu: 10m, memory: 32Mi}
         limits: {memory: 96Mi}
