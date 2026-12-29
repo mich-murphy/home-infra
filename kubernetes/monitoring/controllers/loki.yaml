@@ -64,6 +64,7 @@ spec:
         tsdb_max_query_parallelism: 2
     singleBinary:
       sidecar: false
+      automountServiceAccountToken: false
       replicas: 1
       persistence:
         storageClass: app-lvm
