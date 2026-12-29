@@ -18,4 +18,4 @@ spec:
       seccompProfile: {type: RuntimeDefault}
     moverResources:
       requests: {cpu: 50m, memory: 128Mi}
-      limits: {memory: 384Mi}
+      limits: {memory: 768Mi}
