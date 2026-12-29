@@ -29,8 +29,7 @@ spec:
           app:
             image:
               repository: docker.io/plexinc/pms-docker
-              tag: 1.43.6.11212-fa660d0cd
-              digest: sha256:78be67b5a53da4ca21c9c78614486b9e54a39715f2c4eb558b451c7ff49e02ff
+              tag: 1.43.6.11212-fa660d0cd@sha256:78be67b5a53da4ca21c9c78614486b9e54a39715f2c4eb558b451c7ff49e02ff
             env:
               PLEX_UID: "1000"
               PLEX_GID: "1000"

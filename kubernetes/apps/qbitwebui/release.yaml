@@ -30,8 +30,7 @@ spec:
           app:
             image:
               repository: ghcr.io/mkbula/qbitwebui
-              tag: "2.45.0"
-              digest: sha256:16902a917228443595d5faf5953d38e8a635d57b6054dbd7dbd86d49d4d6c782
+              tag: 2.45.0@sha256:16902a917228443595d5faf5953d38e8a635d57b6054dbd7dbd86d49d4d6c782
             securityContext:
               allowPrivilegeEscalation: false
               readOnlyRootFilesystem: true
