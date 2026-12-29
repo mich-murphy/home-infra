@@ -8,6 +8,7 @@ spec:
   trigger:
     schedule: "40 18 * * *"
   restic:
+    unlock: "1"
     repository: backup-jellyfin-data
     moverSecurityContext:
       runAsNonRoot: true
