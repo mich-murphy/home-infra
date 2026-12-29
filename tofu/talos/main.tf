@@ -53,7 +53,7 @@ resource "proxmox_virtual_environment_vm" "talos" {
   }
 
   memory {
-    dedicated = 9216
+    dedicated = 11264
     floating  = 0
   }
 
@@ -85,6 +85,13 @@ resource "proxmox_virtual_environment_vm" "talos" {
     size         = 100
     discard      = "on"
     backup       = false
+  }
+
+  hostpci {
+    device  = "hostpci0"
+    mapping = "intel-uhd770"
+    pcie    = true
+    rombar  = false
   }
 
   network_device {

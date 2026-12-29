@@ -6,5 +6,7 @@ resources:
   - release.yaml
   - claim.yaml
   - backup-secret.yaml
+  - backup.yaml
+  - route.yaml
 components:
   - ../../components/backup

@@ -9,7 +9,7 @@
   vars:
     comments: "{{ _routeros_forward_policy | map(attribute='comment') | list }}"
     rules: "{{ dict(comments | zip(_routeros_forward_policy)) }}"
-    moved_apps: [lidarr, prowlarr, qbittorrent, qbitwebui, radarr, sabnzbd, seerr, sonarr]
+    moved_apps: [lidarr, prowlarr, qbittorrent, qbitwebui, radarr, sabnzbd, seerr, sonarr, tautulli]
     peer_vip: 10.77.80.40
     peer_drop: 'Drop other traffic to qBittorrent peers (managed: routeros role)'
   tasks:
@@ -199,6 +199,13 @@
           - _routeros_local_dns_records | map(attribute='name') | unique | length == _routeros_local_dns_records | length
           - _routeros_local_dns_records | length == routeros_docker_app_names | union(routeros_gateway_apps.keys() | list) | length
           - _routeros_local_dns_records | selectattr('name', 'equalto', 'grafana.local.elmurphy.com') | map(attribute='address') | list == ['10.77.80.30']
+
+    - name: Send Plex, Jellyfin and Tautulli to their gateways
+      ansible.builtin.assert:
+        that:
+          - _routeros_local_dns_records | selectattr('name', 'equalto', 'plex.local.elmurphy.com') | map(attribute='address') | list == ['10.77.80.20']
+          - _routeros_local_dns_records | selectattr('name', 'equalto', 'jellyfin.local.elmurphy.com') | map(attribute='address') | list == ['10.77.80.20']
+          - _routeros_local_dns_records | selectattr('name', 'equalto', 'tautulli.local.elmurphy.com') | map(attribute='address') | list == ['10.77.80.10']
 
     - name: Keep Docker DNS for every app that hasn't moved
       ansible.builtin.assert:

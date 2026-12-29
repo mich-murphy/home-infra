@@ -15,13 +15,14 @@ spec:
   values:
     controllers:
       app:
-        replicas: 0
+        replicas: 1
         strategy: Recreate
         pod:
           automountServiceAccountToken: false
           enableServiceLinks: false
           terminationGracePeriodSeconds: 60
           securityContext:
+            supplementalGroups: [44]
             runAsUser: 0
             seccompProfile: {type: RuntimeDefault}
         containers:
@@ -53,8 +54,8 @@ spec:
               allowPrivilegeEscalation: false
               capabilities: {drop: [ALL], add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER, KILL]}
             resources:
-              requests: {cpu: 100m, memory: 192Mi}
-              limits: {memory: 1024Mi}
+              requests: {cpu: 100m, memory: 192Mi, ephemeral-storage: 2Gi}
+              limits: {memory: 1024Mi, ephemeral-storage: 24Gi, gpu.intel.com/i915: 1}
     service:
       app:
         forceRename: plex
@@ -68,7 +69,7 @@ spec:
           - path: /config
       scratch:
         type: emptyDir
-        sizeLimit: 8Gi
+        sizeLimit: 20Gi
         globalMounts:
           - path: /transcode
       media:

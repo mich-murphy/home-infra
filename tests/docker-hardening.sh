@@ -22,7 +22,7 @@ check_normalized_file() {
     local capability=$2
 
     case "${label}" in
-      immich/redis|immich/database|nextcloud/nextcloud|nextcloud/nextcloud-cron|nextcloud/nextcloud-postgres|nextcloud/nextcloud-redis|plex/plex|plex/tautulli)
+      immich/redis|immich/database|nextcloud/nextcloud|nextcloud/nextcloud-cron|nextcloud/nextcloud-postgres|nextcloud/nextcloud-redis)
         case "${capability}" in
           CHOWN|SETUID|SETGID|DAC_OVERRIDE|FOWNER|KILL) return 0 ;;
         esac
@@ -114,7 +114,9 @@ check_jellyfin_cache() {
   return 0
 }
 
-check_jellyfin_cache "${tmp_dir}/jellyfin.json"
+if [[ -f ${repo_root}/docker/jellyfin/compose.yml ]]; then
+  check_jellyfin_cache "${tmp_dir}/jellyfin.json"
+fi
 
 for fixture in "${repo_root}"/tests/fixtures/jellyfin-cache-*.json; do
   if check_jellyfin_cache "${fixture}"; then

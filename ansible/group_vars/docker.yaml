@@ -15,5 +15,4 @@ docker_published_ports:
   - {port: 443, proto: tcp}
   - {port: 9443, proto: tcp}
 
-docker_tailscale_fallback_ports:
-  - {port: 8096, proto: tcp}
+docker_tailscale_fallback_ports: []
