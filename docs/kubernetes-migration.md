@@ -96,12 +96,12 @@ before any app moves.
 
 ### Home and away
 
-Traffic at home goes straight through the router, and Tailscale is used away from home.
-The `admin` gateway is the exception:
+Plex and Jellyfin go straight through the router at home, because not every TV can run
+Tailscale. Every other app uses Tailscale, at home and away:
 
 | Gateway | At home | Away |
 | --- | --- | --- |
-| `home` | Direct, from the main Wi-Fi or MGMT | Tailscale, for you and the people you share with |
+| `home` | Tailscale | Tailscale, for you and the people you share with |
 | `media` | Direct, from the main and KDS Wi-Fi or MGMT | Tailscale, your devices only |
 | `admin` | Tailscale, or directly from MGMT | Tailscale, your devices only |
 
@@ -111,9 +111,9 @@ The `admin` gateway is the exception:
 - **`home` and `media` each have two addresses.** The router pod advertises only
   the second one. If it advertised the home address, a device at home with Tailscale on
   could take the slower route. Cilium's gateway accepts several addresses.
-- **DNS picks the route.** The router answers with the home address, and public DNS with
-  the Tailscale one. A device at home that skips the router's DNS still works, but over
-  Tailscale.
+- **DNS picks the route.** For `media`, the router answers with the home address, and
+  public DNS with the Tailscale one. A device at home that skips the router's DNS still
+  works, but over Tailscale. For `home`, both answer with the Tailscale address.
 - **KDS always gets the public answer**, because the router sends its DNS to a filtering
   resolver. The router therefore also routes the Tailscale address of `media`, for KDS
   only.

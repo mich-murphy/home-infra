@@ -110,21 +110,21 @@ routeros_enable_cluster_gateways: true
 routeros_gateway_apps:
   grafana: admin
   truenas: admin
-  lidarr: home_lan
-  prowlarr: home_lan
-  qbittorrent: home_lan
-  qbitwebui: home_lan
-  radarr: home_lan
-  sabnzbd: home_lan
-  seerr: home_lan
-  sonarr: home_lan
+  lidarr: home_tail
+  prowlarr: home_tail
+  qbittorrent: home_tail
+  qbitwebui: home_tail
+  radarr: home_tail
+  sabnzbd: home_tail
+  seerr: home_tail
+  sonarr: home_tail
   plex: media_lan
   jellyfin: media_lan
-  tautulli: home_lan
+  tautulli: home_tail
   pinchflat: admin
-  couchdb: home_lan
-  audiobookshelf: home_lan
-  miniflux: home_lan
+  couchdb: home_tail
+  audiobookshelf: home_tail
+  miniflux: home_tail
 
 routeros_defconf_baseline:
   - { table: filter, chain: input, action: accept, comment: "defconf: accept established,related,untracked" }
