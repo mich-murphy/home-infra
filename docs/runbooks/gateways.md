@@ -72,7 +72,7 @@ and connect to it directly.
   All gateways share one redirect from HTTP to HTTPS, so don't add one for the app.
   Don't list ports in the rule for the `ingress` identity.
 - Pods can use only DNS until a policy allows more. For internet access, copy the ranges in
-  `kubernetes/apps/storage-trial/network-policy.yaml`, which leave out home networks.
+  `kubernetes/apps/miniflux/network-policy.yaml`, which leave out home networks.
 - Use the `app-data` storage class. It keeps the volume if its claim is deleted.
 
 ## Pods that need a gateway

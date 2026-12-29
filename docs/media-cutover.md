@@ -296,7 +296,7 @@ manual value instead; leaving it suppresses the schedule.
 
 Check thin-pool headroom for the separate proof claims, snapshots and mover
 caches. Use a fresh `ReplicationDestination` per app and a separate PVC that
-refers to it, following the [storage-trial example](../kubernetes/apps/storage-trial/restore.yaml)
+refers to it, following the Plex example below
 and the app's own `backup.yaml`. The table gives the substitutions; the
 YAML shows the Plex case. Match the mover resources and security context in
 each source. Plex needs its namespace's `volsync.backube/privileged-movers`
