@@ -1,10 +1,10 @@
 # Checks and CI
 
-Continuous integration (CI) runs on pull requests. Most workflows in
-`.github/workflows/` run one check from `_quality-gate.yaml`, and only when the
-pull request changes their paths. The Comments and
-Kubernetes workflows run on every pull request to `main`. The Renovate
-workflows are separate.
+Continuous integration (CI) runs on pull requests. Ansible, Comments,
+Docker, Kubernetes and Terraform run on every pull request to `main`.
+Require their job checks in the branch ruleset. Do not add workflow path
+filters to required checks: a skipped workflow leaves the check pending.
+Other workflows may still filter by path.
 
 To run the local hooks on every file, install
 [prek](https://prek.j178.dev/), and then run `prek run --all-files` from the

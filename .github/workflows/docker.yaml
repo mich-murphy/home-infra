@@ -4,25 +4,6 @@ on:
   pull_request:
     branches:
       - main
-    paths:
-      - "ansible/group_vars/docker.yaml"
-      - "docker/**"
-      - "network/**"
-      - "scripts/check-portainer-drift.sh"
-      - "scripts/check-yq-expressions.py"
-      - "tests/docker-hardening.sh"
-      - "tests/traefik-policy.sh"
-      - "tests/docker-image-and-isolation.sh"
-      - "tests/docker-mounts.sh"
-      - "tests/docker-firewall-contract.sh"
-      - "tests/fixtures/**"
-      - "docs/docker-hardening.md"
-      - "docs/docker-deployment.md"
-      - "docker/portainer-stacks.yaml"
-      - ".github/workflows/_quality-gate.yaml"
-      - ".github/workflows/docker.yaml"
-      - "flake.lock"
-      - "flake.nix"
   workflow_dispatch:
 
 permissions:
