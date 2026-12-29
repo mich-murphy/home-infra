@@ -123,13 +123,8 @@ jobs:
             echo "Building ${file}"
             kustomize build "$(dirname "${file}")" | render
           done
-          release=kubernetes/infrastructure/controllers/cilium/release.yaml
-          yq 'select(.kind == "HelmRelease") | .spec.values' "${release}" |
-            helm template cilium cilium --repo https://helm.cilium.io/ --namespace kube-system \
-              --version "$(yq -N 'select(.kind == "HelmRelease") | .spec.chart.spec.version' "${release}")" \
-              --kube-version "${kube_version}" --api-versions gateway.networking.k8s.io/v1/GatewayClass --values - |
-            render
-          for release in kubernetes/infrastructure/controllers/platform/*.yaml kubernetes/monitoring/controllers/*.yaml kubernetes/apps/*/release.yaml; do
+          for release in kubernetes/infrastructure/controllers/cilium/release.yaml kubernetes/infrastructure/controllers/platform/*.yaml \
+            kubernetes/monitoring/controllers/*.yaml kubernetes/apps/*/release.yaml; do
             [[ "${release##*/}" == kustomization.yaml || "${release##*/}" == app-template.yaml ]] && continue
             source=${release}
             if [[ $(yq -N 'select(.kind == "HelmRelease") | .spec.chartRef.name' "${release}") == app-template ]]; then
@@ -145,9 +140,11 @@ jobs:
                 --repo "$(yq -N 'select(.kind == "HelmRepository") | .spec.url' "${release}")"
                 --version "$(yq -N 'select(.kind == "HelmRelease") | .spec.chart.spec.version' "${release}")")
             fi
+            flags=(--include-crds)
+            [[ ${release} == */cilium/release.yaml ]] && flags=(--api-versions gateway.networking.k8s.io/v1/GatewayClass)
             yq 'select(.kind == "HelmRelease") | .spec.values' "${release}" |
               helm template "${name}" "${chart[@]}" --namespace "${namespace}" \
-                --kube-version "${kube_version}" --include-crds --values - | render
+                --kube-version "${kube_version}" "${flags[@]}" --values - | render
           done
           validate "$work/rendered.yaml"
           yq -o=json -I=0 '.' "$work/rendered.yaml" | jq -es '
