@@ -202,8 +202,8 @@ kubectl get node talos-home -o jsonpath='{.status.capacity.cpu}{"\n"}'
 - Every Flux step and Helm release is ready, and every pod is ready or completed.
 - Restart the node with `talos reboot`, wait two minutes, and check all of this again.
   It must now report 4 CPUs. It can report 1 until this first restart.
-- From a device on the main Wi-Fi, `nc -z -w 3 10.77.20.20 6443` and the same
-  command for port 50000 fail.
+- From a device on the main Wi-Fi with Tailscale off, `nc -z -w 3 10.77.20.20 6443`
+  and the same command for port 50000 fail.
 
 Then close the tunnel and delete the private files. You can generate the Talos and
 Kubernetes logins again from the saved secrets:

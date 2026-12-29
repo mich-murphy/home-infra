@@ -43,8 +43,8 @@ needs to be running: a gateway answers an unknown name with a valid certificate 
 
 ## Away from home
 
-The `tailnet-router` pod advertises 10.77.80.11, 10.77.80.21, and 10.77.80.30 to the
-tailnet. The policy in `mich-murphy/tailscale-acl` decides which devices can use them.
+The `tailnet-router` pod advertises 10.77.80.11, 10.77.80.21, 10.77.80.30, and the
+node, 10.77.20.20, to the tailnet. The policy in `mich-murphy/tailscale-acl` decides which devices can use them.
 The pod keeps its identity on a volume, so it joins once. If that volume is lost:
 
 1. Get the login link in a private terminal. Alloy excludes the `tailscale`
@@ -59,9 +59,22 @@ The pod keeps its identity on a volume, so it joins once. If that volume is lost
 1. Open it as the tailnet admin and approve the device. It joins as `tag:gateways`, and
    its routes are approved automatically.
 
-The pod may reach only the gateways, apps in namespaces with an access class, TrueNAS's web
-page, DNS, and the internet. Give every app an ingress rule, because without one the pod could skip the gateway
+The pod may reach only the gateways, apps in namespaces with an access class, the
+Kubernetes API, TrueNAS's web page, DNS, and the internet. Give every app an ingress rule, because without one the pod could skip the gateway
 and connect to it directly.
+
+### Use kubectl over Tailscale
+
+Only `laptop` and `macbook` can reach the Kubernetes API this way, on TCP 6443. They still
+need a Kubernetes login. Point it at the node:
+
+```sh
+kubectl config set-cluster talos-home --server=https://10.77.20.20:6443
+```
+
+While Tailscale is on, these devices reach the node only through Tailscale, even at home.
+For `talosctl`, or if the router pod is down, use the
+[SSH tunnel through Proxmox](install-cluster.md#set-up-the-shell).
 
 ## Add an app
 
