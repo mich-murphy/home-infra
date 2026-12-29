@@ -23,6 +23,10 @@ spec:
       toPorts:
         - ports:
             - {port: "443", protocol: TCP}
+    - toCIDR: [10.77.1.0/24, 10.77.30.0/24, 10.77.50.0/24]
+      toPorts:
+        - ports:
+            - {port: "41641", protocol: UDP}
     - toCIDRSet:
         - cidr: 0.0.0.0/0
           except:

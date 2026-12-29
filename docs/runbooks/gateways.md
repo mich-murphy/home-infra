@@ -60,7 +60,8 @@ The pod keeps its identity on a volume, so it joins once. If that volume is lost
    its routes are approved automatically.
 
 The pod may reach only the gateways, apps in namespaces with an access class, the
-Kubernetes API, TrueNAS's web page, DNS, and the internet. Give every app an ingress rule, because without one the pod could skip the gateway
+Kubernetes API, TrueNAS's web page, DNS, and the internet. It may also use UDP 41641 to
+MGMT, DFLT, and KDS, so devices at home connect to it directly and not through a slow relay. Give every app an ingress rule, because without one the pod could skip the gateway
 and connect to it directly.
 
 ### Use kubectl over Tailscale
