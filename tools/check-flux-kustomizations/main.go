@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -249,7 +250,7 @@ func resolveSpecPath(repoRoot string, specPath string) (string, error) {
 	return target, nil
 }
 
-func buildKustomizeResources(targetDir string) ([]k8sObject, error) {
+func renderKustomize(targetDir string) ([]byte, error) {
 	cmd := exec.Command("kustomize", "build", targetDir)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
@@ -262,7 +263,15 @@ func buildKustomizeResources(targetDir string) ([]k8sObject, error) {
 		return nil, fmt.Errorf("kustomize build %s failed: %s", targetDir, collapseWhitespace(msg))
 	}
 
-	dec := yaml.NewDecoder(bytes.NewReader(stdout.Bytes()))
+	return stdout.Bytes(), nil
+}
+
+func buildKustomizeResources(targetDir string) ([]k8sObject, error) {
+	data, err := renderKustomize(targetDir)
+	if err != nil {
+		return nil, err
+	}
+	dec := yaml.NewDecoder(bytes.NewReader(data))
 	var objs []k8sObject
 	for {
 		var raw map[string]any
@@ -498,14 +507,25 @@ func checkRepo(repoRoot string) ([]string, error) {
 	}
 	sort.Strings(yamlFiles)
 
+	const home = "kubernetes/clusters/home/"
+	var declared, rendered []string
 	var violations []string
+	var explicitRoot bool
 	for _, fullPath := range yamlFiles {
 		relPath, err := filepath.Rel(absRoot, fullPath)
 		if err != nil {
 			return nil, err
 		}
 		relPosix := filepath.ToSlash(relPath)
-		data, err := os.ReadFile(fullPath)
+		var data []byte
+		isRoot := relPosix == home+"kustomization.yaml"
+		if isRoot {
+			explicitRoot = true
+			data, err = renderKustomize(filepath.Dir(fullPath))
+			relPosix += " (rendered)"
+		} else {
+			data, err = os.ReadFile(fullPath)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -515,8 +535,20 @@ func checkRepo(repoRoot string) ([]string, error) {
 			continue
 		}
 		for _, ks := range kustomizations {
+			if isRoot {
+				rendered = append(rendered, ks.Namespace+"/"+ks.Name)
+			} else if strings.HasPrefix(relPosix, home) {
+				declared = append(declared, ks.Namespace+"/"+ks.Name)
+			}
 			violations = append(violations, checkCELExpressions(env, ks)...)
 			violations = append(violations, checkClassSelfWait(absRoot, ks)...)
+		}
+	}
+	if explicitRoot {
+		sort.Strings(declared)
+		sort.Strings(rendered)
+		if !slices.Equal(declared, rendered) {
+			violations = append(violations, fmt.Sprintf("%s: Flux Kustomizations differ: declared %v, rendered %v", home, declared, rendered))
 		}
 	}
 	return violations, nil

@@ -119,7 +119,6 @@ jobs:
           render() {
             { echo '---'; cat; } >> "$work/rendered.yaml"
           }
-          yq '.' kubernetes/clusters/home/*.yaml | render
           git ls-files 'kubernetes/**/kustomization.yaml' | while read -r file; do
             echo "Building ${file}"
             kustomize build "$(dirname "${file}")" | render
