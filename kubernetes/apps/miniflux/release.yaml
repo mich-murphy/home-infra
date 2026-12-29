@@ -33,12 +33,11 @@ spec:
               DATABASE_URL:
                 secretKeyRef: {name: miniflux, key: DATABASE_URL}
             probes:
-              liveness: &probe
+              readiness:
                 enabled: true
                 type: HTTP
                 path: /healthcheck
                 port: 8080
-              readiness: *probe
             securityContext: &locked
               allowPrivilegeEscalation: false
               readOnlyRootFilesystem: true
@@ -68,7 +67,7 @@ spec:
               POSTGRES_PASSWORD:
                 secretKeyRef: {name: miniflux, key: POSTGRES_PASSWORD}
             probes:
-              liveness: &dbProbe
+              readiness:
                 enabled: true
                 custom: true
                 spec:
@@ -76,7 +75,6 @@ spec:
                   periodSeconds: 10
                   timeoutSeconds: 5
                   failureThreshold: 6
-              readiness: *dbProbe
             securityContext: *locked
             resources:
               requests: {cpu: 10m, memory: 128Mi}

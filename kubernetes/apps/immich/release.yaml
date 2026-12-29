@@ -126,23 +126,14 @@ spec:
               POSTGRES_PASSWORD:
                 secretKeyRef: *pgPassword
             probes:
-              startup:
+              readiness:
                 enabled: true
                 custom: true
                 spec:
-                  exec: &dbReady {command: [pg_isready, -h, 127.0.0.1, -U, postgres, -d, immich]}
-                  periodSeconds: 10
-                  timeoutSeconds: 5
-                  failureThreshold: 30
-              readiness: &dbProbe
-                enabled: true
-                custom: true
-                spec:
-                  exec: *dbReady
+                  exec: {command: [pg_isready, -h, 127.0.0.1, -U, postgres, -d, immich]}
                   periodSeconds: 10
                   timeoutSeconds: 5
                   failureThreshold: 6
-              liveness: *dbProbe
             securityContext: *locked
             resources:
               requests: {cpu: 50m, memory: 256Mi}
@@ -158,23 +149,14 @@ spec:
               repository: docker.io/valkey/valkey
               tag: 9.2.2@sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91
             probes:
-              startup:
+              readiness:
                 enabled: true
                 custom: true
                 spec:
-                  exec: &valkeyPing {command: [valkey-cli, ping]}
-                  periodSeconds: 30
-                  timeoutSeconds: 30
-                  failureThreshold: 6
-              readiness: &valkeyProbe
-                enabled: true
-                custom: true
-                spec:
-                  exec: *valkeyPing
+                  exec: {command: [valkey-cli, -e, ping]}
                   periodSeconds: 30
                   timeoutSeconds: 30
                   failureThreshold: 3
-              liveness: *valkeyProbe
             securityContext: *locked
             resources:
               requests: {cpu: 10m, memory: 64Mi}
