@@ -205,7 +205,7 @@
         that:
           - _routeros_local_dns_records | selectattr('name', 'equalto', 'plex.local.elmurphy.com') | map(attribute='address') | list == ['10.77.80.20']
           - _routeros_local_dns_records | selectattr('name', 'equalto', 'jellyfin.local.elmurphy.com') | map(attribute='address') | list == ['10.77.80.20']
-          - _routeros_local_dns_records | selectattr('name', 'equalto', 'tautulli.local.elmurphy.com') | map(attribute='address') | list == ['10.77.80.10']
+          - _routeros_local_dns_records | selectattr('name', 'equalto', 'tautulli.local.elmurphy.com') | map(attribute='address') | list == ['10.77.80.11']
 
     - name: Keep Docker DNS for every app that hasn't moved
       ansible.builtin.assert:
@@ -216,7 +216,7 @@
     - name: Send the seven download-app names to the home gateway
       ansible.builtin.assert:
         that:
-          - _routeros_local_dns_records | selectattr('name', 'equalto', item ~ '.local.elmurphy.com') | map(attribute='address') | list == ['10.77.80.10']
+          - _routeros_local_dns_records | selectattr('name', 'equalto', item ~ '.local.elmurphy.com') | map(attribute='address') | list == ['10.77.80.11']
       loop: "{{ moved_apps }}"
 
     - name: Restrict the peer VIP to both WAN destination-NAT forwards, ahead of the drop
