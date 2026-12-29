@@ -193,11 +193,6 @@ resource "proxmox_virtual_environment_vm" "cloud_init_docker_host" {
     model       = "virtio"
     vlan_id     = local.srv_vlan_id
   }
-  hostpci {
-    device = "hostpci0"
-    id     = "0000:00:02.0"
-    rombar = true
-  }
   usb {
     host = "1-3"
     usb3 = true

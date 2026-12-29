@@ -15,7 +15,7 @@ spec:
   values:
     controllers:
       app:
-        replicas: 0
+        replicas: 1
         strategy: Recreate
         pod:
           automountServiceAccountToken: false

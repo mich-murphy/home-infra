@@ -89,7 +89,7 @@ before any app moves.
 | Secrets | External Secrets with the 1Password SDK, read-only vault | Existing secrets keep working if 1Password is unreachable. Values refresh once a day, because the account allows 1,000 requests a day. To refresh one sooner, run `kubectl annotate externalsecret <name> -n <namespace> force-sync=$(date +%s) --overwrite`. |
 | Media | Static NFS volumes, NFSv4, `hard` | Same behavior as today. |
 | Databases | One plain PostgreSQL per app, with no operator | See [Databases](#databases). Apps on SQLite stay on SQLite. |
-| GPU | Intel device plugin, shared by Plex, Jellyfin, and Immich | Only one VM can hold the iGPU, so it moves once. |
+| GPU | Intel GPU device plugin shared by Plex and Jellyfin | Whole-device passthrough moves once; Immich acceleration is a later change. |
 | Monitoring | kube-prometheus-stack, Loki, and Alloy | One set of tools for metrics, logs, alerts, and dashboards. See [Monitoring and AI debugging](#monitoring-and-ai-debugging). |
 | File storage | Keep the TrueNAS VM | Storage keeps running when the cluster restarts or is rebuilt. See [Why TrueNAS stays separate](#why-truenas-stays-separate). |
 | CI | Render every Flux resource, validate schemas, scan for secrets | The gate runs on every pull request. |
@@ -347,8 +347,8 @@ The waves run in this order:
 | 2 | Radarr, Sonarr, Lidarr, Prowlarr, Recyclarr, qBittorrent, qbitwebui, SABnzbd | One dependency group; see [restore and rollback](arrs-cutover.md) |
 | 3 | Seerr | [Moves separately](media-cutover.md#seerr-cutover), after the download group |
 | 4 | Nextcloud with cron and Collabora, and Immich | Both need more cluster memory first. Nextcloud's database and files must match. Immich runs on CPU until wave 6. |
-| 5 | Plex and Tautulli | Verify CPU playback and friends’ access |
-| 6 | Jellyfin | Stays on Docker with QSV until the owner approves its move |
+| 5 | Stage Plex and Tautulli | Leave Plex on Docker hardware until wave 6 |
+| 6 | Plex, Tautulli and Jellyfin | One GPU handover after owner approval. Verify hardware transcodes and friends’ access. |
 | 7 | Pocket ID | Last, because other logins depend on it; use the [separate window](pocket-id-cutover.md) |
 
 Traefik, the socket proxy, Portainer, and Beszel are replaced, not moved.

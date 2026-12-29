@@ -20,9 +20,6 @@ spec:
         pod:
           automountServiceAccountToken: false
           terminationGracePeriodSeconds: 60
-          hostAliases:
-            - ip: 10.77.20.246
-              hostnames: [plex.local.elmurphy.com]
           securityContext:
             runAsNonRoot: true
             runAsUser: 1000

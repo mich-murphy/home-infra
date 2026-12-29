@@ -1,0 +1,17 @@
+apiVersion: volsync.backube/v1alpha1
+kind: ReplicationSource
+metadata:
+  name: jellyfin-data
+  namespace: jellyfin
+spec:
+  sourcePVC: jellyfin-data
+  trigger:
+    schedule: "40 18 * * *"
+  restic:
+    repository: backup-jellyfin-data
+    moverSecurityContext:
+      runAsNonRoot: true
+      runAsUser: 1000
+      runAsGroup: 1000
+      fsGroup: 1000
+      fsGroupChangePolicy: OnRootMismatch

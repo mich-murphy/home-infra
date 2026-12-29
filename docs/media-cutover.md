@@ -2,8 +2,8 @@
 
 Use the [shared Git cutover](kubernetes-migration.md#how-one-app-moves).
 Move Seerr on its own after the [eight download apps](arrs-cutover.md),
-then move Plex and Tautulli. Keep Jellyfin on Docker with QSV and port
-8096 until its move is approved. Audit saved direct URLs before changing DNS.
+then move Plex and Tautulli with Jellyfin in the
+[graphics move](jellyfin-cutover.md). Audit saved direct URLs before changing DNS.
 
 ## Prepare Plex and Tautulli storage and rehearse
 
@@ -26,7 +26,7 @@ then move Plex and Tautulli. Keep Jellyfin on Docker with QSV and port
   Plex via `Plex SQLite` as `plex` (UID 1000). Tautulli reached its 320 MiB
   limit without an OOM kill. On a copy of the real data, with egress blocked,
   it started and peaked at 257 MiB. Measure Plex’s memory and playback with real state during activation.
-- Still require representative concurrent CPU transcodes, scanning, scratch
+- Still require representative concurrent hardware transcodes, scanning, scratch
   use, and backup overlap. Require no stalls or OOMs and the
   [C3 memory gate](kubernetes-migration.md#acceptance-criteria). For further
   rehearsal use fresh disposable data, block internet egress and use only a
@@ -133,20 +133,15 @@ keep Tautulli on Docker. The shared device remains Seerr-only until this window.
    forced or unverified stop.
 2. Use the [restore helper](#restore-helper-and-cold-copy) to copy the exact
    stopped state. Compare it [offline](#offline-parity) before edits. While
-   the helpers are still mounted, disable Plex hardware decoding/encoding
-   (`HardwareAcceleratedCodecs=0`, `HardwareAcceleratedEncoders=0`) in the
-   **target** preferences. The live file sets neither, so add both attributes.
-   Leave CPU video transcoding on and scratch at
-   `/transcode`; preserve Preferred secure connections, the 02:00–05:00
-   window and authentication (no network exemptions). Remove the helpers.
-3. Prepare TCP 32400 egress from `friends-media` and matching Plex ingress,
-   using the same endpoint labels as the policy files. Prepare the exact-device
-   recipient TCP 443 grant but **keep the Plex HTTPS handler absent**. Keep
-   Seerr HTTPS 8443 and its policy unchanged. Set Plex `ADVERTISE_IP` to the
-   existing HTTPS hostname plus `https://<actual-serve-fqdn>:443`, from the
-   full comma-separated `home-kubernetes/plex/custom-connections` field via
-   an ExternalSecret and `valueFrom.secretKeyRef`. Don't commit the FQDN or
-   add a claim token. The image writes this to `customConnections`.
+   the helpers are still mounted, verify target scratch at `/transcode`,
+   Preferred secure connections, the 02:00–05:00 window and authentication.
+   Remove the helpers. Leave the copied conversion settings alone: Plex already
+   converts video in hardware with them on docker-host. Keep clients fenced.
+3. Keep `ADVERTISE_IP` as the home address, so Plex can start without the friends'
+   device. Friends' access is a separate PR, merged after the hardware proof. It
+   adds the network rules, the Plex HTTPS handler, and the shared address in
+   `ADVERTISE_IP`, read from `home-kubernetes/plex/custom-connections`. That field
+   lists both addresses, separated by a comma. Don't commit the shared address.
 4. With both Kubernetes writers still at zero, complete the [real-state
    backup and offline restore](#prove-the-real-state-backups). **Do not list
    either route or add the Plex Serve handler until both restores pass.**
@@ -156,14 +151,15 @@ keep Tautulli on Docker. The shared device remains Seerr-only until this window.
 5. Merge the activation PR for both apps, routes and schedules. Check Plex
    identity and counts, then check all four callers use its Service URL.
    Verify Arr callbacks, Seerr sync/request and Tautulli WebSocket/history.
-   Only now add HTTPS `443` to
+   Only after the hardware proof below, add HTTPS `443` in a separate PR to
    Serve `TCP` and `${TS_CERT_DOMAIN}:443` with proxy
    `http://plex.plex.svc.cluster.local:32400`. Confirm the intended TCP 443
    grant, real recipient TLS, Plex discovery/playback/seek, and denials. Fix
    failures in the same window or roll back. Keep Seerr 8443 unchanged.
-6. Check HTTPS and redirects with `/usr/bin/curl --resolve` on both gateway
+6. Require hardware decode and encode `(hw)` on a forced HDR10-to-SDR
+   transcode before publishing Plex. Check HTTPS and redirects with `/usr/bin/curl --resolve` on both gateway
    addresses. Check the first scheduled backups, then [switch DNS](#plex-and-tautulli-dns).
-   Verify intended client paths and denials, CPU playback, bitrate, Relay and
+   Verify intended client paths and denials, hardware playback, bitrate, Relay and
    LAN/WAN classification. Don't widen auth to compensate for proxy addresses.
 7. After acceptance, resume the paused jobs, notifications, Seerr sync and
    normal Seerr request flow.
@@ -389,7 +385,7 @@ not just the main Wi-Fi.
 Set specific public records in the DNS provider, overriding the old Docker
 wildcard only for these names. No public DNS provider configuration lives
 in this repo. Friends use the shared device's Serve FQDN, not these gateway
-addresses. Leave Jellyfin's Docker answers and published 8096 unchanged.
+addresses.
 Reverse only the affected DNS entries on rollback; don't disable other
 apps' working gateways.
 

@@ -53,6 +53,14 @@ ssh -fN -M -S "$PRIVATE/ssh" -o ExitOnForwardFailure=yes \
 
 ## Create the VM
 
+Before a build or rebuild, verify the Proxmox Datacenter PCI resource mapping
+`intel-uhd770` resolves to `0000:00:02.0` (`8086:a780`, IOMMU group 0) on
+this host, with no other VM assigned the device. If the mapping is absent,
+create it from the approved device in the Proxmox UI; do not edit its detected
+subsystem ID. The provisioning token needs `Mapping.Use` for that mapping.
+For the live handover, use the cutover runbook, not OpenTofu. After handover,
+refresh the plan and stop if it proposes a VM replacement or an unexpected edit.
+
 1. Check Proxmox's certificate. Stop if this doesn't print `200`:
 
    ```sh

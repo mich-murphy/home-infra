@@ -15,7 +15,7 @@ spec:
   values:
     controllers:
       app:
-        replicas: 0
+        replicas: 1
         strategy: Recreate
         pod:
           automountServiceAccountToken: false
@@ -56,8 +56,8 @@ spec:
               allowPrivilegeEscalation: false
               capabilities: {drop: [ALL]}
             resources:
-              requests: {cpu: 100m, memory: 512Mi, ephemeral-storage: 512Mi}
-              limits: {memory: 2Gi, ephemeral-storage: 1Gi, gpu.intel.com/i915: 1}
+              requests: {cpu: 100m, memory: 512Mi, ephemeral-storage: 2Gi}
+              limits: {memory: 2Gi, ephemeral-storage: 24Gi, gpu.intel.com/i915: 1}
     service:
       app:
         forceRename: jellyfin
@@ -71,7 +71,7 @@ spec:
           - path: /config
       scratch:
         type: emptyDir
-        sizeLimit: 1Gi
+        sizeLimit: 20Gi
         globalMounts:
           - path: /cache
       media:
