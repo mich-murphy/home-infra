@@ -46,6 +46,11 @@ spec:
     lvmController:
       snapshotController:
         enabled: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
       resources:
         requests: {cpu: 10m, memory: 32Mi}
         limits: {memory: 96Mi}
