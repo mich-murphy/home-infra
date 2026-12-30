@@ -16,7 +16,7 @@ spec:
   values:
     controllers:
       app:
-        replicas: 0
+        replicas: 1
         strategy: Recreate
         pod:
           terminationGracePeriodSeconds: 120
@@ -39,8 +39,6 @@ spec:
               REDIS_HOSTNAME: immich-valkey
               TZ: Etc/UTC
               IMMICH_ALLOW_SETUP: "false"
-              IMMICH_WORKERS_INCLUDE: api
-              IMMICH_IGNORE_MOUNT_CHECK_ERRORS: "true"
               IMMICH_MEDIA_LOCATION: /usr/src/app/upload
               IMMICH_CONFIG_MACHINE_LEARNING_URLS: http://immich-ml:3003
             probes:
@@ -65,7 +63,7 @@ spec:
               requests: {cpu: 100m, memory: 1024Mi}
               limits: {memory: 4Gi}
       ml:
-        replicas: 0
+        replicas: 1
         strategy: Recreate
         pod:
           securityContext:
@@ -102,7 +100,7 @@ spec:
               requests: {cpu: 50m, memory: 512Mi}
               limits: {memory: 3584Mi}
       db:
-        replicas: 0
+        replicas: 1
         strategy: Recreate
         pod:
           terminationGracePeriodSeconds: 60
@@ -139,7 +137,7 @@ spec:
               requests: {cpu: 50m, memory: 256Mi}
               limits: {memory: 1Gi}
       valkey:
-        replicas: 0
+        replicas: 1
         strategy: Recreate
         pod:
           securityContext: *storeUser
@@ -185,7 +183,6 @@ spec:
           app:
             app:
               - path: /usr/src/app/upload
-                readOnly: true
       database:
         type: persistentVolumeClaim
         storageClass: app-data

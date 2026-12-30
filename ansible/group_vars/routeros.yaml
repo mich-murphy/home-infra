@@ -96,7 +96,6 @@ routeros_default_dns: "{{ network.mgmt.gateway }}"
 
 routeros_docker_app_names:
   - beszel
-  - immich
   - nextcloud
   - office
   - owncloud
@@ -108,6 +107,7 @@ routeros_docker_app_names:
 routeros_enable_cluster_gateways: true
 
 routeros_gateway_apps:
+  immich: home_tail
   grafana: admin
   truenas: admin
   lidarr: home_tail

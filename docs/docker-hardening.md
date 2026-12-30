@@ -29,7 +29,6 @@ The following table lists the services that need an exception:
 | `traefik` | No `cap_drop: ALL` | Binds ports 80 and 443 |
 | `portainer` | No `cap_drop: ALL` | Reaches the Docker socket directly |
 | `pocket-id` | No `cap_drop: ALL` | Its entrypoint drops privileges itself |
-| `immich-ml` | No `cap_drop: ALL` | Its health check fails |
 | `nextcloud-office` | No `no-new-privileges`; Docker defaults plus `MKNOD` | Collabora's `coolforkit-caps` needs them |
 
 ## Verify an image change

@@ -2,7 +2,5 @@
 stacks:
   - name: beszel
     compose_path: docker/beszel/compose.yml
-  - name: immich
-    compose_path: docker/immich/compose.yml
   - name: nextcloud
     compose_path: docker/nextcloud/compose.yml
