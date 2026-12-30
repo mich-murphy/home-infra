@@ -11,7 +11,7 @@ The following table lists the services in each stack:
 
 | Stack | Services |
 | --- | --- |
-| `init` | Traefik, socket proxy, and Pocket ID. Portainer is stopped. |
+| `init` | Traefik and socket proxy. Portainer and Pocket ID are stopped. |
 | `beszel` | Beszel monitoring hub, stopped |
 
 Before you change a stack, read the
