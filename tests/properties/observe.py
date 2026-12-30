@@ -25,7 +25,7 @@ startup = load("roles/docker-host/tasks/startup.yaml")
 dropin, = (task for task in startup if "ansible.builtin.copy" in task)
 router = load("group_vars/routeros.yaml")
 mounts = load("roles/docker-host/defaults/main.yaml")["nfs_mounts"]
-services = yaml.safe_load((ROOT / "docker/nextcloud/compose.yml").read_text())["services"]
+pv, _ = yaml.safe_load_all((ROOT / "kubernetes/apps/nextcloud/storage.yaml").read_text())
 
 
 def observe(operation, data):
@@ -73,7 +73,8 @@ def observe(operation, data):
             })
             return {
                 "mounts": template.template(mounts),
-                "volumes": [services[name]["volumes"] for name in ("nextcloud", "nextcloud-cron")],
+                "nfs": pv["spec"]["nfs"],
+                "truenas": yaml.safe_load((ROOT / "network/inventory.yaml").read_text())["network"]["infrastructure"]["truenas"],
             }
         case "version":
             template = Templar(loader=loader, variables={**router, "routeros_version": data})

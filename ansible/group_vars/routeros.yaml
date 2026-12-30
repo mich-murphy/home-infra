@@ -96,9 +96,6 @@ routeros_default_dns: "{{ network.mgmt.gateway }}"
 
 routeros_docker_app_names:
   - beszel
-  - nextcloud
-  - office
-  - owncloud
   - pocket-id
   - portainer
   - traefik
@@ -124,6 +121,9 @@ routeros_gateway_apps:
   pinchflat: admin
   couchdb: home_tail
   audiobookshelf: home_tail
+  nextcloud: home_tail
+  office: home_tail
+  owncloud: home_tail
   miniflux: home_tail
 
 routeros_defconf_baseline:
