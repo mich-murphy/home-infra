@@ -83,7 +83,7 @@
         pname = "check-flux-kustomizations";
         version = "0.1.0";
         src = ./tools/check-flux-kustomizations;
-        vendorHash = "sha256-oP+5FIGDQkHidc0E4cihwaFDxS21JB1AK2EHWHT2Y7w=";
+        vendorHash = "sha256-Nz4R1ABd5YFa4t08xIRXIzac+jV0XUATAe67lN2GOyQ=";
         nativeBuildInputs = [pkgs.makeWrapper];
         postInstall = ''
           wrapProgram $out/bin/check-flux-kustomizations \
