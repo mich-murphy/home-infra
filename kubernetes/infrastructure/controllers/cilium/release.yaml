@@ -42,6 +42,12 @@ spec:
       hostLegacyRouting: true
     operator:
       replicas: 1
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        allowPrivilegeEscalation: false
+        capabilities: {drop: [ALL]}
     gatewayAPI:
       enabled: true
     hubble:
