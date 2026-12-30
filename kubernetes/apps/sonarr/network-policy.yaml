@@ -57,10 +57,6 @@ spec:
       toPorts:
         - ports:
             - {port: "8080", protocol: TCP}
-    - toCIDR: [10.77.20.246/32]
-      toPorts:
-        - ports:
-            - {port: "443", protocol: TCP}
     - toCIDRSet:
         - cidr: 0.0.0.0/0
           except:
