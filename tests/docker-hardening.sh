@@ -4,6 +4,7 @@ set -euo pipefail
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 tmp_dir=$(mktemp -d)
 trap 'rm -rf -- "${tmp_dir}"' EXIT
+export COMPOSE_PROFILES=rollback
 
 for command in docker-compose yq; do
   if ! command -v "${command}" >/dev/null 2>&1; then

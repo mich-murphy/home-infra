@@ -3,6 +3,7 @@ services:
   portainer:
     image: portainer/portainer-ee:lts@sha256:c4cc8751a345ed60c9f3ffefae508dbd25d694acff06e923e49c90899dcb9331
     container_name: portainer
+    profiles: [rollback]
     security_opt:
       - no-new-privileges:true
     networks:

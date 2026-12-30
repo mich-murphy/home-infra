@@ -7,6 +7,9 @@ Two controllers deploy the Docker host:
 | Ansible `docker-host` role | Docker Engine, daemon and published-port policy, NFS mounts, `/srv/portainer`, and the `init` stack in `/srv/init` |
 | Portainer | Every stack in `docker/portainer-stacks.yaml` |
 
+Portainer and Beszel are stopped, with their containers and volumes kept. Their
+`rollback` profile stops Ansible and Compose from starting them.
+
 Ansible deploys the `init` stack because Portainer must exist first. An
 inventory entry doesn't prove that Portainer owns the running stack. After a
 restore, check the live state with `scripts/check-portainer-drift.sh`.
@@ -121,8 +124,11 @@ If any tracker doesn't allow the new version, keep the current pin.
 
 ## Monitoring
 
-Portainer deploys the Beszel hub. Its agents on Proxmox and the Docker host are
-installed by hand. The hub has the fixed address `172.20.1.250`. The Ansible
+Beszel and its agents on Proxmox and the Docker host are stopped.
+[Grafana](runbooks/monitoring.md) replaces most of it, but not temperatures or
+per-disk activity. The rest of this section applies only if you start it again.
+
+The agents were installed by hand. The hub has the fixed address `172.20.1.250`. The Ansible
 `firewall` role lets only that address reach the agent on TCP 45876. Don't open
 that port to the LAN.
 
