@@ -30,7 +30,7 @@ spec:
           run:
             image: &image
               repository: ghcr.io/linuxserver/sabnzbd
-              tag: 5.1.3-ls285@sha256:b41d0e9402e150fe9f913cb5a69888655df6722444a4dd9fbfe44f60c24db077
+              tag: 5.2.1-ls290@sha256:4d4ed164011a0f0ba287604e01cd0fb17115060b0c29824c025bcdac0292a11c
             securityContext: &securityContext
               allowPrivilegeEscalation: false
               readOnlyRootFilesystem: true
