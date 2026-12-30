@@ -191,7 +191,7 @@
     - name: Verify gateway routes and exact DNS records
       ansible.builtin.assert:
         that:
-          - _routeros_gateway_routes | map(attribute='dst-address') | sort == ['10.77.80.10/32', '10.77.80.11/32', '10.77.80.20/32', '10.77.80.21/32', '10.77.80.30/32', '10.77.80.40/32']
+          - _routeros_gateway_routes | map(attribute='dst-address') | sort == ['10.77.80.11/32', '10.77.80.20/32', '10.77.80.21/32', '10.77.80.30/32', '10.77.80.40/32']
           - _routeros_gateway_routes | map(attribute='gateway') | unique == [network.infrastructure.talos]
           - _routeros_gateway_routes | map(attribute='routing-table') | unique == ['main']
           - _routeros_gateway_routes | map(attribute='disabled') | unique == [false]
@@ -254,9 +254,9 @@
         drops: "{{ gateway_rules | selectattr('action', 'eq', 'drop') | list }}"
       ansible.builtin.assert:
         that:
-          - allowed | map(attribute='dst-address') | list == ['10.77.80.10', '10.77.80.20', '10.77.80.20', '10.77.80.21', '10.77.80.10', '10.77.80.20', '10.77.80.30']
-          - allowed | map(attribute='in-interface') | list == ['vlan30-dflt', 'vlan30-dflt', 'vlan50-kds', 'vlan50-kds', 'bridge', 'bridge', 'bridge']
-          - allowed | map(attribute='src-address') | list == ['10.77.30.0/24', '10.77.30.0/24', '10.77.50.0/24', '10.77.50.0/24', '10.77.1.0/24', '10.77.1.0/24', '10.77.1.0/24']
+          - allowed | map(attribute='dst-address') | list == ['10.77.80.20', '10.77.80.20', '10.77.80.21', '10.77.80.20', '10.77.80.30']
+          - allowed | map(attribute='in-interface') | list == ['vlan30-dflt', 'vlan50-kds', 'vlan50-kds', 'bridge', 'bridge']
+          - allowed | map(attribute='src-address') | list == ['10.77.30.0/24', '10.77.50.0/24', '10.77.50.0/24', '10.77.1.0/24', '10.77.1.0/24']
           - allowed | map(attribute='out-interface') | unique == ['vlan20-srv']
           - allowed | map(attribute='protocol') | unique == ['tcp']
           - allowed | map(attribute='dst-port') | unique == ['80,443']
@@ -268,7 +268,7 @@
     - name: Move one app to the home gateway
       ansible.builtin.set_fact:
         routeros_docker_app_names: [stays, moves]
-        routeros_gateway_apps: {moves: home_lan}
+        routeros_gateway_apps: {moves: home_tail}
 
     - name: Derive policy with one app moved
       ansible.builtin.include_tasks: ../roles/routeros/tasks/firewall-policy.yaml
@@ -278,12 +278,12 @@
         that:
           - >-
             _routeros_local_dns_records | items2dict(key_name='name', value_name='address')
-            == {'stays.local.elmurphy.com': network.infrastructure.docker_host, 'moves.local.elmurphy.com': network.gateways.home_lan}
+            == {'stays.local.elmurphy.com': network.infrastructure.docker_host, 'moves.local.elmurphy.com': network.gateways.home_tail}
           - _routeros_local_dns_records | length == 2
 
     - name: Move every app
       ansible.builtin.set_fact:
-        routeros_gateway_apps: {stays: home_lan, moves: home_lan}
+        routeros_gateway_apps: {stays: home_tail, moves: home_tail}
 
     - name: Derive policy with every app moved
       ansible.builtin.include_tasks: ../roles/routeros/tasks/firewall-policy.yaml
@@ -292,7 +292,7 @@
       ansible.builtin.assert:
         that:
           - _routeros_local_dns_records | length == 2
-          - _routeros_local_dns_records | map(attribute='address') | unique == [network.gateways.home_lan]
+          - _routeros_local_dns_records | map(attribute='address') | unique == [network.gateways.home_tail]
 
     - name: Turn the gateways off after the moves
       ansible.builtin.set_fact:
