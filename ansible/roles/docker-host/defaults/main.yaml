@@ -26,7 +26,6 @@ docker_portainer_stacks_dir: /srv/portainer
 docker_bootstrap_containers:
   - docker-socket-proxy
   - pocket-id
-  - portainer
   - traefik
 
 pocket_id_encryption_key_dir: /etc/pocket-id

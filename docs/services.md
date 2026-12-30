@@ -11,8 +11,8 @@ The following table lists the services in each stack:
 
 | Stack | Services |
 | --- | --- |
-| `init` | Traefik, socket proxy, Portainer, and Pocket ID |
-| `beszel` | Beszel monitoring hub |
+| `init` | Traefik, socket proxy, and Pocket ID. Portainer is stopped. |
+| `beszel` | Beszel monitoring hub, stopped |
 
 Before you change a stack, read the
 [Docker hardening policy](docker-hardening.md).
