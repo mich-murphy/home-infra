@@ -56,7 +56,8 @@ The following table describes the backup job:
 
 The job includes TrueNAS on purpose: its boot disk is on `rpool`.
 
-PVE notifications are off, so backup failures don't send alerts.
+PVE notifications are off. [Grafana](runbooks/monitoring.md) raises an alert if the nightly backup
+fails or is missed.
 
 ### Backup network
 

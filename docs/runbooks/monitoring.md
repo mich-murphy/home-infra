@@ -18,9 +18,14 @@ is missing altogether usually raises no alert; `HomeProxmoxUnreachable` checks f
 | HomeBackupUnhealthy | Read the `ReplicationSource` conditions, then the mover Job's logs. Fix the cause, run the backup again, and restore from it. A deleted `ReplicationSource` raises no alert. `ResourceExhausted` on a `volsync-*-src` claim, with space free in the pool, means the source volume has never been formatted. Mount it once in a pod, then delete the stuck `volsync-*-src` snapshot and claim and the mover Job. |
 | HomeCertificateExpiring | Check the certificate's issuer, order, and challenge. To see what a client receives, run `openssl s_client -connect <address>:443 -servername <name>`. |
 | HomeLogLinesLost | The `reason` label says why. Loki's own rate-limit count is left out, because Alloy retries those lines. If the reason is `rate_limited`, the retries ran out. Find the noisy source before raising a limit. |
-| HomeProxmoxUnreachable | Check the `proxmox-exporter` target and pod. A missing target, broken route, TLS failure, invalid token, or offline node all trigger this alert. After changing the token in 1Password, refresh the `proxmox-exporter` ExternalSecret and restart the exporter. If the Proxmox CA changes, update the `proxmox-ca` ConfigMap. If the Talos VM is also down, there is no alert. |
+| HomeProxmoxUnreachable | Check the `proxmox-exporter` target and pod. A missing target, broken route, TLS failure, invalid token, or offline node all trigger this alert. After changing the token in 1Password, refresh the `proxmox-exporter` ExternalSecret and restart the exporter and Grafana. If the Proxmox CA changes, update the `proxmox-ca` ConfigMap. If the Talos VM is also down, there is no alert. |
 | HomeProxmoxStorageFilling | Compare the alert's `storage/<node>/<store>` with the PVE storage summary. Check the backing pool and free up space before the next backup. This checks capacity, not SMART, ZFS health, or availability. |
 | HomeProxmoxMemoryHigh | Compare the alert with PVE Summary, `free -h`, and swap use. Check guest allocations and ZFS ARC before growing or starting a guest. This measures reported usage, not memory pressure. |
+
+Grafana also reads the Proxmox API itself, through its Infinity plugin. It checks every 10
+minutes for a failing or worn-out drive, an unhealthy ZFS pool, and a nightly VM backup that
+failed or hasn't run for 30 hours. If Proxmox doesn't answer, Grafana raises `DatasourceError`
+instead. These rules are in `kubernetes/monitoring/controllers/metrics.yaml`.
 
 These problems raise no alert here:
 
