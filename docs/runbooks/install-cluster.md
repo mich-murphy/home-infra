@@ -240,8 +240,30 @@ When every Flux step is ready, [restore the app data](restore-apps.md).
 
 ## Save and recover etcd
 
-etcd holds the cluster's own records, and nothing backs it up on a schedule. Before you upgrade
-Talos or Kubernetes, save a copy. It holds secrets, so keep it private:
+etcd holds the cluster's own records. Proxmox's [nightly backup](../proxmox-host.md#backups) copies
+the system disk, which holds etcd, the machine config, and the cluster's keys. It leaves out the
+app disk, because each app has its own backup.
+
+If the system disk is lost and the app disk is intact, restore the newest good backup. Run this on
+Proxmox. Pick an archive of several GB, because a tiny one holds no system disk:
+
+```sh
+pvesm list truenas-backups --vmid 103
+archive=truenas-backups:backup/<file>
+app_disk=$(qm config 103 | sed -n 's/^scsi1: //p')
+echo "$app_disk"
+qm stop 103
+qmrestore "$archive" 103 --force --storage local-zfs
+qm set 103 --scsi1 "$app_disk"
+qm config 103
+```
+
+Don't go past `echo` unless it prints the app disk. The restore keeps that disk but detaches it, and
+`qm set` attaches it again. Check that `scsi0` and `scsi1` are both listed, and then run
+`qm start 103`. Flux brings the cluster up to date with Git.
+
+Before you upgrade Talos or Kubernetes, save a copy of etcd too. It holds secrets, so keep it
+private:
 
 ```sh
 talos etcd snapshot etcd.snapshot
