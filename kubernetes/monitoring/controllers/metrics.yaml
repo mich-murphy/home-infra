@@ -84,6 +84,53 @@ spec:
       grafana.ini:
         server:
           root_url: https://grafana.local.elmurphy.com
+        smtp:
+          enabled: true
+      envFromSecret: grafana-email
+      alerting:
+        email.yaml:
+          apiVersion: 1
+          contactPoints:
+            - orgId: 1
+              name: email
+              receivers:
+                - uid: email
+                  type: email
+                  settings: {addresses: $ALERT_EMAIL}
+          policies:
+            - orgId: 1
+              receiver: email
+              group_by: [alert]
+              repeat_interval: 24h
+          groups:
+            - orgId: 1
+              name: prometheus
+              folder: Alerts
+              interval: 1m
+              rules:
+                - uid: prometheus-alerts
+                  title: Prometheus alert
+                  condition: B
+                  for: 0s
+                  noDataState: OK
+                  execErrState: Error
+                  data:
+                    - refId: A
+                      relativeTimeRange: {from: 300, to: 0}
+                      datasourceUid: prometheus
+                      model:
+                        refId: A
+                        instant: true
+                        range: false
+                        expr: sum by (alert, namespace, name, severity) (label_join(ALERTS{alertstate="firing"}, "alert", "", "alertname"))
+                    - refId: B
+                      datasourceUid: __expr__
+                      model:
+                        refId: B
+                        type: threshold
+                        expression: A
+                        conditions:
+                          - evaluator: {type: gt, params: [0]}
       deploymentStrategy:
         type: Recreate
       rbac:

@@ -188,8 +188,8 @@ folder:
 | Exporters for Proxmox, TrueNAS, and the router | Disk health, pool state, and host memory | Phase 2 |
 | Loki and Alloy | Logs and Kubernetes events, 7 days kept to match the metrics. Alloy collects them, Loki stores them, and Grafana shows them beside the metrics. | Phase 1 |
 
-Prometheus evaluates alerts and Grafana shows them. There is no alert
-forwarding, and a dead server shows nothing.
+Prometheus evaluates alerts, and Grafana shows and emails them. A dead server sends
+nothing.
 
 Loki runs as a single process on a local volume. The Docker containers wrote about
 0.36 MB of logs in one quiet hour, or roughly 9 MB a day at that rate, so

@@ -3,7 +3,9 @@
 Grafana is at `https://grafana.local.elmurphy.com` on the `admin` gateway. If the gateway is
 down, run `kubectl -n monitoring port-forward svc/metrics-grafana 3000:80`.
 
-Alerts show in Grafana, and nothing sends them to you. Most come from
+Grafana emails you when an alert starts and when it clears, and when it can't reach Prometheus.
+The mail settings are in the `monitoring` item in 1Password. After changing them, refresh the
+`grafana-email` ExternalSecret and restart Grafana. Most alerts come from
 kube-prometheus-stack and link to the
 [upstream runbooks](https://runbooks.prometheus-operator.dev/). The alerts below are the
 ones this repo adds, because the stock set doesn't cover them.
