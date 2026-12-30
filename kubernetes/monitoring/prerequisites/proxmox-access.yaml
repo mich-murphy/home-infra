@@ -7,7 +7,7 @@ specs:
       matchLabels:
         k8s:io.kubernetes.pod.namespace: monitoring
       matchExpressions:
-        - {key: k8s:io.cilium.k8s.policy.serviceaccount, operator: NotIn, values: [proxmox-exporter]}
+        - {key: k8s:io.cilium.k8s.policy.serviceaccount, operator: NotIn, values: [proxmox-exporter, metrics-grafana]}
     enableDefaultDeny: {egress: false}
     egressDeny: &proxmoxAPI
       - toCIDR: [10.77.1.100/32]

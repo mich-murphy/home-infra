@@ -6,3 +6,4 @@ resources:
   - metrics-access.yaml
   - ingress.yaml
   - proxmox-access.yaml
+  - proxmox-login.yaml

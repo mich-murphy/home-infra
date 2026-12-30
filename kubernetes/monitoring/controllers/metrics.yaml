@@ -84,6 +84,13 @@ spec:
       grafana.ini:
         server:
           root_url: https://grafana.local.elmurphy.com
+        plugins:
+          preinstall: yesoreyeram-infinity-datasource@4.1.9
+      envValueFrom:
+        PROXMOX_TOKEN:
+          secretKeyRef: {name: proxmox-exporter, key: token-value}
+      extraConfigmapMounts:
+        - {name: proxmox-ca, configMap: proxmox-ca, mountPath: /etc/proxmox-ca, readOnly: true}
       deploymentStrategy:
         type: Recreate
       rbac:
@@ -103,7 +110,7 @@ spec:
         enabled: false
       resources:
         requests: {cpu: 40m, memory: 256Mi}
-        limits: {memory: 448Mi}
+        limits: {memory: 576Mi}
       sidecar:
         useUniqueHealthPorts: true
         resources:
@@ -123,6 +130,111 @@ spec:
           type: loki
           access: proxy
           url: http://loki.monitoring.svc:3100
+        - name: Proxmox
+          uid: proxmox
+          type: yesoreyeram-infinity-datasource
+          access: proxy
+          url: https://10.77.1.100:8006/api2/json
+          jsonData:
+            allowedHosts: ["https://10.77.1.100:8006"]
+            httpHeaderName1: Authorization
+            tlsAuthWithCACert: true
+          secureJsonData:
+            httpHeaderValue1: PVEAPIToken=prometheus@pve!monitoring=$PROXMOX_TOKEN
+            tlsCACert: $__file{/etc/proxmox-ca/pve-root-ca.pem}
+      alerting:
+        proxmox.yaml:
+          apiVersion: 1
+          groups:
+            - orgId: 1
+              name: proxmox
+              folder: Proxmox
+              interval: 10m
+              rules:
+                - uid: proxmox-drive
+                  title: Proxmox drive failing or worn out
+                  condition: B
+                  for: 10m
+                  noDataState: Alerting
+                  execErrState: Error
+                  labels: {severity: critical}
+                  annotations:
+                    summary: A Proxmox drive fails its health check or has under 10% of its life left.
+                  data:
+                    - refId: A
+                      relativeTimeRange: &now {from: 600, to: 0}
+                      datasourceUid: proxmox
+                      model:
+                        refId: A
+                        type: json
+                        source: url
+                        parser: jq-backend
+                        format: table
+                        url: /nodes/proxmox/disks/list
+                        url_options: {method: GET}
+                        columns: []
+                        root_selector: >-
+                          .data|map({disk:.devpath,bad:(if .health=="PASSED" and ((.wearout|numbers)//100)>=10 then 0 else 1 end)})
+                    - &failing
+                      refId: B
+                      relativeTimeRange: *now
+                      datasourceUid: __expr__
+                      model:
+                        refId: B
+                        type: threshold
+                        expression: A
+                        conditions:
+                          - evaluator: {type: gt, params: [0]}
+                - uid: proxmox-pool
+                  title: Proxmox storage pool degraded
+                  condition: B
+                  for: 10m
+                  noDataState: Alerting
+                  execErrState: Error
+                  labels: {severity: critical}
+                  annotations:
+                    summary: A Proxmox ZFS pool is not healthy.
+                  data:
+                    - refId: A
+                      relativeTimeRange: *now
+                      datasourceUid: proxmox
+                      model:
+                        refId: A
+                        type: json
+                        source: url
+                        parser: jq-backend
+                        format: table
+                        url: /nodes/proxmox/disks/zfs
+                        url_options: {method: GET}
+                        columns: []
+                        root_selector: >-
+                          .data|map({pool:.name,bad:(if .health=="ONLINE" then 0 else 1 end)})
+                    - *failing
+                - uid: proxmox-backup
+                  title: Proxmox backup failed or missed
+                  condition: B
+                  for: 10m
+                  noDataState: Alerting
+                  execErrState: Error
+                  labels: {severity: warning}
+                  annotations:
+                    summary: The nightly VM backup failed or has not run for 30 hours.
+                  data:
+                    - refId: A
+                      relativeTimeRange: *now
+                      datasourceUid: proxmox
+                      model:
+                        refId: A
+                        type: json
+                        source: url
+                        parser: jq-backend
+                        format: table
+                        url: /nodes/proxmox/tasks?typefilter=vzdump&limit=20
+                        url_options: {method: GET}
+                        columns: []
+                        root_selector: >-
+                          .data|map(select((.id//"")==""))|sort_by(-.starttime)|.[0:1]|map({job:"nightly",bad:(if .status=="OK" and .starttime>now-108000 then 0 else 1 end)})
+                    - *failing
     prometheusOperator:
       resources:
         requests: {cpu: 30m, memory: 96Mi}
