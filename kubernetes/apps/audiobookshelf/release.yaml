@@ -19,9 +19,11 @@ spec:
         pod:
           terminationGracePeriodSeconds: 60
           securityContext:
-            runAsNonRoot: false
-            runAsUser: 0
-            runAsGroup: 0
+            runAsNonRoot: true
+            runAsUser: 1215
+            runAsGroup: 1215
+            fsGroup: 1215
+            fsGroupChangePolicy: OnRootMismatch
             seccompProfile: {type: RuntimeDefault}
         containers:
           app:
@@ -29,13 +31,14 @@ spec:
               repository: ghcr.io/advplyr/audiobookshelf
               tag: 2.38.0@sha256:60064c23f32fd9099fd39e82c5132c51701d1221135bbca04cd099b589e1edc3
             env:
+              PORT: "3333"
               TZ: Australia/Melbourne
             probes:
               startup: &probe
                 enabled: true
                 type: HTTP
                 path: /
-                port: 80
+                port: 3333
                 spec:
                   periodSeconds: 10
                   timeoutSeconds: 5
@@ -54,7 +57,8 @@ spec:
                   failureThreshold: 3
             securityContext:
               allowPrivilegeEscalation: false
-              capabilities: {drop: [ALL], add: [NET_BIND_SERVICE]}
+              readOnlyRootFilesystem: true
+              capabilities: {drop: [ALL]}
             resources:
               requests: {cpu: 10m, memory: 96Mi}
               limits: {memory: 384Mi}
@@ -62,8 +66,12 @@ spec:
       app:
         controller: app
         ports:
-          http: {port: 80}
+          http: {port: 80, targetPort: 3333}
     persistence:
+      tmp:
+        type: emptyDir
+        globalMounts:
+          - path: /tmp
       config:
         type: persistentVolumeClaim
         storageClass: app-data

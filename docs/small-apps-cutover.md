@@ -19,8 +19,8 @@ after the cap resets.
 | App | Docker named volume | Cluster claim | Path in claim | Data owner |
 | --- | --- | --- | --- | --- |
 | Miniflux | Use the original PostgreSQL dump or retained DB volume | `miniflux` | PostgreSQL data and WAL | `999:999` |
-| Audiobookshelf | `audiobookshelf-data` | `audiobookshelf-config` | `.` | `0:0` |
-| Audiobookshelf | `audiobookshelf-metadata` | `audiobookshelf-metadata` | `.` | `0:0` |
+| Audiobookshelf | `audiobookshelf-data` | `audiobookshelf-config` | `.` | Group `1215`, set by `fsGroup` |
+| Audiobookshelf | `audiobookshelf-metadata` | `audiobookshelf-metadata` | `.` | Group `1215`, set by `fsGroup` |
 | CouchDB | `couchdb-data` | `couchdb` | `data` | `5984:5984` |
 | Pinchflat | `pinchflat-data` | `pinchflat` | `.` | `1215:1215` |
 
@@ -46,6 +46,10 @@ client read-state change. Rollback loses cluster entries, read/star state
 and settings.
 
 ### Audiobookshelf
+
+The app and its backups run as 1215. To go back to root on the cluster, set
+`fsGroup: 0` as well as the root user. Without it, root can't write to files
+that 1215 created.
 
 The two local claims do not include `/data/audiobooks`. Restore a sample from
 [encrypted Backblaze storage](runbooks/recovery-kit.md#restore-files-from-backblaze)

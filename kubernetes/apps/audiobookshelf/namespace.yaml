@@ -4,4 +4,4 @@ metadata:
   name: audiobookshelf
   labels:
     access.elmurphy.com/class: home
-    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/enforce: restricted
