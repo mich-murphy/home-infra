@@ -7,8 +7,8 @@ Two controllers deploy the Docker host:
 | Ansible `docker-host` role | Docker Engine, daemon and published-port policy, NFS mounts, `/srv/portainer`, and the `init` stack in `/srv/init` |
 | Portainer | Every stack in `docker/portainer-stacks.yaml` |
 
-Portainer and Beszel are stopped, with their containers and volumes kept. Their
-`rollback` profile stops Ansible and Compose from starting them.
+Portainer, Beszel, and Pocket ID are stopped, with their containers and volumes
+kept. Their `rollback` profile stops Ansible and Compose from starting them.
 
 Ansible deploys the `init` stack because Portainer must exist first. An
 inventory entry doesn't prove that Portainer owns the running stack. After a
