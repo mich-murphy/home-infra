@@ -22,23 +22,8 @@ check_normalized_file() {
     local capability=$2
 
     case "${label}" in
-      nextcloud/nextcloud|nextcloud/nextcloud-cron|nextcloud/nextcloud-postgres|nextcloud/nextcloud-redis)
-        case "${capability}" in
-          CHOWN|SETUID|SETGID|DAC_OVERRIDE|FOWNER|KILL) return 0 ;;
-        esac
-        ;;
-      nextcloud/nextcloud-office)
-        case "${capability}" in
-          AUDIT_WRITE|CHOWN|DAC_OVERRIDE|FOWNER|FSETID|KILL|MKNOD|NET_BIND_SERVICE|NET_RAW|SETFCAP|SETGID|SETPCAP|SETUID|SYS_CHROOT) return 0 ;;
-        esac
-        ;;
     esac
 
-    case "${label}/${capability}" in
-      nextcloud/nextcloud-redis/SETPCAP)
-        return 0
-        ;;
-    esac
     return 1
   }
 
@@ -50,9 +35,6 @@ check_normalized_file() {
     case "${label}" in
       init/traefik|init/portainer|init/pocket-id)
         expects_cap_drop=0
-        ;;
-      nextcloud/nextcloud-office)
-        expects_nnp=0
         ;;
     esac
 

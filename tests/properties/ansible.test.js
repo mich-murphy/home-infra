@@ -63,19 +63,11 @@ property('nextcloud-storage-join', async tc => {
   const octet = g.integers({ minValue: 0, maxValue: 255 });
   const nas = tc.draw(g.tuples(octet, octet, octet, octet)).join('.');
   const relative = tc.draw(g.arrays(g.text({ alphabet: 'abc012_-', minSize: 1 }))).join('/');
-  const { mounts, volumes } = await observe('nextcloud', nas);
-  for (const service of volumes) {
-    const binds = service.filter(v => v.target === '/var/www/html/data');
-    assert.equal(binds.length, 1);
-    const [bind] = binds;
-    assert.equal(bind.type, 'bind');
-    const hostPath = `${bind.source}/${relative}`;
-    const [root] = mounts.filter(m => hostPath.startsWith(m.local_path + '/'))
-      .sort((a, b) => b.local_path.length - a.local_path.length);
-    assert.ok(root, hostPath);
-    assert.equal(root.nfs_share + hostPath.slice(root.local_path.length),
-      `${nas}:/mnt/slow/owncloud/nextcloud-data/${relative}`);
-  }
+  const { mounts, nfs, truenas } = await observe('nextcloud', nas);
+  const [root] = mounts.filter(m => m.local_path === '/mnt/nextcloud');
+  assert.ok(root);
+  assert.equal(nfs.server, truenas);
+  assert.equal(`${root.nfs_share}/nextcloud-data/${relative}`, `${nas}:${nfs.path}/${relative}`);
 });
 
 const component = g.oneOf(id, g.sampledFrom([0, 1, 2, 3, 7, 8, 9, 23, 24, 25, 26]));

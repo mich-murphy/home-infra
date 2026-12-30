@@ -12,7 +12,6 @@ The following table lists the services in each stack:
 | Stack | Services |
 | --- | --- |
 | `init` | Traefik, socket proxy, Portainer, and Pocket ID |
-| `nextcloud` | Nextcloud, cron, PostgreSQL, Redis, and Collabora |
 | `beszel` | Beszel monitoring hub |
 
 Before you change a stack, read the
@@ -21,5 +20,5 @@ Before you change a stack, read the
 ## Service guides
 
 - [Media metadata](media-metadata.md)
-- [Nextcloud](../docker/nextcloud/README.md)
+- [Nextcloud](nextcloud-cutover.md)
 - [Recyclarr](recyclarr.md)

@@ -16,7 +16,7 @@ spec:
     controllers:
       web:
         strategy: Recreate
-        replicas: 0
+        replicas: 1
         containers:
           app:
             image: &nextcloudImage
@@ -96,7 +96,7 @@ spec:
               limits: {memory: 1536Mi}
       postgres:
         strategy: Recreate
-        replicas: 0
+        replicas: 1
         pod:
           terminationGracePeriodSeconds: 60
           securityContext: &uid999
@@ -146,7 +146,7 @@ spec:
               limits: {memory: 256Mi}
       redis:
         strategy: Recreate
-        replicas: 0
+        replicas: 1
         pod:
           terminationGracePeriodSeconds: 60
           securityContext: *uid999
@@ -190,7 +190,7 @@ spec:
               limits: {memory: 256Mi}
       office:
         strategy: Recreate
-        replicas: 0
+        replicas: 1
         pod:
           securityContext:
             runAsNonRoot: true
@@ -268,10 +268,8 @@ spec:
           web:
             app:
               - path: /var/www/html/data
-                readOnly: true
             cron:
               - path: /var/www/html/data
-                readOnly: true
       database:
         type: persistentVolumeClaim
         storageClass: app-data
