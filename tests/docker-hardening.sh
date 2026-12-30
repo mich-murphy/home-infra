@@ -22,7 +22,7 @@ check_normalized_file() {
     local capability=$2
 
     case "${label}" in
-      immich/redis|immich/database|nextcloud/nextcloud|nextcloud/nextcloud-cron|nextcloud/nextcloud-postgres|nextcloud/nextcloud-redis)
+      nextcloud/nextcloud|nextcloud/nextcloud-cron|nextcloud/nextcloud-postgres|nextcloud/nextcloud-redis)
         case "${capability}" in
           CHOWN|SETUID|SETGID|DAC_OVERRIDE|FOWNER|KILL) return 0 ;;
         esac
@@ -48,7 +48,7 @@ check_normalized_file() {
     local expects_nnp=1
     local expects_cap_drop=1
     case "${label}" in
-      init/traefik|init/portainer|init/pocket-id|immich/immich-ml)
+      init/traefik|init/portainer|init/pocket-id)
         expects_cap_drop=0
         ;;
       nextcloud/nextcloud-office)
