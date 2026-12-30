@@ -28,12 +28,13 @@ Restore soon: until then, an empty app may let its first visitor set it up.
    NS=arrs SOURCE=radarr-data APP=radarr STEP=arrs BEFORE=2026-12-30T00:00:00Z
    ```
 
-1. Stop the app, and stop Flux from starting it again. If the app has more than one
-   deployment, all of them stop:
+1. Stop the app, and stop Flux from starting it again. Keep `--field-manager=flux`: without it,
+   Flux undoes the pause and can start the app during the restore. If the app has more than
+   one deployment, all of them stop:
 
    ```sh
-   kubectl -n flux-system patch kustomization "$STEP" --type merge -p '{"spec":{"suspend":true}}'
-   kubectl -n "$NS" patch helmrelease "$APP" --type merge -p '{"spec":{"suspend":true}}'
+   kubectl -n flux-system patch kustomization "$STEP" --type merge --field-manager=flux -p '{"spec":{"suspend":true}}'
+   kubectl -n "$NS" patch helmrelease "$APP" --type merge --field-manager=flux -p '{"spec":{"suspend":true}}'
    kubectl -n "$NS" scale deployment -l "app.kubernetes.io/instance=$APP" --replicas=0
    kubectl -n "$NS" wait pod -l "app.kubernetes.io/instance=$APP" --for=delete --timeout=5m
    ```
@@ -70,8 +71,8 @@ Restore soon: until then, an empty app may let its first visitor set it up.
 1. Start the app:
 
    ```sh
-   kubectl -n "$NS" patch helmrelease "$APP" --type merge -p '{"spec":{"suspend":false}}'
-   kubectl -n flux-system patch kustomization "$STEP" --type merge -p '{"spec":{"suspend":false}}'
+   kubectl -n "$NS" patch helmrelease "$APP" --type merge --field-manager=flux -p '{"spec":{"suspend":false}}'
+   kubectl -n flux-system patch kustomization "$STEP" --type merge --field-manager=flux -p '{"spec":{"suspend":false}}'
    kubectl -n "$NS" scale deployment -l "app.kubernetes.io/instance=$APP" --replicas=1
    ```
 
