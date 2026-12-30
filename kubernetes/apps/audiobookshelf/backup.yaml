@@ -22,8 +22,11 @@ spec:
   restic:
     repository: backup-audiobookshelf-config
     moverSecurityContext:
-      runAsUser: 0
-      runAsGroup: 0
+      runAsNonRoot: true
+      runAsUser: 1215
+      runAsGroup: 1215
+      fsGroup: 1215
+      fsGroupChangePolicy: OnRootMismatch
 ---
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
@@ -49,5 +52,8 @@ spec:
   restic:
     repository: backup-audiobookshelf-metadata
     moverSecurityContext:
-      runAsUser: 0
-      runAsGroup: 0
+      runAsNonRoot: true
+      runAsUser: 1215
+      runAsGroup: 1215
+      fsGroup: 1215
+      fsGroupChangePolicy: OnRootMismatch
