@@ -74,7 +74,7 @@ resource "proxmox_virtual_environment_vm" "talos" {
     interface    = "scsi0"
     size         = 100
     discard      = "on"
-    backup       = false
+    backup       = true
   }
 
   disk {

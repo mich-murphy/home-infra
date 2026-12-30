@@ -51,7 +51,7 @@ The following table describes the backup job:
 | --- | --- |
 | Storage | `truenas-backups`, NFSv4.2 to `slow/backups/proxmox` |
 | Job | `backup-truenas-daily` at 02:30, snapshot mode, zstd, `repeat-missed` |
-| Excluded | Templates 9001 and 9003 |
+| Excluded | Templates 9001 and 9003, and the app disk of VM 103 |
 | Retention | `keep-daily=7,keep-weekly=4,keep-monthly=3` |
 
 The job includes TrueNAS on purpose: its boot disk is on `rpool`.
