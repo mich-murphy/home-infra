@@ -111,6 +111,7 @@ The following table shows where to find the main files:
 - [Gateways and network policy](docs/runbooks/gateways.md)
 - [Home monitoring alerts](docs/runbooks/monitoring.md)
 - [Recovery kit](docs/runbooks/recovery-kit.md)
+- [Restore app data](docs/runbooks/restore-apps.md)
 - [Checks and CI](docs/checks.md)
 
 ## Get help
