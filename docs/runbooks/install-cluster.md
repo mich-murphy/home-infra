@@ -171,6 +171,17 @@ helm upgrade --install cilium cilium --repo https://helm.cilium.io/ --namespace 
 kubectl wait --for=condition=Ready node/talos-home --timeout=120s
 ```
 
+## Add the 1Password token
+
+The cluster reads all its other secrets from 1Password with this token, so nothing in Git can
+create it:
+
+```sh
+kubectl create namespace external-secrets
+op read --no-newline "op://$VAULT/home-kubernetes read-only service account/credential" |
+  kubectl -n external-secrets create secret generic onepassword-token --from-file=token=/dev/stdin
+```
+
 ## Install Flux
 
 Don't use `flux bootstrap`, because it pushes to `main`. Flux's files are already in
@@ -224,3 +235,24 @@ one, and check that the plan replaces only VM 103:
 ```sh
 tofu -chdir=tofu/talos plan -replace=proxmox_virtual_environment_vm.talos -out="$PRIVATE/plan"
 ```
+
+When every Flux step is ready, [restore the app data](restore-apps.md).
+
+## Save and recover etcd
+
+etcd holds the cluster's own records, and nothing backs it up on a schedule. Before you upgrade
+Talos or Kubernetes, save a copy. It holds secrets, so keep it private:
+
+```sh
+talos etcd snapshot etcd.snapshot
+```
+
+Use the copy only if etcd is lost and the app disk is intact. If the app disk is gone too, rebuild
+instead, because the copy would point to volumes that no longer exist. Follow
+[Talos's recovery steps][etcd-recovery], and start etcd from the copy:
+
+```sh
+talos bootstrap --recover-from=etcd.snapshot
+```
+
+[etcd-recovery]: https://docs.siderolabs.com/talos/v1.15/build-and-extend-talos/cluster-operations-and-maintenance/disaster-recovery
