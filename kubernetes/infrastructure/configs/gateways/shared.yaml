@@ -9,7 +9,6 @@ metadata:
   name: gateways
 spec:
   blocks:
-    - {cidr: 10.77.80.10/32}
     - {cidr: 10.77.80.11/32}
     - {cidr: 10.77.80.20/32}
     - {cidr: 10.77.80.21/32}

@@ -2,7 +2,7 @@
 
 | Gateway | Router DNS | Tailscale and public DNS | Who connects directly |
 | --- | --- | --- | --- |
-| `home` | 10.77.80.11 | 10.77.80.11 | DFLT and MGMT to .10, which no DNS name uses |
+| `home` | 10.77.80.11 | 10.77.80.11 | Nobody: Tailscale only |
 | `media` | 10.77.80.20 | 10.77.80.21 | DFLT, KDS and MGMT to .20, KDS also to .21 |
 | `admin` | 10.77.80.30 | 10.77.80.30 | MGMT |
 
@@ -26,7 +26,7 @@ it doesn't see which gateway address a request used.
 Run these again after the router or the node restarts, and after a Cilium upgrade. No app
 needs to be running: a gateway answers an unknown name with a valid certificate and 404.
 
-1. From each network, set `address` to each of the five addresses in turn:
+1. From each network, set `address` to each of the four addresses in turn:
 
    ```sh
    /usr/bin/curl -sS -o /dev/null -w '%{http_code}\n' --connect-timeout 5 \

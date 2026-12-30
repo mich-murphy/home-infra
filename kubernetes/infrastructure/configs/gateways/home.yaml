@@ -29,7 +29,6 @@ metadata:
 spec:
   gatewayClassName: cilium-home
   addresses:
-    - {type: IPAddress, value: 10.77.80.10}
     - {type: IPAddress, value: 10.77.80.11}
   listeners:
     - name: http
