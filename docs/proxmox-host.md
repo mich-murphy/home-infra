@@ -23,6 +23,40 @@ Two oneshot units in `/etc/systemd/system` run at boot:
 To check them, run `systemctl --failed`, `ipmitool sdr type fan`, and
 `ipmitool sel elist | tail`.
 
+## Hardware metrics
+
+Debian's node exporter gives Prometheus the host's temperatures, disk activity, ZFS pool
+state, and NVMe health. The package starts on every address as soon as it's installed, so
+limit it first:
+
+1. Create `/etc/systemd/system/prometheus-node-exporter.service.d/override.conf`:
+
+   ```ini
+   [Unit]
+   Wants=network-online.target
+   After=network-online.target
+
+   [Service]
+   ExecStart=
+   ExecStart=/usr/bin/prometheus-node-exporter --web.listen-address=10.77.1.100:9100 --collector.disable-defaults --collector.hwmon --collector.zfs --collector.diskstats --collector.netdev --collector.meminfo --collector.loadavg --collector.textfile --collector.textfile.directory=/var/lib/prometheus/node-exporter
+   IPAddressDeny=any
+   IPAddressAllow=10.77.20.20
+   ```
+
+1. Mask the timers that aren't needed, and then install the packages:
+
+   ```sh
+   systemctl daemon-reload
+   systemctl mask prometheus-node-exporter-{apt,ipmitool-sensor,mellanox-hca-temp,smartmon}.timer
+   apt-get install --no-install-recommends \
+     prometheus-node-exporter prometheus-node-exporter-collectors nvme-cli
+   ```
+
+1. Check that `ss -ltn 'sport = :9100'` lists only `10.77.1.100`, and that
+   `systemctl list-timers 'prometheus-*'` lists only the NVMe timer.
+
+Only the Talos node can read the metrics. Requests from the host itself are refused too.
+
 ## Memory
 
 The following table shows how the server's memory is divided:

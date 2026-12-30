@@ -5,3 +5,4 @@ resources:
   - rules.yaml
   - route.yaml
   - proxmox.yaml
+  - proxmox-hardware.yaml

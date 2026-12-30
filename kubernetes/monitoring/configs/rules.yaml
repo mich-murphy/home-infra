@@ -85,3 +85,39 @@ spec:
           annotations:
             summary: Proxmox reports over 90% of host memory used.
             runbook_url: *runbook
+        - alert: HomeProxmoxHardwareMetricsMissing
+          expr: >-
+            absent(
+              (count(nvme_critical_warning{job="proxmox-hardware"}) >= 2)
+              and on() (time() - max(node_textfile_mtime_seconds{job="proxmox-hardware",file=~".*nvme[.]prom"}) < 45 * 60)
+              and on() count(node_hwmon_temp_celsius{job="proxmox-hardware"})
+              and on() count(node_zfs_zpool_state{job="proxmox-hardware"})
+            )
+          for: 5m
+          labels: {severity: warning}
+          annotations:
+            summary: Proxmox hardware metrics are missing or out of date.
+            runbook_url: *runbook
+        - alert: HomeProxmoxPoolUnhealthy
+          expr: node_zfs_zpool_state{job="proxmox-hardware",state!="online"} == 1
+          labels: {severity: critical}
+          annotations:
+            summary: A Proxmox ZFS pool is not online.
+            runbook_url: *runbook
+        - alert: HomeProxmoxNVMeUnhealthy
+          expr: >-
+            (nvme_critical_warning{job="proxmox-hardware"} != 0)
+            or (increase(nvme_media_errors_total{job="proxmox-hardware"}[24h]) > 0)
+          labels: {severity: critical}
+          annotations:
+            summary: A Proxmox NVMe drive reports a critical warning or new media errors.
+            runbook_url: *runbook
+        - alert: HomeProxmoxTemperatureHigh
+          expr: >-
+            max by(chip) (node_hwmon_temp_celsius{job="proxmox-hardware"}
+              >= node_hwmon_temp_max_celsius{job="proxmox-hardware"})
+          for: 15m
+          labels: {severity: warning}
+          annotations:
+            summary: A Proxmox sensor has been at or above its high limit for 15 minutes.
+            runbook_url: *runbook

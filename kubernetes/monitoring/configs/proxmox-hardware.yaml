@@ -1,0 +1,15 @@
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: ScrapeConfig
+metadata:
+  name: proxmox-hardware
+  namespace: monitoring
+  labels: {release: metrics}
+spec:
+  jobName: proxmox-hardware
+  staticConfigs:
+    - targets: ["10.77.1.100:9100"]
+  sampleLimit: 500
+  metricRelabelings:
+    - sourceLabels: [__name__, device]
+      regex: 'node_disk_.+;nvme[0-9]+n[0-9]+|(?:node_hwmon_(?:temp.*|chip_names|sensor_label)|node_zfs_zpool_state|nvme_critical_warning|nvme_media_errors_total|node_textfile_mtime_seconds|node_scrape_collector_success|node_network_(?:receive|transmit)_bytes_total|node_memory_Swap(?:Total|Free)_bytes|node_load[1-9][0-9]*);.*'
+      action: keep

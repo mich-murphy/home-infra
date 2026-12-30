@@ -15,6 +15,10 @@ specs:
           - ports:
               - {port: "2381", protocol: TCP}
               - {port: "9100", protocol: TCP}
+      - toCIDR: [10.77.1.100/32]
+        toPorts:
+          - ports:
+              - {port: "9100", protocol: TCP}
   - endpointSelector:
       matchExpressions:
         - {key: k8s:io.kubernetes.pod.namespace, operator: NotIn, values: [monitoring]}

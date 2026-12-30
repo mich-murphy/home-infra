@@ -187,9 +187,9 @@
         src-address: "{{ network.infrastructure.talos }}"
         dst-address: "{{ network.mgmt.proxmox }}"
         protocol: tcp
-        dst-port: 8006
+        dst-port: 8006,9100
         action: accept
-        comment: "Talos -> Proxmox API (managed: routeros role)"
+        comment: "Talos -> Proxmox API and metrics (managed: routeros role)"
       - chain: forward
         src-address: "{{ _net.srv }}"
         dst-address: "{{ routeros_unifi_ctrl }}"

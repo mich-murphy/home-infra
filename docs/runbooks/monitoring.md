@@ -21,6 +21,14 @@ is missing altogether usually raises no alert; `HomeProxmoxUnreachable` checks f
 | HomeProxmoxUnreachable | Check the `proxmox-exporter` target and pod. A missing target, broken route, TLS failure, invalid token, or offline node all trigger this alert. After changing the token in 1Password, refresh the `proxmox-exporter` ExternalSecret and restart the exporter. If the Proxmox CA changes, update the `proxmox-ca` ConfigMap. If the Talos VM is also down, there is no alert. |
 | HomeProxmoxStorageFilling | Compare the alert's `storage/<node>/<store>` with the PVE storage summary. Check the backing pool and free up space before the next backup. This checks capacity, not SMART, ZFS health, or availability. |
 | HomeProxmoxMemoryHigh | Compare the alert with PVE Summary, `free -h`, and swap use. Check guest allocations and ZFS ARC before growing or starting a guest. This measures reported usage, not memory pressure. |
+| HomeProxmoxHardwareMetricsMissing | On Proxmox, check `prometheus-node-exporter.service` and `prometheus-node-exporter-nvme.timer`. The alert also fires if NVMe readings are over 45 minutes old, or if fewer than two drives report. |
+| HomeProxmoxPoolUnhealthy | Run `zpool status` on Proxmox. TrueNAS pools aren't covered. |
+| HomeProxmoxNVMeUnhealthy | Run `smartctl -H -A` on the drive that the alert names. Check that recent backups restore before you touch the drive. |
+| HomeProxmoxTemperatureHigh | Run `sensors` on Proxmox, and check the fans and the load. |
+
+The Proxmox host's own metrics have the label `job="proxmox-hardware"`. To set them up, see
+[Hardware metrics](../proxmox-host.md#hardware-metrics). For the health of TrueNAS pools and
+drives, use the TrueNAS web page.
 
 These problems raise no alert here:
 
