@@ -38,6 +38,7 @@ spec:
               DB_WAL_MODE: "true"
               LOG_LEVEL: info
               DISABLE_NEW_RELEASE_CHECK: "true"
+              DISABLE_SIGNUPS: "true"
               BROWSER_WEB_URL: http://karakeep-chrome:9222
               MEILI_ADDR: http://karakeep-search:7700
               NEXTAUTH_SECRET:
