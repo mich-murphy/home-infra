@@ -101,3 +101,11 @@ spec:
   path: ./kubernetes/apps/truenas-route
   timeout: 10m
   dependsOn: [{name: gateways}]
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata: {name: karakeep, namespace: flux-system}
+spec:
+  path: ./kubernetes/apps/karakeep
+  timeout: 10m
+  dependsOn: [{name: gateways}]

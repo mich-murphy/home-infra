@@ -1,0 +1,165 @@
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: karakeep
+  namespace: karakeep
+spec:
+  interval: 30m
+  releaseName: karakeep
+  chartRef:
+    kind: OCIRepository
+    name: app-template
+    namespace: flux-system
+  driftDetection:
+    mode: enabled
+  values:
+    defaultPodOptions:
+      automountServiceAccountToken: false
+    controllers:
+      app:
+        strategy: Recreate
+        pod:
+          terminationGracePeriodSeconds: 60
+          securityContext: &user
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            fsGroupChangePolicy: OnRootMismatch
+            seccompProfile: {type: RuntimeDefault}
+        containers:
+          app:
+            image:
+              repository: ghcr.io/karakeep-app/karakeep
+              tag: 0.36.0@sha256:b6edd18580d4db13093fcddc6cd1fafc9787524a265c4060352f34c91ca8c9d2
+            env:
+              NEXTAUTH_URL: https://karakeep.local.elmurphy.com
+              DATA_DIR: /data
+              DB_WAL_MODE: "true"
+              LOG_LEVEL: info
+              DISABLE_NEW_RELEASE_CHECK: "true"
+              BROWSER_WEB_URL: http://karakeep-chrome:9222
+              MEILI_ADDR: http://karakeep-search:7700
+              NEXTAUTH_SECRET:
+                secretKeyRef: {name: karakeep, key: NEXTAUTH_SECRET}
+              MEILI_MASTER_KEY:
+                secretKeyRef: {name: karakeep, key: MEILI_MASTER_KEY}
+              OPENAI_API_KEY:
+                secretKeyRef: {name: karakeep, key: OPENAI_API_KEY}
+            probes:
+              startup: &probe
+                enabled: true
+                type: HTTP
+                path: /api/health
+                port: 3000
+                spec: {periodSeconds: 10, timeoutSeconds: 5, failureThreshold: 18}
+              readiness:
+                <<: *probe
+                spec: {periodSeconds: 10, timeoutSeconds: 5, failureThreshold: 3}
+              liveness:
+                <<: *probe
+                spec: {periodSeconds: 30, timeoutSeconds: 5, failureThreshold: 3}
+            securityContext:
+              allowPrivilegeEscalation: false
+              capabilities: {drop: [ALL]}
+            resources:
+              requests: {cpu: 20m, memory: 320Mi}
+              limits: {memory: 1Gi}
+      chrome:
+        strategy: Recreate
+        pod:
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            runAsGroup: 65534
+            seccompProfile: {type: RuntimeDefault}
+        containers:
+          app:
+            image:
+              repository: ghcr.io/karakeep-app/karakeep-chrome
+              tag: 159.0.8154.112-r2@sha256:5c6a96e0e37081912d11e5b1d3ba5be0b12be3e4d869604b54f0a1b24b75d91d
+            args:
+              - --disable-gpu
+              - --disable-dev-shm-usage
+              - --hide-scrollbars
+              - --disable-blink-features=AutomationControlled
+              - --window-size=1440,900
+            probes:
+              readiness:
+                enabled: true
+                type: HTTP
+                path: /json/version
+                port: 9222
+            securityContext: &locked
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities: {drop: [ALL]}
+            resources:
+              requests: {cpu: 20m, memory: 320Mi}
+              limits: {memory: 1536Mi}
+      search:
+        strategy: Recreate
+        pod:
+          securityContext: *user
+        containers:
+          app:
+            image:
+              repository: docker.io/getmeili/meilisearch
+              tag: v1.55.0@sha256:ff546679970126f8822e15d1b6a06bfbff1f2ce2e43f810cfb5258012f92de5c
+            env:
+              MEILI_NO_ANALYTICS: "true"
+              MEILI_MAX_INDEXING_MEMORY: 128Mb
+              MEILI_MASTER_KEY:
+                secretKeyRef: {name: karakeep, key: MEILI_MASTER_KEY}
+            probes:
+              readiness:
+                enabled: true
+                type: HTTP
+                path: /health
+                port: 7700
+            securityContext: *locked
+            resources:
+              requests: {cpu: 10m, memory: 128Mi}
+              limits: {memory: 512Mi}
+    service:
+      app:
+        controller: app
+        ports:
+          http: {port: 3000}
+      chrome:
+        controller: chrome
+        ports:
+          devtools: {port: 9222, protocol: TCP}
+      search:
+        controller: search
+        ports:
+          http: {port: 7700}
+    persistence:
+      data:
+        type: persistentVolumeClaim
+        storageClass: app-data
+        accessMode: ReadWriteOnce
+        size: 10Gi
+        retain: true
+        advancedMounts:
+          app:
+            app:
+              - path: /data
+      index:
+        type: persistentVolumeClaim
+        storageClass: app-lvm
+        accessMode: ReadWriteOnce
+        size: 2Gi
+        advancedMounts:
+          search:
+            app:
+              - path: /meili_data
+      scratch:
+        type: emptyDir
+        advancedMounts:
+          chrome:
+            app:
+              - path: /tmp
+          search:
+            app:
+              - path: /tmp

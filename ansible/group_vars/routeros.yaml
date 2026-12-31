@@ -125,6 +125,7 @@ routeros_gateway_apps:
   office: home_tail
   owncloud: home_tail
   miniflux: home_tail
+  karakeep: home_tail
 
 routeros_defconf_baseline:
   - { table: filter, chain: input, action: accept, comment: "defconf: accept established,related,untracked" }
