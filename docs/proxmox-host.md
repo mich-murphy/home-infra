@@ -30,13 +30,14 @@ The following table shows how the server's memory is divided:
 | Guest | RAM |
 | --- | --- |
 | truenas (101) | 8 GiB |
-| docker-host (102) | 3 GiB |
-| talos-home (103) | 11 GiB |
+| docker-host (102) | 3 GiB, stopped |
+| talos-home (103) | 13 GiB |
 | unifi-controller (111) | 3 GiB, stopped by default |
 | Host ZFS ARC | 3 GiB maximum, `zfs_arc_max` in `/etc/modprobe.d/zfs.conf` |
 
 Before you grow a guest or start VM 111, check the host's available memory.
-Don't start VM 111 during the nightly backup.
+Don't start VM 111 during the nightly backup. VM 102 no longer fits at 3 GiB, so set it to
+1 GiB before you start it.
 
 The host has no disk swap. `zram-tools` provides about 4 GiB of zram swap:
 `/etc/default/zramswap` sets `CORES=1`, `PERCENT=12`, `PRIORITY=100`, and
