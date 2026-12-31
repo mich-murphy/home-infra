@@ -98,6 +98,16 @@
       "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)\\.(?<build>\\d+)-(?<revision>.+)$"
     },
     {
+      "description": "Karakeep Chrome",
+      "matchPackageNames": ["ghcr.io/karakeep-app/karakeep-chrome"],
+      "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)\\.(?<build>\\d+)-r(?<revision>\\d+)$"
+    },
+    {
+      "description": "Karakeep's release pins the Meilisearch version it supports, and a newer one can't read the old index",
+      "matchPackageNames": ["docker.io/getmeili/meilisearch"],
+      "enabled": false
+    },
+    {
       "description": "Disable Immich Database and Cache Updates",
       "matchPackageNames": [
         "/^(ghcr|docker)\\.io\\/(immich-app|valkey)\\/(postgres|valkey)/"

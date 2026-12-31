@@ -1,0 +1,29 @@
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: backup-karakeep
+  namespace: karakeep
+spec:
+  target:
+    name: backup-karakeep
+    template:
+      data:
+        RESTIC_REPOSITORY: 'b2:{{ .bucket }}:apps/karakeep'
+---
+apiVersion: volsync.backube/v1alpha1
+kind: ReplicationSource
+metadata:
+  name: karakeep
+  namespace: karakeep
+spec:
+  sourcePVC: karakeep-data
+  trigger:
+    schedule: "5 17 * * *"
+  restic:
+    repository: backup-karakeep
+    moverSecurityContext:
+      runAsNonRoot: true
+      runAsUser: 1000
+      runAsGroup: 1000
+      fsGroup: 1000
+      fsGroupChangePolicy: OnRootMismatch
