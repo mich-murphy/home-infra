@@ -42,7 +42,7 @@ nfs_mounts:
     nfs_share: "{{ network.infrastructure.truenas }}:/mnt/slow/photos"
   - name: nextcloud
     local_path: /mnt/nextcloud
-    nfs_share: "{{ network.infrastructure.truenas }}:/mnt/slow/owncloud"
+    nfs_share: "{{ network.infrastructure.truenas }}:/mnt/slow/nextcloud"
   - name: music
     local_path: /mnt/music
     nfs_share: "{{ network.infrastructure.truenas }}:/mnt/slow/media/music"
