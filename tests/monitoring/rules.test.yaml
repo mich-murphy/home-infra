@@ -26,7 +26,7 @@ tests:
         alertname: HomeLVMPoolFilling
         exp_alerts:
           - exp_labels: {name: pool, severity: warning, usage: data}
-            exp_annotations: &lvm {summary: LVM thin-pool data or metadata exceeds 75%., runbook_url: &runbook https://github.com/mich-murphy/home-infra/blob/main/docs/runbooks/monitoring.md}
+            exp_annotations: &lvm {summary: LVM thin-pool data or metadata exceeds 75%., runbook_url: &runbook https://github.com/mich-murphy/home-infra/blob/main/README.md#home-monitoring-alerts}
           - exp_labels: {name: pool, severity: warning, usage: metadata}
             exp_annotations: *lvm
       - eval_time: 20m

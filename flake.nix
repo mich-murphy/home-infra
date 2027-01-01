@@ -61,6 +61,48 @@
         ];
       };
 
+    platformFor = system:
+      {
+        x86_64-linux = "linux-amd64";
+        aarch64-darwin = "darwin-arm64";
+      }
+      .${system};
+
+    helmFor = pkgs: system: let
+      version = "4.3.3";
+      platform = platformFor system;
+      archive = pkgs.fetchurl {
+        url = "https://get.helm.sh/helm-v${version}-${platform}.tar.gz";
+        hash =
+          {
+            linux-amd64 = "sha256-bN955o2jNeZ/YVyJyf8JD/RzPb/vXuj9X5P/vddGBlY=";
+            darwin-arm64 = "sha256-+RWa/KiVLiXn/U+bdLB8tAKxGmw4xTZvkwz9LvJ/VGI=";
+          }
+          .${platform};
+      };
+    in
+      pkgs.runCommand "helm-${version}" {} ''
+        tar -xzf ${archive} ${platform}/helm
+        install -Dm755 ${platform}/helm $out/bin/helm
+      '';
+
+    talosctlFor = pkgs: system: let
+      version = "1.15.0";
+      platform = platformFor system;
+      binary = pkgs.fetchurl {
+        url = "https://github.com/siderolabs/talos/releases/download/v${version}/talosctl-${platform}";
+        hash =
+          {
+            linux-amd64 = "sha256-YJ3jTQSE34bt1wx1tnGOXecmDxHKe1XNaLxinY/M2No=";
+            darwin-arm64 = "sha256-CRKKvcAiEa1G/0Bh/ds15nf4mbActNJ+uIApoKn+iOY=";
+          }
+          .${platform};
+      };
+    in
+      pkgs.runCommand "talosctl-${version}" {} ''
+        install -Dm755 ${binary} $out/bin/talosctl
+      '';
+
     kubernetesSchemasFor = pkgs:
       pkgs.linkFarm "kubernetes-schemas" {
         core = pkgs.fetchFromGitHub {
@@ -105,7 +147,9 @@
         paths = [
           (checkFluxKustomizationsFor pkgs)
           pkgs.kubeconform
-          pkgs.kubernetes-helm
+          (helmFor pkgs system)
+          (talosctlFor pkgs system)
+          pkgs.jq
           pkgs.kustomize
           pkgs.prometheus.cli
           pkgs.yq-go

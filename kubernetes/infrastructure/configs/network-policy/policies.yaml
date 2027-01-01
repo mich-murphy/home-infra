@@ -10,6 +10,8 @@ spec:
       - key: k8s:io.kubernetes.pod.namespace
         operator: NotIn
         values: [kube-system, flux-system, cert-manager, external-secrets, volsync-system, openebs, snapshot-system, monitoring, node-metrics]
+  ingress:
+    - fromEntities: [none]
   egress:
     - toEndpoints:
         - matchLabels:

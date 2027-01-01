@@ -18,7 +18,7 @@ spec:
           labels: {severity: warning}
           annotations:
             summary: LVM thin-pool data or metadata exceeds 75%.
-            runbook_url: &runbook https://github.com/mich-murphy/home-infra/blob/main/docs/runbooks/monitoring.md
+            runbook_url: &runbook https://github.com/mich-murphy/home-infra/blob/main/README.md#home-monitoring-alerts
         - alert: HomeLVMPoolMetricsMissing
           expr: >-
             (absent(home_lvm_thin_pool_free_bytes)
