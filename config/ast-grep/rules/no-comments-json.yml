@@ -1,0 +1,8 @@
+id: no-comments-json
+language: json
+severity: error
+message: Keep JSON free of comments except source URLs.
+rule:
+  kind: comment
+  not:
+    regex: '^//\s*https?://\S+$'

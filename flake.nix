@@ -47,7 +47,6 @@
       pkgs.python3.withPackages (ps: [
         ps.ansible-core
         ps.librouteros
-        ps.tree-sitter-language-pack
       ]);
 
     ansibleToolingFor = pkgs: let
@@ -144,7 +143,6 @@
       actionlint = pkgs.actionlint;
       ansible-lint = ansibleToolingFor pkgs;
       ast-grep = pkgs.ast-grep;
-      comment-tools = pkgs.python3.withPackages (ps: [ps.tree-sitter-language-pack]);
       kubernetes-schemas = kubernetesSchemasFor pkgs;
       kubernetes-tools = pkgs.buildEnv {
         name = "kubernetes-tools";
@@ -160,25 +158,10 @@
         ];
       };
       opentofu = pkgs.opentofu;
-      property-tools = pkgs.buildEnv {
-        name = "property-tools";
-        paths = [
-          (ansiblePythonFor pkgs)
-          pkgs.bash
-          pkgs.nodejs_24
-        ];
-      };
       shellcheck = pkgs.shellcheck;
       terraform-ci = pkgs.writeShellScriptBin "terraform-ci" ''
         exec ${terraformFor pkgs system}/bin/terraform "$@"
       '';
-      terraform-config-tools = pkgs.buildEnv {
-        name = "terraform-config-tools";
-        paths = [
-          pkgs.hcl2json
-          pkgs.jq
-        ];
-      };
     });
 
     devShells = forAllSystems ({
@@ -198,9 +181,7 @@
             else terraformFor pkgs system
           )
           self.packages.${system}.terraform-ci
-          self.packages.${system}.terraform-config-tools
           self.packages.${system}.ansible-lint
-          pkgs.nodejs_24
           pkgs.alejandra
           self.packages.${system}.actionlint
           self.packages.${system}.ast-grep

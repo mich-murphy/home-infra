@@ -1,0 +1,40 @@
+id: proxmox-cloud-init
+valid:
+  - |
+    initialization {
+      ip_config { ipv4 { address = "dhcp" } }
+      dns {
+        domain = local.guest_dns.domain
+        servers = local.guest_dns.servers
+      }
+    }
+invalid:
+  - 'initialization {}'
+  - 'initialization { ip_config {} dns { domain = local.guest_dns.domain } }'
+  - 'initialization { ip_config {} dns { servers = local.guest_dns.servers } }'
+  - 'resource "proxmox_virtual_environment_vm" "guest" { dynamic "initialization" {} }'
+  - |
+    resource "proxmox_virtual_environment_vm" "guest" {
+      network_device { bridge = "vmbr1" }
+      initialization {
+        ip_config { ipv6 { address = "auto" } }
+        dns {
+          domain = local.guest_dns.domain
+          servers = local.guest_dns.servers
+        }
+      }
+    }
+  - |
+    resource "proxmox_virtual_environment_vm" "guest" {
+      network_device { bridge = "vmbr1" }
+      initialization {
+        dns {
+          domain = local.guest_dns.domain
+          servers = local.guest_dns.servers
+        }
+      }
+    }
+  - 'resource "local_sensitive_file" "vendor" {}'
+  - 'resource "local_file" "guest" {}'
+  - 'content_type = "snippets"'
+  - 'vendor_data_file_id = "local:snippets/vendor.yml"'

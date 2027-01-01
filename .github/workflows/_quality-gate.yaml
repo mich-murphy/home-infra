@@ -33,38 +33,19 @@ jobs:
       - name: Lint workflows
         if: inputs.check == 'actions'
         run: nix shell .#actionlint --command actionlint
-      - name: Test ast-grep comment rules
+      - name: Check repository policy
         if: inputs.check == 'comments'
-        run: nix shell .#ast-grep --command ast-grep test --config config/ast-grep/sgconfig.yml --skip-snapshot-tests
-      - name: Lint comments with ast-grep
-        if: inputs.check == 'comments'
-        run: nix shell .#ast-grep --command ast-grep scan --config config/ast-grep/sgconfig.yml
-      - name: Lint non-AST comments, TODOs, and suppressions
-        if: inputs.check == 'comments'
-        run: |
-          nix shell .#comment-tools --command scripts/check-comments.py --self-test
-          nix shell .#comment-tools --command scripts/check-comments.py --all
-      - name: Check repository hygiene
-        if: inputs.check == 'comments'
-        run: |
-          nix shell .#comment-tools --command scripts/check-repo-hygiene.py --self-test
-          nix shell .#comment-tools --command scripts/check-repo-hygiene.py
-      - name: Test repository properties
-        if: inputs.check == 'comments'
-        run: |
-          nix shell .#property-tools --command bash -euo pipefail <<'SCRIPT'
-          npm ci --prefix tests/properties --no-audit --no-fund
-          npm --prefix tests/properties test
-          SCRIPT
+        uses: j178/prek-action@a823005f58e444f53aa44082571ac2cc45c38a87 # v3.1.3
+        with:
+          prek-version: '0.6.2'
+          cache: false
+          extra-args: --all-files --group policy
       - name: Check Terraform formatting
         if: inputs.check == 'terraform'
         run: nix shell .#terraform-ci --command terraform-ci -chdir=terraform fmt -check -recursive
-      - name: Lint Proxmox template scripts and Terraform tests
+      - name: Lint Proxmox template scripts
         if: inputs.check == 'terraform'
-        run: nix shell .#shellcheck --command shellcheck terraform/scripts/*.sh tests/terraform-cloud-init.sh
-      - name: Check cloud-init guest settings
-        if: inputs.check == 'terraform'
-        run: nix shell .#terraform-config-tools --command tests/terraform-cloud-init.sh
+        run: nix shell .#shellcheck --command shellcheck terraform/scripts/*.sh
       - name: Validate Terraform roots
         if: inputs.check == 'terraform'
         env:
@@ -76,6 +57,7 @@ jobs:
             terraform-ci -chdir="${dir}" init -backend=false -input=false -lockfile=readonly
             terraform-ci -chdir="${dir}" validate
           done
+          terraform-ci -chdir=terraform test
           SCRIPT
       - name: Validate OpenTofu roots
         if: inputs.check == 'terraform'
@@ -98,7 +80,6 @@ jobs:
           ansible-galaxy collection install -r requirements.yaml
           printf '%s\n' '---' > group_vars/secrets.yaml
           ansible-playbook --syntax-check run.yaml
-          ./tests/check-assert-expressions.py
           ansible-playbook tests/routeros-firewall-policy.yaml
           ansible-playbook tests/routeros-version.yaml
           ansible-lint

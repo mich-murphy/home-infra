@@ -1,0 +1,7 @@
+id: no-comments-json
+valid:
+  - '{"data":"\"//not a comment"}'
+  - "// https://example.org\n{}"
+invalid:
+  - '{} // note'
+  - '/* note */ {}'

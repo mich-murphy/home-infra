@@ -1,0 +1,14 @@
+id: no-comments-hcl
+valid:
+  - |
+    locals {
+      literal = "/* not a comment */"
+      text = <<-END
+        # literal
+      END
+    }
+  - "// https://example.org"
+invalid:
+  - "/* note */"
+  - "# note"
+  - 'name = "value" // note'
