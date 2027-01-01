@@ -43,27 +43,6 @@
         install -Dm644 LICENSE.txt $out/share/licenses/terraform/LICENSE.txt
       '';
 
-    ansiblePythonFor = pkgs:
-      pkgs.python3.withPackages (ps: [
-        ps.ansible-core
-        ps.librouteros
-      ]);
-
-    ansibleToolingFor = pkgs: let
-      python = pkgs.python3;
-      ansibleLint = pkgs.ansible-lint.override {
-        python3Packages = python.pkgs;
-        ansible = python.pkgs.ansible-core;
-      };
-    in
-      pkgs.buildEnv {
-        name = "ansible-tooling";
-        paths = [
-          (ansiblePythonFor pkgs)
-          ansibleLint
-        ];
-      };
-
     platformFor = system:
       {
         x86_64-linux = "linux-amd64";
@@ -141,7 +120,13 @@
       system,
     }: {
       actionlint = pkgs.actionlint;
-      ansible-lint = ansibleToolingFor pkgs;
+      ansible-lint = pkgs.buildEnv {
+        name = "ansible-tooling";
+        paths = [
+          (pkgs.python3.withPackages (ps: [ps.ansible-core ps.librouteros]))
+          pkgs.ansible-lint
+        ];
+      };
       ast-grep = pkgs.ast-grep;
       kubernetes-schemas = kubernetesSchemasFor pkgs;
       kubernetes-tools = pkgs.buildEnv {
