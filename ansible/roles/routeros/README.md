@@ -123,11 +123,9 @@ The strict configuration enforces these rules:
   directly.
 - KDS DNS on port 53 goes to the filtering resolver in `network/inventory.yaml`.
   The router drops DNS over TLS and DNS over QUIC from KDS.
-- Each name in `routeros_docker_app_names` resolves to docker-host's SRV address
-  on the LAN. Add new Docker apps to that list. There is no wildcard, because
-  RouterOS lets one win over a record for a single app. A name that isn't listed
-  goes to public DNS.
-  MGMT, DFLT, and KDS can reach it on TCP 443.
+- Each name in `routeros_gateway_apps` has an exact LAN DNS record when the
+  gateway flag is enabled. There is no wildcard: RouterOS lets a wildcard win
+  over a record for a single app. Unlisted names go to public DNS.
 - Only MGMT can reach the Talos VM from another subnet, on TCP 6443 and 50000.
 - IPv6 is turned off system-wide. Nothing on the network uses it through the
   router, and Tailscale connects over IPv4. RouterOS keeps an existing SLAAC
@@ -187,12 +185,9 @@ source/interface/port permits ahead of those drops, then the five static host
 routes via Talos. Neither the default-drop recovery flag nor enabling DNS
 permits other sources to reach the gateway addresses.
 
-KDS keeps its filtered resolver and does not use these records. When an app moves,
-add its name to `routeros_gateway_apps` with its gateway address name from
-`network/inventory.yaml`. Its gateway record then replaces its Docker record. Keep
-the name in `routeros_docker_app_names` until its Compose file is removed, because
-CI compares the two and the Docker record is the way back. Gateway records exist
-only while the gateway flag is on. Records last 5 minutes, so clients follow a move quickly.
-Run reconciliation with the flag off to remove the gateway records, routes and
-permits and keep the explicit drops. Check for stale connection tracking and
+KDS keeps its filtered resolver and does not use these records. To add an app,
+list its name in `routeros_gateway_apps` with the gateway address name from
+`network/inventory.yaml`. Gateway records have a five-minute TTL.
+Run reconciliation with the flag off to remove the gateway DNS records, routes and
+permits, and the qBittorrent peer forwarding rules. The gateway address drops remain. Check for stale connection tracking and
 unmanaged rules, routes or DNS records before opening or reopening access.

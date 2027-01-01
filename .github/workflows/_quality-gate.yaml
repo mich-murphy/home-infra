@@ -49,11 +49,6 @@ jobs:
         run: |
           nix shell .#comment-tools --command scripts/check-repo-hygiene.py --self-test
           nix shell .#comment-tools --command scripts/check-repo-hygiene.py
-      - name: Check yq-go expressions in shell scripts
-        if: inputs.check == 'comments'
-        run: |
-          nix shell .#property-tools --command scripts/check-yq-expressions.py --self-test
-          nix shell .#property-tools --command scripts/check-yq-expressions.py
       - name: Test repository properties
         if: inputs.check == 'comments'
         run: |
@@ -188,68 +183,6 @@ jobs:
           promtool check rules "$work/rules.yaml"
           promtool test rules "$work/rules.test.yaml"
           SCRIPT
-      - name: Compare Docker app names with the router's DNS records
-        if: inputs.check == 'docker' || inputs.check == 'ansible'
-        run: |
-          nix shell .#kubernetes-tools --command bash -euo pipefail <<'SCRIPT'
-          work=$(mktemp -d)
-          trap 'rm -rf "$work"' EXIT
-          git grep -h 'Host(' -- docker | grep -oE '[a-z0-9-]+[.]local[.]elmurphy[.]com' | sort -u > "$work/docker"
-          yq '.routeros_docker_app_names[] + ".local.elmurphy.com"' ansible/group_vars/routeros.yaml | sort -u > "$work/router"
-          diff -u "$work/docker" "$work/router"
-          SCRIPT
-      - name: Render Compose files
-        if: inputs.check == 'docker'
-        env:
-          ADMIN_PASSWORD: ci-placeholder
-          ADMIN_USERNAME: ci-placeholder
-          CF_API_EMAIL: ci@example.invalid
-          CF_DNS_API_TOKEN: ci-placeholder
-          COLLABORA_ADMIN_PASSWORD: ci-placeholder
-          COLLABORA_ADMIN_USERNAME: ci-placeholder
-          COUCHDB_PASSWORD: ci-placeholder
-          DATABASE_PASSWORD: ci-placeholder
-          DB_DATABASE_NAME: immich
-          DB_DATA_LOCATION: /tmp/immich-db
-          DB_PASSWORD: ci-placeholder
-          DB_USERNAME: immich
-          ENCRYPTION_KEY: ci-placeholder
-          MAXMIND_LICENSE_KEY: ci-placeholder
-          NEXTCLOUD_DB_PASSWORD: ci-placeholder
-          NEXTCLOUD_REDIS_PASSWORD: ci-placeholder
-          PLEX_CLAIM: ci-placeholder
-          JELLYFIN_URL: http://jellyfin:8096
-          QBITTORRENT_URL: http://qbittorrent:8080
-          QBITTORRENT_USERNAME: ci-placeholder
-          RADARR_URL: http://radarr:7878
-          LIDARR_URL: http://lidarr:8686
-          SONARR_URL: http://sonarr:8989
-          TAUTULLI_URL: http://tautulli:8181
-          TZ: Australia/Melbourne
-          UPLOAD_LOCATION: /tmp/immich-upload
-        run: |
-          nix shell .#shellcheck --command shellcheck \
-            scripts/check-portainer-drift.sh \
-            tests/docker-hardening.sh \
-            tests/traefik-policy.sh \
-            tests/docker-image-and-isolation.sh \
-            tests/docker-mounts.sh \
-            tests/docker-firewall-contract.sh
-          nix shell .#docker-compose .#portainer-drift-tools --command bash -euo pipefail <<'SCRIPT'
-          scripts/check-yq-expressions.py --self-test
-          scripts/check-yq-expressions.py
-          scripts/check-portainer-drift.sh --source-only
-          tests/docker-hardening.sh
-          tests/traefik-policy.sh
-          tests/docker-image-and-isolation.sh
-          tests/docker-mounts.sh
-          tests/docker-firewall-contract.sh
-          SCRIPT
-      - name: Run Ansible helper tests
-        if: inputs.check == 'ansible'
-        run: |
-          nix shell .#shellcheck --command shellcheck \
-            ansible/tests/docker-host-storage.sh
       - name: Lint Ansible
         if: inputs.check == 'ansible'
         run: |
@@ -260,8 +193,6 @@ jobs:
           ansible-playbook --syntax-check run.yaml
           ./tests/check-assert-expressions.py
           ansible-playbook tests/routeros-firewall-policy.yaml
-          ansible-playbook tests/docker-host-startup.yaml
           ansible-playbook tests/routeros-version.yaml
-          ./tests/docker-host-storage.sh
           ansible-lint
           SCRIPT

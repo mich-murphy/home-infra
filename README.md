@@ -9,29 +9,9 @@ This repository defines a single-server Proxmox homelab as code: its virtual mac
 
 ## How it works
 
-Apps are moving from Docker Compose on `docker-host` to a Talos Kubernetes cluster. [Issue #2190](https://github.com/mich-murphy/home-infra/issues/2190) shows where each app runs. On the cluster, OpenTofu creates the virtual machine and Flux deploys the apps from `kubernetes/`.
+Apps run on a Talos Kubernetes cluster. OpenTofu manages the Talos VM, and Flux deploys from `kubernetes/`. Terraform manages the TrueNAS and UniFi VMs and the UniFi network. Ansible configures UniFi OS Server and the MikroTik router. Terraform and Ansible share the VLANs, subnets, and addresses in `network/inventory.yaml`.
 
-The following diagram shows which tool sets up everything outside the cluster:
-
-<picture>
-  <source media="(max-width: 1150px)" srcset="docs/images/deployment-narrow.svg">
-  <img src="docs/images/deployment.svg" alt="From this repository, Terraform manages virtual machines and UniFi networks, Ansible configures the hosts and router, and Portainer deploys the apps.">
-</picture>
-
-**Figure 1.** Terraform manages the machines and networks, Ansible configures the hosts and router, and Portainer deploys the apps on `docker-host`.
-
-Terraform and Ansible share the VLANs, subnets, and most addresses in `network/inventory.yaml`.
-
-On the cluster, Cilium's Gateway API serves the apps' web pages. For details, see [Gateways and network policy](docs/runbooks/gateways.md). On `docker-host`, most apps have a web page behind Traefik. The following diagram shows the typical path of a request there:
-
-<picture>
-  <source media="(max-width: 1150px)" srcset="docs/images/request-narrow.svg">
-  <img src="docs/images/request.svg" alt="A browser request goes to Traefik on the Docker host, and then to an app container.">
-</picture>
-
-**Figure 2.** Traefik handles HTTPS for the apps on `docker-host`.
-
-Traefik gets its certificate from Let's Encrypt by using a Cloudflare DNS challenge. Some stacks also store files on TrueNAS over NFS.
+Cilium's Gateway API serves app traffic. The router and Tailscale control access to the gateway addresses. cert-manager obtains certificates from Let's Encrypt, and apps that need shared files mount TrueNAS exports over NFS. See [Gateways and network policy](docs/runbooks/gateways.md).
 
 ## Get started
 
@@ -42,7 +22,7 @@ These steps assume a Proxmox host that's already set up. Before you begin, do th
 - Set up [the credentials and variables that Terraform needs](docs/terraform.md#before-you-begin).
 - Put the vault password in `ansible/.vaultpass`.
 
-To set up the virtual machines and the Docker host, do the following:
+To set up the virtual machines:
 
 1. To get Ansible, Terraform, and the validation tools, open the development shell:
 
@@ -57,17 +37,9 @@ To set up the virtual machines and the Docker host, do the following:
    ```
 
 1. Install or restore TrueNAS on its virtual machine, and then [export its shares](docs/truenas-storage.md).
-1. Wait until `docker-host` finishes cloud-init and joins the tailnet. Check that `ssh ansible@docker-host` works and that the VM can reach the TrueNAS shares, and then configure it:
+1. [Install the Talos cluster and Flux](docs/runbooks/install-cluster.md).
 
-   ```sh
-   cd ansible
-   ansible-galaxy install -r requirements.yaml
-   ansible-playbook run.yaml \
-     --vault-password-file .vaultpass \
-     --limit docker-host
-   ```
-
-To configure the other hosts, see [Run Ansible](docs/ansible.md).
+To configure the router and UniFi OS Server, see [Run Ansible](docs/ansible.md).
 
 ## Rebuild the network
 
@@ -91,8 +63,7 @@ The following table shows where to find the main files:
 | --- | --- |
 | `terraform/` | Proxmox virtual machines |
 | `terraform/network/` | UniFi networks, WLANs, and access points |
-| `ansible/` | Hosts, the `init` stack, and the MikroTik router |
-| `docker/` | Compose stacks |
+| `ansible/` | UniFi OS Server and the MikroTik router |
 | `kubernetes/` | Everything Flux deploys to the cluster |
 | `talos/` | Talos machine configuration |
 | `tofu/talos/` | The cluster's virtual machine |
@@ -101,12 +72,10 @@ The following table shows where to find the main files:
 ## Learn more
 
 - [Networks and VLANs](docs/network.md)
-- [Services in each stack](docs/services.md)
-- [Docker deployment](docs/docker-deployment.md)
-- [Docker hardening policy](docs/docker-hardening.md)
+- [Kubernetes services](docs/services.md)
 - [TrueNAS storage](docs/truenas-storage.md)
 - [Proxmox host](docs/proxmox-host.md)
-- [Kubernetes migration design](docs/kubernetes-migration.md)
+- [Kubernetes architecture](docs/kubernetes-architecture/index.html)
 - [Install the cluster](docs/runbooks/install-cluster.md)
 - [Gateways and network policy](docs/runbooks/gateways.md)
 - [Home monitoring alerts](docs/runbooks/monitoring.md)

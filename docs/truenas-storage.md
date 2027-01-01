@@ -58,9 +58,9 @@ its source with `zfs get sync slow/media slow/media/music slow/media/audiobooks`
 
 | Export | Allowed host | Mapped UID/GID |
 | --- | --- | --- |
-| `media`, `media/music`, `media/audiobooks` | `10.77.20.246` (docker-host, switched off) and `10.77.20.20` (Kubernetes node) | 1215 |
-| `photos` | `10.77.20.246` and `10.77.20.20` | 1210 |
-| `nextcloud` | `10.77.20.246` and `10.77.20.20` | 1205 (`nextcloud` user) |
+| `media`, `media/music`, `media/audiobooks` | `10.77.20.20` (Kubernetes node) | 1215 |
+| `photos` | `10.77.20.20` | 1210 |
+| `nextcloud` | `10.77.20.20` | 1205 (`nextcloud` user) |
 | `backups/proxmox` | `10.77.20.10` (Proxmox SRV address) | 1225 |
 
 The SMB share on `slow/nextcloud` is off. Keep it off: direct SMB

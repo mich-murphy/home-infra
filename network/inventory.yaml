@@ -14,7 +14,6 @@ network:
     pool_end: 10.77.99.250
   infrastructure:
     truenas: 10.77.20.101
-    docker_host: 10.77.20.246
     proxmox_nfs: 10.77.20.10
     talos: 10.77.20.20
     talos_mac: "BC:24:11:1B:CB:38"

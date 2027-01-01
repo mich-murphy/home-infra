@@ -1,7 +1,7 @@
 # Proxmox host
 
 No infrastructure code manages the Proxmox host. Apply these settings by hand,
-and reapply them after a reinstall. Terraform owns the guests.
+and reapply them after a reinstall. Terraform and OpenTofu manage the guests.
 
 ## Access
 
@@ -30,14 +30,12 @@ The following table shows how the server's memory is divided:
 | Guest | RAM |
 | --- | --- |
 | truenas (101) | 8 GiB |
-| docker-host (102) | 3 GiB, stopped |
 | talos-home (103) | 13 GiB |
 | unifi-controller (111) | 3 GiB, stopped by default |
 | Host ZFS ARC | 3 GiB maximum, `zfs_arc_max` in `/etc/modprobe.d/zfs.conf` |
 
 Before you grow a guest or start VM 111, check the host's available memory.
-Don't start VM 111 during the nightly backup. VM 102 no longer fits at 3 GiB, so set it to
-1 GiB before you start it.
+Don't start VM 111 during the nightly backup.
 
 The host has no disk swap. `zram-tools` provides about 4 GiB of zram swap:
 `/etc/default/zramswap` sets `CORES=1`, `PERCENT=12`, `PRIORITY=100`, and
@@ -71,5 +69,4 @@ traffic doesn't cross the router. Two files set this up:
   NFS (TCP 2049), rpcbind (TCP and UDP 111), and ICMP echo to TrueNAS.
 
 Before you run `ifreload -a`, preview it with `ifreload -a -s` and
-`ifquery --check vmbr0v20`. Afterward, confirm that `tap102i0` and `fwpr101p0`
-are still on `vmbr0v20`.
+`ifquery --check vmbr0v20`. Afterward, confirm that `fwpr101p0` is still on `vmbr0v20`.

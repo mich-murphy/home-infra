@@ -35,8 +35,7 @@
         "/^postgres$/",
         "/^proxmox$/",
         "/^redis$/",
-        "/^terraform-provider-.*/",
-        "/^traefik$/"
+        "/^terraform-provider-.*/"
       ],
       "matchUpdateTypes": [
         "major",

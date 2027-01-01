@@ -9,7 +9,7 @@
   vars:
     comments: "{{ _routeros_forward_policy | map(attribute='comment') | list }}"
     rules: "{{ dict(comments | zip(_routeros_forward_policy)) }}"
-    moved_apps: [lidarr, prowlarr, qbittorrent, qbitwebui, radarr, sabnzbd, seerr, sonarr, tautulli]
+    home_download_apps: [lidarr, prowlarr, qbittorrent, qbitwebui, radarr, sabnzbd, seerr, sonarr, tautulli]
     peer_vip: 10.77.80.40
     peer_drop: 'Drop other traffic to qBittorrent peers (managed: routeros role)'
   tasks:
@@ -20,14 +20,14 @@
     - name: Derive strict firewall policy
       ansible.builtin.import_tasks: ../roles/routeros/tasks/firewall-policy.yaml
 
-    - name: Verify default deny and peer protocol coverage
+    - name: Verify default deny with the gateways off
       ansible.builtin.assert:
         that:
           - comments | unique | length == comments | length
           - "comments[-1] == 'DEFAULT DROP (managed: routeros role)'"
           - "rules[comments[-1]].action == 'drop'"
           - "rules['DMZ drop internal routing (managed: routeros role)']['dst-address-list'] == 'internal'"
-          - "_routeros_qbittorrent_dstnat_policy | map(attribute='protocol') | sort == ['tcp', 'udp']"
+          - _routeros_qbittorrent_dstnat_policy == []
 
     - name: Keep isolation rules ahead of their routed accepts
       ansible.builtin.assert:
@@ -35,23 +35,10 @@
           - rules[item[0]].action == 'drop'
           - "comments.index(item[0]) < comments.index(item[1])"
       loop:
-        - ['OOB drop routed traffic (managed: routeros role)', 'WAN -> qBittorrent peers tcp (managed: routeros role)']
         - ['DMZ drop internal routing (managed: routeros role)', '10.77.99.0/24 -> WAN (managed: routeros role)']
         - ['GST drop internal routing (managed: routeros role)', '10.77.60.0/24 -> WAN (managed: routeros role)']
         - ['KDS drop DoT (managed: routeros role)', '10.77.50.0/24 -> WAN (managed: routeros role)']
         - ['KDS drop DoQ (managed: routeros role)', '10.77.50.0/24 -> WAN (managed: routeros role)']
-
-    - name: Limit both client VLANs to Docker host HTTPS
-      ansible.builtin.assert:
-        that:
-          - rules[item].action == 'accept'
-          - rules[item]['dst-address'] == network.infrastructure.docker_host
-          - rules[item].protocol == 'tcp'
-          - rules[item]['dst-port'] == 443
-      loop:
-        - 'DFLT -> Docker host HTTPS (managed: routeros role)'
-        - 'KDS -> Docker host media HTTPS (managed: routeros role)'
-        - 'MGMT -> Docker host HTTPS (managed: routeros role)'
 
     - name: Admit only MGMT to the Talos and Kubernetes APIs
       vars:
@@ -109,12 +96,9 @@
       loop_control:
         label: "{{ item.protocol }}"
 
-    - name: Give every Docker app one exact record and keep GST off them
+    - name: Keep the guest VLAN on its own resolver
       ansible.builtin.assert:
         that:
-          - _routeros_local_dns_records | length == routeros_docker_app_names | unique | length
-          - _routeros_local_dns_records | map(attribute='address') | unique == [network.infrastructure.docker_host]
-          - _routeros_local_dns_records | selectattr('match-subdomain', 'defined') | list | length == 0
           - (network.vlans | selectattr('name', 'equalto', 'gst') | first).dns is defined
 
     - name: Admit Tailscale direct UDP only between internal nodes, after isolation drops
@@ -131,33 +115,6 @@
           - "comments.index('DMZ drop internal routing (managed: routeros role)') < comments.index(ts)"
           - "comments.index('GST drop internal routing (managed: routeros role)') < comments.index(ts)"
           - "comments.index(ts) < comments.index('DEFAULT DROP (managed: routeros role)')"
-
-    - name: Verify qBittorrent peer forwarding fields
-      ansible.builtin.assert:
-        that:
-          - item.chain == 'dstnat'
-          - item.action == 'dst-nat'
-          - item['in-interface-list'] == 'WAN'
-          - item['dst-port'] | int == routeros_qbittorrent_peer_port
-          - item['to-addresses'] == network.infrastructure.docker_host
-          - item['to-ports'] | int == routeros_qbittorrent_peer_port
-      loop: "{{ _routeros_qbittorrent_dstnat_policy }}"
-      loop_control:
-        label: "{{ item.protocol }}"
-
-    - name: Verify both peer forward accepts point to the Docker host
-      vars:
-        peer_rule: "{{ rules['WAN -> qBittorrent peers ' ~ item ~ ' (managed: routeros role)'] }}"
-      ansible.builtin.assert:
-        that:
-          - peer_rule.chain == 'forward'
-          - peer_rule.action == 'accept'
-          - peer_rule['in-interface-list'] == 'WAN'
-          - peer_rule['connection-nat-state'] == 'dstnat'
-          - peer_rule.protocol == item
-          - peer_rule['dst-port'] | int == routeros_qbittorrent_peer_port
-          - peer_rule['dst-address'] == network.infrastructure.docker_host
-      loop: [tcp, udp]
 
     - name: Save strict policy and select recovery posture
       ansible.builtin.set_fact:
@@ -176,12 +133,13 @@
       ansible.builtin.assert:
         that:
           - _routeros_gateway_routes == []
-          - _routeros_local_dns_records | map(attribute='address') | unique == [network.infrastructure.docker_host]
+          - _routeros_local_dns_records == []
           - _routeros_forward_policy | selectattr('comment', 'search', ' -> cluster gateway ') | list | length == 0
           - peer_drop not in comments
-          - _routeros_qbittorrent_dstnat_policy | map(attribute='to-addresses') | unique == [network.infrastructure.docker_host]
+          - _routeros_qbittorrent_dstnat_policy == []
+          - _routeros_forward_policy | selectattr('comment', 'search', 'qBittorrent peers') | list == []
 
-    - name: Stage the gateways
+    - name: Enable the gateways
       ansible.builtin.set_fact:
         routeros_enable_cluster_gateways: true
 
@@ -197,8 +155,10 @@
           - _routeros_gateway_routes | map(attribute='disabled') | unique == [false]
           - _routeros_local_dns_records | map(attribute='ttl') | unique == ['5m']
           - _routeros_local_dns_records | map(attribute='name') | unique | length == _routeros_local_dns_records | length
-          - _routeros_local_dns_records | length == routeros_docker_app_names | union(routeros_gateway_apps.keys() | list) | length
+          - _routeros_local_dns_records | length == routeros_gateway_apps | length
+          - _routeros_local_dns_records | selectattr('match-subdomain', 'defined') | list | length == 0
           - _routeros_local_dns_records | selectattr('name', 'equalto', 'grafana.local.elmurphy.com') | map(attribute='address') | list == ['10.77.80.30']
+          - _routeros_local_dns_records | selectattr('name', 'equalto', 'truenas.local.elmurphy.com') | map(attribute='address') | list == [network.gateways.admin]
 
     - name: Send Plex, Jellyfin and Tautulli to their gateways
       ansible.builtin.assert:
@@ -207,24 +167,22 @@
           - _routeros_local_dns_records | selectattr('name', 'equalto', 'jellyfin.local.elmurphy.com') | map(attribute='address') | list == ['10.77.80.20']
           - _routeros_local_dns_records | selectattr('name', 'equalto', 'tautulli.local.elmurphy.com') | map(attribute='address') | list == ['10.77.80.11']
 
-    - name: Keep Docker DNS for every app that hasn't moved
-      ansible.builtin.assert:
-        that:
-          - _routeros_local_dns_records | selectattr('name', 'equalto', item ~ '.local.elmurphy.com') | map(attribute='address') | list == [network.infrastructure.docker_host]
-      loop: "{{ routeros_docker_app_names | difference(routeros_gateway_apps.keys() | list) }}"
-
-    - name: Send the seven download-app names to the home gateway
+    - name: Send the download and companion app names to the home gateway
       ansible.builtin.assert:
         that:
           - _routeros_local_dns_records | selectattr('name', 'equalto', item ~ '.local.elmurphy.com') | map(attribute='address') | list == ['10.77.80.11']
-      loop: "{{ moved_apps }}"
+      loop: "{{ home_download_apps }}"
+
+    - name: Require both peer protocols before checking rule fields
+      ansible.builtin.assert:
+        that:
+          - _routeros_qbittorrent_dstnat_policy | map(attribute='protocol') | sort == ['tcp', 'udp']
 
     - name: Restrict the peer VIP to both WAN destination-NAT forwards, ahead of the drop
       vars:
         peer_rule: "{{ rules['WAN -> qBittorrent peers ' ~ item.protocol ~ ' (managed: routeros role)'] }}"
       ansible.builtin.assert:
         that:
-          - _routeros_qbittorrent_dstnat_policy | map(attribute='protocol') | sort == ['tcp', 'udp']
           - item.chain == 'dstnat'
           - item.action == 'dst-nat'
           - item['in-interface-list'] == 'WAN'
@@ -240,8 +198,8 @@
           - peer_rule['dst-address'] == peer_vip
           - >-
             rules[peer_drop] == {'chain': 'forward', 'action': 'drop', 'dst-address': peer_vip, 'comment': peer_drop}
+          - "comments.index('OOB drop routed traffic (managed: routeros role)') < comments.index(peer_rule.comment)"
           - comments.index(peer_rule.comment) < comments.index(peer_drop)
-          - "comments.index(peer_drop) < comments.index('DFLT -> Docker host HTTPS (managed: routeros role)')"
           - "comments.index(peer_drop) < comments.index('MGMT admins -> WAN (managed: routeros role)')"
       loop: "{{ _routeros_qbittorrent_dstnat_policy }}"
       loop_control:
@@ -264,45 +222,3 @@
           - gateway_rules == allowed + drops
           - "comments.index(drops[-1].comment) < comments.index('MGMT admins -> WAN (managed: routeros role)')"
           - "comments.index('GST drop internal routing (managed: routeros role)') < comments.index(allowed[0].comment)"
-
-    - name: Move one app to the home gateway
-      ansible.builtin.set_fact:
-        routeros_docker_app_names: [stays, moves]
-        routeros_gateway_apps: {moves: home_tail}
-
-    - name: Derive policy with one app moved
-      ansible.builtin.include_tasks: ../roles/routeros/tasks/firewall-policy.yaml
-
-    - name: Point only the moved app at its gateway
-      ansible.builtin.assert:
-        that:
-          - >-
-            _routeros_local_dns_records | items2dict(key_name='name', value_name='address')
-            == {'stays.local.elmurphy.com': network.infrastructure.docker_host, 'moves.local.elmurphy.com': network.gateways.home_tail}
-          - _routeros_local_dns_records | length == 2
-
-    - name: Move every app
-      ansible.builtin.set_fact:
-        routeros_gateway_apps: {stays: home_tail, moves: home_tail}
-
-    - name: Derive policy with every app moved
-      ansible.builtin.include_tasks: ../roles/routeros/tasks/firewall-policy.yaml
-
-    - name: Leave no Docker record once every app has moved
-      ansible.builtin.assert:
-        that:
-          - _routeros_local_dns_records | length == 2
-          - _routeros_local_dns_records | map(attribute='address') | unique == [network.gateways.home_tail]
-
-    - name: Turn the gateways off after the moves
-      ansible.builtin.set_fact:
-        routeros_enable_cluster_gateways: false
-
-    - name: Derive policy with the gateways off again
-      ansible.builtin.include_tasks: ../roles/routeros/tasks/firewall-policy.yaml
-
-    - name: Send every app back to Docker when the gateways are off
-      ansible.builtin.assert:
-        that:
-          - _routeros_local_dns_records | length == 2
-          - _routeros_local_dns_records | map(attribute='address') | unique == [network.infrastructure.docker_host]

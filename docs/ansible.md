@@ -1,6 +1,6 @@
 # Run Ansible
 
-Ansible configures the hosts, the bootstrap stack, and the RouterOS router.
+Ansible configures UniFi OS Server and the RouterOS router.
 
 ## Before you begin
 
@@ -32,7 +32,7 @@ mistake can lock you out of the router.
    ansible-playbook run.yaml --vault-password-file .vaultpass --limit HOST
    ```
 
-   Replace `HOST` with `docker-host`, `unifi-controller`, or `routeros`.
+   Replace `HOST` with `unifi-controller` or `routeros`.
 
 ## Edit the secrets
 
@@ -50,6 +50,5 @@ The following table lists what each role configures:
 | --- | --- |
 | `common` | SSH hardening, users, journald, swap, and the cloud-init cache |
 | `firewall` | UFW policy |
-| `docker-host` | Docker, NFS mounts, published-port policy, and the bootstrap stack |
 | `unifi` | UniFi OS Server and its resolver check |
 | `routeros` | Router VLANs, DHCP, DNS, firewall, NAT, and the out-of-band (OOB) port |

@@ -1,6 +1,6 @@
 # Proxmox cloud templates
 
-## Build the Ubuntu template
+## Build the Ubuntu template for UniFi
 
 Run `terraform/scripts/build-ubuntu-template.sh` as root on the Proxmox host.
 It needs the `local` and `local-zfs` storage. Run it without variables to print
@@ -23,7 +23,7 @@ If a guest's cloud-init nameserver or search domain is unset, Proxmox copies it
 from the host's `/etc/resolv.conf`. Tailscale owns that file, so the guest gets
 MagicDNS, which fails for public names on the guest's physical interface.
 
-Every guest therefore sets both values from `local.guest_dns` in
+The UniFi VM sets both values from `local.guest_dns` in
 `terraform/main.tf`: the router, `10.77.1.1`, and `home.arpa`.
 `tests/terraform-cloud-init.sh` fails any `initialization` block that lacks
 them. To align templates built before this change, run the following on the
@@ -41,23 +41,20 @@ A change to a VM's `initialization` block updates the VM in place. Because
 stays stopped and picks up the change at its next start.
 
 The change also gives the guest a new instance ID. Without protection,
-cloud-init then treats the next boot as a first boot. It regenerates the SSH
-host keys, recreates the user, upgrades every package, and runs `tailscale up`
-again.
+cloud-init then treats the next boot as a first boot. It can regenerate the SSH
+host keys and rerun provisioning.
 
 The `common` role prevents this. It writes `manual_cache_clean: true` to
 `/etc/cloud/cloud.cfg.d/99-manual-cache-clean.cfg`, so cloud-init trusts its
 cached instance. Before you apply an `initialization` change, make sure the
-guest has that file. In the following commands, replace `HOST` with the inventory
-name of the guest, such as `docker-host`. For VM 111, start it first, use
-`unifi-controller` as the name, and change the tags to `cloud-init,dns`.
+guest has that file. Start VM 111 before running these commands.
 
 ```sh
 cd ansible
 ansible-playbook run.yaml --vault-password-file .vaultpass \
-  --limit HOST --tags cloud-init --check --diff
+  --limit unifi-controller --tags cloud-init,dns --check --diff
 ansible-playbook run.yaml --vault-password-file .vaultpass \
-  --limit HOST --tags cloud-init
+  --limit unifi-controller --tags cloud-init,dns
 ```
 
 After the apply, confirm the following:
@@ -70,27 +67,3 @@ After the apply, confirm the following:
 A trusted cache also keeps the network configuration from the first boot, so
 new DNS or IP settings reach the guest only when you provision it again. If
 the guest's Python minor version changes, cloud-init discards the cache anyway.
-
-### Provision a guest again
-
-1. Put a fresh auth key in the 1Password `tailscale authkey` field.
-1. Apply Terraform so that the snippet carries the new key.
-1. On the guest, run `sudo cloud-init clean --logs --reboot`. Don't add
-   `--machine-id`.
-1. Replace the guest's host key in `known_hosts`.
-1. Run the `common` role again.
-
-## Tailscale auth keys
-
-The vendor-data snippet carries the Tailscale auth key. Terraform renders it in
-memory and uploads it as a root-only snippet in `/var/lib/vz/snippets`. The key
-also stays in 1Password, the Terraform state, and the cloud-init drive.
-
-Inside the guest, cloud-init caches the key under `/var/lib/cloud` and
-`/run/cloud-init`. The `cloud-init` tasks run
-`ansible/roles/common/files/redact-cloud-init-tailscale-keys`, which overwrites
-each copy and fails the play if any key remains. Redaction doesn't revoke the
-key.
-
-`tests/terraform-cloud-init.sh` enforces the snippet upload, `file_mode`,
-lifecycle, literal volume ID, vendor-data template, and DMZ IPv6 rules.

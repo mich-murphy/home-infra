@@ -8,12 +8,6 @@ locals {
   network_vlans = { for vlan in local.network.vlans : vlan.name => vlan }
   proxmox_node  = "proxmox"
   srv_vlan_id   = local.network_vlans.srv.id
-  scp           = data.onepassword_item.proxmox.section_map["Terraform SCP"].field_map
-  proxmox_creds = {
-    username                       = local.scp["scp username"].value
-    password                       = local.scp["scp password"].value
-    tailscale_auth_key_docker_host = local.scp["tailscale authkey"].value
-  }
   guest_dns = {
     domain  = "home.arpa"
     servers = [local.network.mgmt.gateway]
@@ -24,15 +18,6 @@ provider "proxmox" {
   endpoint  = "https://${var.proxmox_host}:8006"
   api_token = "${data.onepassword_item.proxmox.username}=${data.onepassword_item.proxmox.password}"
   insecure  = true
-  ssh {
-    agent    = false
-    username = local.proxmox_creds.username
-    password = local.proxmox_creds.password
-    node {
-      name    = local.proxmox_node
-      address = var.proxmox_host
-    }
-  }
 }
 
 resource "proxmox_virtual_environment_vm" "truenas" {
@@ -88,117 +73,6 @@ resource "proxmox_virtual_environment_vm" "truenas" {
     rombar = false
   }
   lifecycle {
-    prevent_destroy = true
-  }
-}
-
-resource "proxmox_virtual_environment_file" "cloud_init_agents" {
-  content_type = "snippets"
-  datastore_id = "local"
-  node_name    = local.proxmox_node
-  overwrite    = true
-  file_mode    = "0600"
-  source_raw {
-    data = sensitive(templatefile("cloud_init.tftpl", {
-      hostname           = "docker-host"
-      tailscale_auth_key = local.proxmox_creds.tailscale_auth_key_docker_host
-    }))
-    file_name = "agents.yml"
-  }
-}
-
-removed {
-  from = local_sensitive_file.cloud_init_agents
-  lifecycle {
-    destroy = false
-  }
-}
-
-resource "proxmox_virtual_environment_vm" "cloud_init_docker_host" {
-  depends_on = [
-    proxmox_virtual_environment_file.cloud_init_agents,
-  ]
-  vm_id               = 102
-  name                = "docker-host"
-  description         = "Managed by Terraform."
-  node_name           = local.proxmox_node
-  tags                = ["ubuntu"]
-  bios                = "seabios"
-  keyboard_layout     = "en-us"
-  boot_order          = ["scsi0"]
-  on_boot             = true
-  reboot_after_update = true
-  scsi_hardware       = "virtio-scsi-single"
-  started             = true
-  agent {
-    enabled = true
-    type    = "virtio"
-  }
-  operating_system {
-    type = "l26"
-  }
-  startup {
-    order = 2
-  }
-  clone {
-    full      = false
-    node_name = local.proxmox_node
-    vm_id     = var.ubuntu_server_24_04_template_vmid
-  }
-  cpu {
-    cores   = 6
-    sockets = 1
-    type    = "host"
-  }
-  memory {
-    dedicated = 3072
-    floating  = 3072
-  }
-  initialization {
-    datastore_id        = "local-zfs"
-    interface           = "ide1"
-    vendor_data_file_id = "local:snippets/agents.yml"
-    dns {
-      domain  = local.guest_dns.domain
-      servers = local.guest_dns.servers
-    }
-    ip_config {
-      ipv4 {
-        address = "dhcp"
-      }
-      ipv6 {
-        address = "dhcp"
-      }
-    }
-    user_account {
-      keys     = [var.docker_host_ssh_public_key]
-      username = "ansible"
-    }
-  }
-  serial_device {
-    device = "socket"
-  }
-  disk {
-    datastore_id = "local-zfs"
-    discard      = "on"
-    file_format  = "raw"
-    interface    = "scsi0"
-    iothread     = false
-    replicate    = false
-    size         = 128
-  }
-  network_device {
-    bridge      = "vmbr0"
-    mac_address = var.docker_host_macaddr
-    model       = "virtio"
-    vlan_id     = local.srv_vlan_id
-  }
-  usb {
-    host = "1-3"
-    usb3 = true
-  }
-  lifecycle {
-    ignore_changes  = [clone]
     prevent_destroy = true
   }
 }

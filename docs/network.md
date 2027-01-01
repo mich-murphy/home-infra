@@ -8,7 +8,7 @@ The following table lists the networks:
 | Network | Purpose |
 | --- | --- |
 | MGMT | Wired management |
-| SRV | TrueNAS, `docker-host`, and the Kubernetes node |
+| SRV | TrueNAS and the Kubernetes node |
 | DFLT | Main wireless clients |
 | KDS | Wireless clients with filtered DNS |
 | GST | Guest wireless clients, isolated |
@@ -18,14 +18,14 @@ The following table lists the networks:
 The following table shows what each network can reach directly. SRV isn't listed
 because it hosts the apps:
 
-| Network | Internet | Apps on the cluster | Apps on `docker-host` | Router settings |
-| --- | --- | --- | --- | --- |
-| MGMT | Yes | All three gateways | All | Yes |
-| DFLT | Yes | `home` and `media` gateways | All except Portainer, TrueNAS, and the Traefik dashboard | No |
-| KDS | Yes, with filtered DNS | `media` gateway | Plex and Jellyfin | No |
-| GST | Yes | None | None | No |
-| DMZ | Yes | None | None | No |
-| OOB | No | None | None | Yes |
+| Network | Internet | Cluster gateways reachable directly | Router settings |
+| --- | --- | --- | --- |
+| MGMT | Yes | `media` (LAN address), `admin` | Yes |
+| DFLT | Yes | `media` (LAN address) | No |
+| KDS | Yes, with filtered DNS | `media` (both addresses) | No |
+| GST | Yes | None | No |
+| DMZ | Yes | None | No |
+| OOB | No | None | Yes |
 
 For the gateway addresses and how to test them, see
 [Gateways and network policy](runbooks/gateways.md).
