@@ -24,19 +24,23 @@
           };
         });
 
-    terraformFor = pkgs:
-      if pkgs.stdenv.isLinux
-      then
-        pkgs.buildFHSEnv {
-          name = "terraform";
-          targetPkgs = ps: [ps.terraform];
-          runScript = "terraform";
-        }
-      else pkgs.terraform;
-
-    terraformCiFor = pkgs:
-      pkgs.writeShellScriptBin "terraform-ci" ''
-        exec ${pkgs.terraform}/bin/terraform "$@"
+    terraformFor = pkgs: system: let
+      version = "1.15.3";
+      platform = builtins.replaceStrings ["-"] ["_"] (platformFor system);
+      archive = pkgs.fetchurl {
+        url = "https://releases.hashicorp.com/terraform/${version}/terraform_${version}_${platform}.zip";
+        hash =
+          {
+            linux_amd64 = "sha256-w9S1eQZHRaX36RgSXbI7ErpSqKcoetufMsSdY34C478=";
+            darwin_arm64 = "sha256-uXEBxiwR7r0XboPNQqMTM2IA1U/dGM53cPZaW/sKsJg=";
+          }
+          .${platform};
+      };
+    in
+      pkgs.runCommand "terraform-${version}" {} ''
+        ${pkgs.unzip}/bin/unzip ${archive} terraform LICENSE.txt
+        install -Dm755 terraform $out/bin/terraform
+        install -Dm644 LICENSE.txt $out/share/licenses/terraform/LICENSE.txt
       '';
 
     ansiblePythonFor = pkgs:
@@ -165,7 +169,9 @@
         ];
       };
       shellcheck = pkgs.shellcheck;
-      terraform-ci = terraformCiFor pkgs;
+      terraform-ci = pkgs.writeShellScriptBin "terraform-ci" ''
+        exec ${terraformFor pkgs system}/bin/terraform "$@"
+      '';
       terraform-config-tools = pkgs.buildEnv {
         name = "terraform-config-tools";
         paths = [
@@ -181,7 +187,16 @@
     }: {
       default = pkgs.mkShell {
         packages = [
-          (terraformFor pkgs)
+          (
+            if pkgs.stdenv.isLinux
+            then
+              pkgs.buildFHSEnv {
+                name = "terraform";
+                targetPkgs = _: [(terraformFor pkgs system)];
+                runScript = "terraform";
+              }
+            else terraformFor pkgs system
+          )
           self.packages.${system}.terraform-ci
           self.packages.${system}.terraform-config-tools
           self.packages.${system}.ansible-lint
