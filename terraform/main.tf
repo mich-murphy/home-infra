@@ -31,10 +31,6 @@ resource "proxmox_virtual_environment_vm" "truenas" {
   boot_order      = ["scsi0", "net0"]
   scsi_hardware   = "virtio-scsi-single"
   on_boot         = true
-  agent {
-    enabled = false
-    type    = "virtio"
-  }
   operating_system {
     type = "l26"
   }
@@ -74,6 +70,12 @@ resource "proxmox_virtual_environment_vm" "truenas" {
   }
   lifecycle {
     prevent_destroy = true
+    ignore_changes  = [agent]
+
+    postcondition {
+      condition     = alltrue([for a in self.agent : !a.enabled && !a.trim && a.type == "virtio"])
+      error_message = "TrueNAS must have no QEMU agent or the disabled virtio defaults. Review any agent change in a storage maintenance window."
+    }
   }
 }
 
