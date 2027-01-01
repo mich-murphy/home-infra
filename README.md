@@ -339,8 +339,11 @@ rm -rf "$PRIVATE"
 > **Warning:** This deletes both of the VM's disks, including all app data on them.
 > Check that every app's backup restores first.
 
-Follow the same steps, with one change. Replace the `tofu plan` command with this
-one, and check that the plan replaces only VM 103:
+Follow the installation steps. In a clean checkout, [recover the OpenTofu
+state](#back-up-and-recover-state) before planning. Check that
+`tofu -chdir=tofu/talos state list` includes `proxmox_virtual_environment_vm.talos`.
+Replace the `tofu plan` command with this one and check that the plan replaces
+only VM 103:
 
 ```sh
 tofu -chdir=tofu/talos plan -replace=proxmox_virtual_environment_vm.talos -out="$PRIVATE/plan"
@@ -762,11 +765,51 @@ A paper copy, kept outside the house, of what you need to get your data back wit
 the server, the laptop, or a 1Password login. This repository is public, so this page
 lists what to print and never the values.
 
-Keep separate encrypted backups of all three local state files
-(`terraform/`, `terraform/network/`, `tofu/talos/`) and a UniFi controller
-export. Record their locations and restore instructions in the private kit,
-not here. UniFi imports refer to existing object IDs. A blank controller and
-a clone of this repo aren't sufficient. Rehearse recovery before relying on it.
+### Back up and recover state
+
+After each apply, import or other state change, wait for the writer to exit.
+Save the changed root's exact `terraform.tfstate` file. The three roots are
+`terraform/`, `terraform/network/` and `tofu/talos/`. Don't substitute a plan,
+`.backup`, the provider lock file or the working directory under `.terraform/`.
+
+Before stopping VM 111 after controller changes, download a
+[UniFi backup](https://help.ui.com/hc/en-us/articles/360008976393)
+from Settings → Control Plane → Backups. Record the backup type and server
+version. A new VM 111 image isn't part of the off-site VM sync.
+
+Use a restricted 1Password vault that the cluster can't read. Check
+[available storage](https://support.1password.com/files/) first. Create
+a separate dated [Document](https://developer.1password.com/docs/cli/reference/management-commands/document/)
+per file. Keep the previous verified set. For example, from the repo root
+with `RECOVERY_VAULT` set to the private vault ID:
+
+```sh
+umask 077
+op document create tofu/talos/terraform.tfstate --vault "${RECOVERY_VAULT:?}" \
+  --title "tofu/talos state $(date -u +%Y%m%dT%H%M%SZ)"
+```
+
+Record the item ID, root, Git revision, tool version and SHA-256 privately.
+Download each new item to a fresh private directory and compare it with
+the original while writes are still paused. For example:
+
+```sh
+staging=$(mktemp -d) &&
+  op document get "${DOCUMENT_ID:?}" --vault "${RECOVERY_VAULT:?}" \
+    --out-file "$staging/terraform.tfstate" &&
+  cmp tofu/talos/terraform.tfstate "$staging/terraform.tfstate"
+```
+
+Keep an independent encrypted copy, including any export that doesn't fit.
+Put its location and recovery instructions in the paper kit. Rehearse on
+another machine without the original checkout.
+
+To recover, verify the downloaded files against the recorded checksums.
+Restore each state to its own root with mode 0600. Never overwrite a newer
+state. Restore the controller **before** planning `terraform/network/`:
+the state refers to existing UniFi object IDs. Initialise each root, list its
+state and review the plan. Stop on unexpected creates, replacements or deletes.
+Remove private staging copies after verification or recovery.
 
 ### What to print
 

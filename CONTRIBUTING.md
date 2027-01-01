@@ -281,7 +281,8 @@ readable only by you, run Terraform with `umask 077`.
    (umask 077; cd terraform/network && terraform init && terraform apply -parallelism=1)
    ```
 
-1. Stop VM 111.
+1. [Back up the changed state and export the controller](README.md#back-up-and-recover-state)
+   and then stop VM 111.
 
 ### Virtual machines
 
