@@ -286,6 +286,13 @@ readable only by you, run Terraform with `umask 077`.
 
 ### Virtual machines
 
+VM 101 runs TrueNAS without a guest agent. Proxmox can omit the agent
+entirely. The [provider defaults](https://github.com/bpg/terraform-provider-proxmox/blob/v0.125.2/proxmoxtf/resource/vm/vm.go#L380-L395)
+would add a disabled block and [request a reboot](https://github.com/bpg/terraform-provider-proxmox/blob/v0.125.2/proxmoxtf/resource/vm/vm.go#L6395-L6425).
+Terraform leaves the block alone and checks that it is absent or disabled
+with the expected defaults. Stop if this check fails. Don't interrupt NFS
+to reconcile an agent setting.
+
 VM 111 has `on_boot = false` and `started = false`. This isn't drift.
 
 OpenTofu manages the Talos VM separately; see [Install the cluster](README.md#install-the-cluster).
