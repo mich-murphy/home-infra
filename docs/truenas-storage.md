@@ -37,7 +37,7 @@ Follow these rules:
 | `slow/media/music` | 1M | `standard` | Local override |
 | `slow/media/audiobooks` | 1M | `standard` | Local override |
 | `slow/photos` | 1M | `standard` | `refquota` 512G, Immich |
-| `slow/owncloud` | 128K | `standard` | Nextcloud data, case-insensitive, NFSv4 ACLs |
+| `slow/owncloud` | 128K | `standard` | `refquota` 512G, Nextcloud data, case-insensitive, NFSv4 ACLs |
 | `slow/backups` | 1M | `standard` | Parent of `proxmox` |
 | `slow/backups/proxmox` | 1M | `standard` | `refquota` 1.5T, Proxmox backup target |
 
@@ -58,7 +58,7 @@ its source with `zfs get sync slow/media slow/media/music slow/media/audiobooks`
 
 | Export | Allowed host | Mapped UID/GID |
 | --- | --- | --- |
-| `media`, `media/music`, `media/audiobooks` | `10.77.20.246` (docker-host) and `10.77.20.20` (Kubernetes node) | 1215 |
+| `media`, `media/music`, `media/audiobooks` | `10.77.20.246` (docker-host, switched off) and `10.77.20.20` (Kubernetes node) | 1215 |
 | `photos` | `10.77.20.246` and `10.77.20.20` | 1210 |
 | `owncloud` | `10.77.20.246` and `10.77.20.20` | 1205 (`nextcloud` user) |
 | `backups/proxmox` | `10.77.20.10` (Proxmox SRV address) | 1225 |
@@ -71,18 +71,27 @@ writes bypass Nextcloud's file cache.
 - Daily ZFS snapshots of `photos`, `owncloud`, `media/music`, and
   `media/audiobooks`, kept for 7 days.
 - Daily recursive snapshots of `slow/backups` at 06:00, kept for 14 days.
-- Daily encrypted cloud sync to a Backblaze B2 bucket from 01:00, for `owncloud`,
-  `photos`, `media/audiobooks`, and `media/music`. TrueNAS encrypts the files before
-  upload, so Backblaze can see their names but not their contents. The B2 key can't
-  permanently delete files, and the bucket keeps old versions for 30 days. The key,
-  password, and salt are in the 1Password item `backblaze-home-files`.
-- The older daily sync at 00:00 for `photos`, `owncloud`, and `media/music` uses only
-  Backblaze's [server-side encryption](https://www.backblaze.com/docs/cloud-storage-server-side-encryption).
-  It stays on until a restore from every encrypted copy has worked.
+- Daily encrypted cloud sync to a Backblaze B2 bucket, listed in the following table.
+  TrueNAS encrypts the files before upload, so Backblaze can see their names but not
+  their contents. The B2 key can't permanently delete files, and the bucket keeps
+  replaced and deleted files for 30 days. The key, password, and salt are in the
+  1Password item `backblaze-home-files`.
 - Native email alerts use SMTP on port 587 with STARTTLS, at the WARNING
   level.
 
-No replication task exists, so the only copy outside this pool is in B2.
+| Cloud sync | Starts | Uploads |
+| --- | --- | --- |
+| `owncloud` | 01:00 | Everything |
+| `photos` | 01:10 | Everything, including Immich's database dumps |
+| `media/audiobooks` | 01:20 | Everything |
+| `media/music` | 01:30 | Everything |
+| `backups/proxmox/dump` | 03:00 | VM backups made on days 1, 8, 15, 22, and 29, except docker-host's (VM 102) |
+
+No replication task exists, so B2 holds the only copies outside this pool. Two things
+have no copy there:
+
+- The rest of `slow/media`, which has no scheduled snapshots either.
+- docker-host's VM backups.
 
 ### Backblaze caps
 
@@ -91,8 +100,8 @@ daily downloads and Class B transactions have their own. The daily ones
 [reset at midnight GMT](https://www.backblaze.com/docs/cloud-storage-data-caps-and-alerts).
 Before a large restore, raise both daily caps on the Caps & Alerts page.
 
-- The storage cap was stopping all three older syncs on 2026-12-17, and still was at
-  midnight on 2026-12-25. They succeeded once the cap was raised that day.
+- The storage cap was stopping uploads on 2026-12-17, and still was at midnight on
+  2026-12-25. They succeeded once the cap was raised that day.
 - On 2026-12-25, the download cap stopped a backup test shortly after a 1.7 GB restore.
   Restic has to read from B2 to make a backup, so this cap can stop backups too.
 
@@ -104,6 +113,10 @@ Before a large restore, raise both daily caps on the Caps & Alerts page.
 | 2026-12-25 | One folder of encrypted `owncloud` | Restored with the commands in the [recovery kit](runbooks/recovery-kit.md). All 49 files matched the live copy by SHA-256. |
 | 2026-12-27 | Immich's scheduled database dump, from the TrueNAS copy | Restored to a throwaway PostgreSQL on the cluster. All 359,916 rows in 88 tables matched the dump. The photos weren't part of this test. |
 | 2026-12-27 | Immich's 26 December database dump, from Backblaze | Downloaded and decrypted with rclone. It matched the TrueNAS file by SHA-256. It wasn't loaded into a database. |
+| 2027-01-01 | Encrypted `owncloud` | Downloaded and decrypted with rclone. All 1,142 files matched the live copy by SHA-256. File permissions weren't checked. |
+| 2027-01-01 | Encrypted `photos`, `media/music`, and `media/audiobooks` | Compared with TrueNAS using `rclone cryptcheck`, which checks contents without a full download. All 36,234, 12,761, and 893 files matched. This wasn't a restore. |
+| 2027-01-01 | That day's backups of the TrueNAS, Kubernetes, and UniFi VMs, from Backblaze | Downloaded and decrypted with rclone. All three matched the originals by SHA-256, and the originals passed `vma verify`. No VM was built from them. |
+| 2027-01-01 | Immich's 31 December database dump, from the TrueNAS copy | Loaded into a throwaway PostgreSQL on the cluster without errors. It had the same 88 tables as the live database. Immich wasn't run on it. |
 
 ## Resolved: SSD link errors on PHY 3
 
