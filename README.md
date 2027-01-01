@@ -653,6 +653,130 @@ app's `backup.yaml`. Compare the restic snapshot ID saved by the backup mover
 with the ID read by the restore mover: `restoreAsOf` alone does not prove which
 snapshot was restored. A local storage snapshot does not prove off-site recovery.
 
+### Capture a Nextcloud recovery set
+
+Use an approved window outside scheduled backups. The three nightly
+[VolSync jobs](kubernetes/apps/nextcloud/backup.yaml) and the [TrueNAS
+copy](CONTRIBUTING.md#protection) are independent. Keep them as fallbacks.
+This procedure stops **all** writers and waits for three uploads. Rehearse
+it and set an outage deadline before using it in production.
+
+1. Use Bash with `set -o pipefail`. Run one step at a time. On error or
+   timeout, skip to **Resume**. Check context, revision, storage and B2 caps.
+   Record the image digests, current replica counts, triggers and suspension
+   flags privately. Start only with all four deployments healthy at one
+   replica, Flux reconciled, no sync or restore running, and no pending
+   changes. Save a known file's checksum and sharing permissions for the test.
+   Drain Office sessions, block clients, then enable [maintenance
+   mode](https://github.com/nextcloud/documentation/blob/stable35/admin_manual/maintenance/backup.rst).
+
+   ```sh
+   kubectl -n flux-system patch kustomization nextcloud --field-manager=flux --type=merge -p '{"spec":{"suspend":true}}'
+   kubectl -n nextcloud patch helmrelease nextcloud --field-manager=flux --type=merge -p '{"spec":{"suspend":true}}'
+   kubectl -n nextcloud exec deploy/nextcloud-web -c app -- su -p www-data -s /bin/sh -c 'php /var/www/html/occ maintenance:mode --on'
+   ```
+
+1. Confirm both suspensions took effect. Wait for active requests and cron
+   work to finish. Cron shares the web pod. Stop writers before the stores.
+
+   ```sh
+   kubectl -n nextcloud scale deploy nextcloud-office nextcloud-web --replicas=0
+   kubectl -n nextcloud wait pod -l 'app.kubernetes.io/controller in (office,web)' --for=delete --timeout=5m
+   kubectl -n nextcloud scale deploy nextcloud-postgres nextcloud-redis --replicas=0
+   kubectl -n nextcloud wait pod -l app.kubernetes.io/instance=nextcloud --for=delete --timeout=5m
+   ```
+
+1. Confirm clean database and Redis shutdown and no other NFS writers.
+   Set `SET="nextcloud-$(date -u +%Y%m%dT%H%M%SZ)"` after shutdown.
+   In TrueNAS, snapshot `slow/nextcloud` with the name in `$SET`. Record the
+   snapshot ID. It must contain `nextcloud-data/.ncdata`. Don't use a later
+   copy of the live share.
+1. Set `SOURCE=nextcloud-html` and run the block below. Repeat with
+   `SOURCE=nextcloud-database`, then `SOURCE=nextcloud-cache`. Keep the same `SET`.
+   [A manual trigger can label an already running sync](https://github.com/backube/volsync/blob/v0.17.0/docs/usage/triggers.rst);
+   require an idle source and verify the mover started after shutdown.
+
+   ```sh
+   kubectl -n nextcloud wait "replicationsource/${SOURCE:?}" --for=condition=Synchronizing=false --timeout=60s
+   kubectl -n nextcloud patch "replicationsource/$SOURCE" --type=merge --field-manager=flux \
+     -p "$(jq -nc --arg id "${SET:?}" '{spec:{trigger:{schedule:null,manual:$id}}}')"
+   kubectl -n nextcloud wait "replicationsource/$SOURCE" --for=jsonpath='{.status.lastManualSync}'="$SET" --timeout=60m
+   ```
+
+1. Require all three results for this run. Record each **new restic snapshot
+   ID** and its UTC time from the repository or mover logs. Missing IDs,
+   empty backups or an unmatched TrueNAS snapshot invalidate the set.
+
+   ```sh
+   kubectl -n nextcloud get replicationsources -o json | jq -e --arg id "${SET:?}" '
+     (.items | map(.metadata.name) | sort) == ["nextcloud-cache","nextcloud-database","nextcloud-html"] and
+     all(.items[]; .spec.sourcePVC == .metadata.name and .spec.trigger.manual == $id and
+       .status.lastManualSync == $id and .status.latestMoverStatus.result == "Successful" and
+       (.status.lastSyncTime | fromdateiso8601) >= ($id | strptime("nextcloud-%Y%m%dT%H%M%SZ") | mktime))'
+   ```
+
+1. **Resume, including after an aborted capture.** Mark any incomplete set
+   unusable. Let active movers finish. Restore each original `spec.trigger`
+   from Git, removing `manual` in the same edit. Never leave an empty trigger:
+   it requests continuous replication. Start PostgreSQL and Redis first,
+   wait for readiness, then start web and Office. If shutdown failed partway,
+   inspect the actual replicas before continuing.
+
+   ```sh
+   kubectl -n nextcloud scale deploy nextcloud-postgres nextcloud-redis --replicas=1
+   kubectl -n nextcloud wait deploy/nextcloud-postgres deploy/nextcloud-redis --for=condition=Available --timeout=5m
+   kubectl -n nextcloud scale deploy nextcloud-web nextcloud-office --replicas=1
+   ```
+
+   Wait for the web container to start. Confirm the restore guards passed
+   and that this window enabled maintenance before turning it off.
+
+   ```sh
+   kubectl -n nextcloud exec deploy/nextcloud-web -c app -- su -p www-data -s /bin/sh -c 'php /var/www/html/occ maintenance:mode --off'
+   kubectl -n nextcloud patch helmrelease nextcloud --field-manager=flux --type=merge -p '{"spec":{"suspend":false}}'
+   kubectl -n flux-system patch kustomization nextcloud --field-manager=flux --type=merge -p '{"spec":{"suspend":false}}'
+   ```
+
+   Verify reconciliation, all four deployments and the three next sync
+   times before reopening access. If startup fails, keep traffic blocked;
+   don't bypass the restore guards.
+1. Copy the frozen TrueNAS snapshot via a read-only clone to a separate,
+   encrypted B2 prefix named for the set. Preserve ACL and ownership records
+   separately. Verify the copy. Daily restic retention can discard an earlier
+   same-day snapshot. For longer retention, [copy the selected IDs](https://restic.readthedocs.io/en/stable/045_working_with_repos.html#copying-snapshots-between-repositories)
+   into independent repositories before the next run and record the new IDs.
+   Don't rely on this set until the following test passes.
+
+### Test the Nextcloud set in isolation
+
+1. Use a disposable cluster with a separate kubeconfig. Verify its identity
+   before issuing any commands. Block production routes, production NFS,
+   notifications and clients. Do not install Flux or scheduled backup jobs.
+   Use the captured versions and matching secrets. Don't apply the
+   production [PV](kubernetes/apps/nextcloud/storage.yaml):
+   it points at live data. Keep all four deployments at zero.
+1. Restore the encrypted files to a new dataset with the original ACLs and
+   ownership. Bind `nextcloud-files` only to its isolated `nextcloud-data`
+   export. Restore the three restic IDs into empty claims of the same sizes.
+   Use the [snapshot ID checks](#restore-a-volume) and [top folder modes](#top-folders),
+   not the live replacement or resume commands.
+1. Start the stores, then web and Office as above, **without resuming Flux**.
+   Stop if the marker, PostgreSQL major version or Redis AOF checks fail.
+   Turn off maintenance only in the isolated copy. Require this check to
+   print `true`:
+
+   ```sh
+   kubectl -n nextcloud exec deploy/nextcloud-web -c app -- \
+     su -p www-data -s /bin/sh -c 'php /var/www/html/occ status --output=json' |
+     jq -e '.installed == true and .maintenance == false and .needsDbUpgrade == false'
+   ```
+
+1. Through the isolated service, sign in, download the known file and
+   compare its checksum. Verify the share works for the intended user and
+   not for an unrelated user. Upload a test file, restart the test web pod
+   and download it again. Record both checksums and the four backup IDs
+   privately. A successful volume restore alone doesn't pass this test.
+
 ### Restore a volume
 
 1. List the volumes that have backups:
@@ -715,11 +839,9 @@ snapshot was restored. A local storage snapshot does not prove off-site recovery
    can exit successfully with `No eligible snapshots found`. Verify the
    restored files before restarting. Repeat for every volume, recording each ID.
 
-   A common cutoff does **not** give atomic recovery. Nextcloud's HTML,
-   database and Redis backups start at 13:45, 13:50 and 13:55 UTC; TrueNAS
-   copies its files separately. Verify that they belong together in isolation
-   before serving users. For a planned consistent backup, [quiesce Nextcloud](https://github.com/nextcloud/documentation/blob/stable35/admin_manual/maintenance/backup.rst)
-   across the entire set.
+   A common cutoff does **not** give atomic recovery. For Nextcloud use
+   a [coordinated set](#capture-a-nextcloud-recovery-set) and verify all
+   four members in isolation before serving users.
 
 1. For Plex and Nextcloud, fix the [top folder](#top-folders).
 1. Start the app:

@@ -43,7 +43,8 @@ Terraform, OpenTofu and Ansible changes require a separate operator action.
 
 - **Nextcloud:** its startup guard requires installed files, config and image
   versions to match. A version bump alone blocks the upstream upgrade.
-  Rehearse the migration with restored copies before merging; don't remove
+  [Test a coordinated recovery set](README.md#test-the-nextcloud-set-in-isolation)
+  and rehearse the migration before merging. Don't remove
   the restore guard to force a start.
 - **Secrets:** a refresh doesn't update environment variables in running
   processes or change a database role's password. Coordinate the provider,
