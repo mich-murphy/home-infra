@@ -263,7 +263,7 @@ spec:
             cron:
               - path: /var/www/html
       files:
-        existingClaim: nextcloud-data
+        existingClaim: nextcloud-files
         advancedMounts:
           web:
             app:
