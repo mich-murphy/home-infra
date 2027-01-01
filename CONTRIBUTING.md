@@ -283,6 +283,51 @@ readable only by you, run Terraform with `umask 077`.
 
 1. Stop VM 111.
 
+### Plan the UniFi firewall cutover
+
+VM 111 shares MGMT with the APs. RouterOS can't filter traffic that stays
+on that subnet. The [Proxmox firewall](https://pve.proxmox.com/pve-docs/pve-firewall.8.html)
+can, but it needs **all three** switches: Datacenter, VM and NIC. This
+plan manages only the last two. Keep UFW until a separate verified cutover.
+
+1. With VM 111 stopped, check `pve-firewall status`, the Datacenter and node
+   options, existing VM rules and `qm config 111`. If rules or overrides
+   exist, stop and review imports before Terraform takes ownership. Don't
+   change the host firewall backend. If Datacenter filtering is off, get
+   separate approval for a host change. A VM plan alone won't enforce policy.
+1. Before any host change, verify independent IPMI console access. Record
+   existing settings. Stage explicit **host** accepts for TCP 22 and 8006
+   from the verified management station and operator tailnet IP on their
+   respective interfaces. Preserve the Talos SSH tunnel and monitoring.
+   Verify VM 101 stays unfiltered (its NIC flag is already on), VM 103's
+   NIC flag stays off, NFS still works and the host's `inet srv_nfs` table
+   still restricts the SRV interface. Never flush the host ruleset.
+1. At the next authorised controller start, record `ss -lntu` and
+   `ufw status verbose`. Confirm the API port (the provider uses 11443),
+   AP inform, STUN, discovery and any guest portal or IPv6 requirements.
+   Check for other clients and traffic inside any guest tunnel. Adjust the
+   proposed rules to the verified listeners. Reserve the admin station and
+   AP addresses on MGMT; don't use the test addresses as inventory.
+1. Stop VM 111. Keep a private, persistent input for every subsequent plan:
+   `unifi_firewall_sources` takes one IPv4 address in `admin` and a set of AP
+   addresses in `aps`. It defaults to null before adoption. From the live
+   state root, compare the baseline plan with `terraform plan -var-file=PATH`.
+   Expect only VM 111's NIC flag and its rules and options as the difference.
+   Stop for replacements, starts, unrelated changes or unverified sources.
+   A plan is not approval to apply.
+1. During the approved cutover, leave UFW in place. From fresh sessions
+   verify both host access paths, controller SSH and API, AP adoption and
+   telemetry. Confirm an unrelated MGMT client cannot reach the controller.
+   Check the Proxmox counters, not just UFW's verdict. Retire the Ansible
+   UFW role and guest rules only in a subsequent change after verification.
+
+If host access fails, use IPMI to restore the recorded Datacenter setting
+(for a previously disabled firewall, `pvesh set /cluster/firewall/options --enable 0`).
+If only controller access fails, use the host console to restore VM 111's
+previous firewall setting (`pvesh set /nodes/proxmox/qemu/111/firewall/options --enable 0`
+if previously off). Keep UFW active, recheck access, and reconcile the plan
+before retrying. Don't remove the input to roll back: destruction is guarded.
+
 ### Virtual machines
 
 VM 111 has `on_boot = false` and `started = false`. This isn't drift.

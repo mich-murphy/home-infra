@@ -21,3 +21,17 @@ variable "ubuntu_server_24_04_template_vmid" {
   description = "Proxmox VMID for the ubuntu-server-24-04 cloud-init template."
   default     = 9003
 }
+
+variable "unifi_firewall_sources" {
+  description = "Verified management station and AP reservations. Leave unset until the Proxmox firewall cutover."
+  type = object({
+    admin = string
+    aps   = set(string)
+  })
+  default = null
+
+  validation {
+    condition     = var.unifi_firewall_sources == null ? true : length(var.unifi_firewall_sources.aps) > 0 && !contains(var.unifi_firewall_sources.aps, var.unifi_firewall_sources.admin)
+    error_message = "Specify at least one AP and a separate administrator address."
+  }
+}

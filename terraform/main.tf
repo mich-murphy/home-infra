@@ -145,8 +145,9 @@ resource "proxmox_virtual_environment_vm" "unifi_controller" {
     size         = 40
   }
   network_device {
-    bridge = "vmbr0"
-    model  = "virtio"
+    bridge   = "vmbr0"
+    model    = "virtio"
+    firewall = var.unifi_firewall_sources != null
   }
   lifecycle {
     ignore_changes  = [clone]
