@@ -42,7 +42,7 @@ def is_bare_url_comment(text: str, *, allow_slash: bool = False) -> bool:
 
 
 STRUCTURED_COMMENT_RULES = {
-    "hcl": ("Terraform/HCL", "encode the constraint or move to docs/"),
+    "hcl": ("Terraform/HCL", "encode the constraint or move to CONTRIBUTING.md"),
     "json": ("JSONC", "delete the comment"),
     "toml": ("TOML", "encode the constraint or delete the comment"),
     "yaml": ("YAML", "encode the constraint or delete the comment"),

@@ -6,8 +6,6 @@ metadata:
 spec:
   endpointSelector:
     matchLabels: {app.kubernetes.io/instance: recyclarr, app.kubernetes.io/controller: app}
-  ingress:
-    - fromEntities: [none]
   egress:
     - toEndpoints:
         - matchLabels: {app.kubernetes.io/instance: radarr, app.kubernetes.io/controller: app}

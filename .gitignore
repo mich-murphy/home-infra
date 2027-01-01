@@ -18,3 +18,11 @@ terraform.tfstate.*.backup
 
 .vaultpass
 ansible/.ansible/
+
+controlplane.yaml
+worker.yaml
+talosconfig
+kubeconfig
+etcd.snapshot*
+/secrets.yaml
+/talos/secrets.yaml

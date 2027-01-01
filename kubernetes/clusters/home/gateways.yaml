@@ -56,6 +56,6 @@ spec:
     kind: GitRepository
     name: flux-system
   dependsOn:
-    - name: gateways
+    - name: network-policy
   prune: true
   wait: true
