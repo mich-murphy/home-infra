@@ -317,7 +317,9 @@ kubectl get node talos-home -o jsonpath='{.status.capacity.cpu}{"\n"}'
 ```
 
 - Every Flux step and Helm release is ready, the route check prints `true`,
-  and every pod is ready or completed. Check the [actual paths](#check-who-can-reach-what)
+  and every pod is ready or completed. Pocket ID is configured with zero
+  replicas; its route can be accepted without a running backend.
+  Check the [actual paths](#check-who-can-reach-what)
   before reopening access. Confirm Nextcloud's observed proxy IP still
   matches `TRUSTED_PROXIES` in its release; don't trust the whole pod network.
 - Restart the node with `talos reboot`, wait two minutes, and check all of this again.

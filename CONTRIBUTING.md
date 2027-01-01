@@ -283,6 +283,12 @@ the guest's Python minor version changes, cloud-init discards the cache anyway.
 
 ## Run Terraform
 
+Management TLS verification is currently disabled in the Proxmox and
+UniFi Terraform providers and the RouterOS API configuration. Don't treat
+an encrypted connection as proof of the peer's identity. Confirm the
+management path before applying changes. Plan certificate trust for both
+normal management and out-of-band recovery before enforcing it.
+
 Terraform manages the virtual machines (VMs) in Proxmox VE and the networks in
 UniFi. Use separate state for each root.
 
@@ -352,6 +358,11 @@ Prepare for the host that you want to configure:
   network.
 
 ### Run a play
+
+The UniFi installer runs only when `/usr/local/bin/uosserver` is missing.
+Changing its version pin doesn't upgrade an existing installation.
+When removing or narrowing UFW allows, check the live rules: the role
+adds configured entries but doesn't purge former sources.
 
 Before you run the `routeros` play, follow
 [Prepare the router](#prepare-the-router). A
