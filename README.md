@@ -317,8 +317,7 @@ kubectl get node talos-home -o jsonpath='{.status.capacity.cpu}{"\n"}'
 ```
 
 - Every Flux step and Helm release is ready, the route check prints `true`,
-  and every pod is ready or completed. Pocket ID is configured with zero
-  replicas; its route can be accepted without a running backend.
+  and every pod is ready or completed.
   Check the [actual paths](#check-who-can-reach-what)
   before reopening access. Confirm Nextcloud's observed proxy IP still
   matches `TRUSTED_PROXIES` in its release; don't trust the whole pod network.
@@ -504,9 +503,10 @@ For `talosctl`, or if the router pod is down, use the
 ### Pods that need a gateway
 
 Except for `tailnet-router`, pods can't use any gateway. Over plain HTTP they still get the redirect, which carries no
-app content. An app that logs in through Pocket ID needs an exception to
-`no-pods-through-gateways`. Limit it to that app, and allow only Pocket ID in the app's own
-egress policy, because Cilium decides by the pods behind the gateway and not by its address.
+app content. An app that must call another app through a gateway, such as for single
+sign-on, needs an exception to `no-pods-through-gateways`. Limit it to the calling app, and
+allow only the other app in its egress policy, because Cilium decides by the pods behind the
+gateway and not by its address.
 
 ### TrueNAS web page
 
