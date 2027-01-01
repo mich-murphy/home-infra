@@ -122,7 +122,8 @@ Friends don't use the gateways. The `friends-media` pod is a separate Tailscale
 device that serves only Plex, on port 443, and Seerr, on port 8443. It joins as
 `tag:friends-media`, so it inherits nobody's access. The policy in
 `mich-murphy/tailscale-acl` lets `group:plex` and the admin reach those ports, and
-gives the tag no outbound access.
+gives the tag no outbound access. The pod may send UDP to any public address, and UDP
+41641 to MGMT, DFLT, and KDS, so players connect directly and not through a slow relay.
 
 Plex apps find the server through the addresses it publishes to plex.tv. They're in
 the `custom-connections` field of the 1Password item `plex`, separated by a comma:
