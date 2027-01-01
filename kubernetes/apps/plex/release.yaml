@@ -34,7 +34,9 @@ spec:
               PLEX_UID: "1000"
               PLEX_GID: "1000"
               TZ: Australia/Melbourne
-              ADVERTISE_IP: https://plex.local.elmurphy.com:443
+              ADVERTISE_IP:
+                valueFrom:
+                  secretKeyRef: {name: plex-advertisement, key: custom-connections}
             probes:
               startup:
                 enabled: true
