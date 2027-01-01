@@ -116,6 +116,32 @@ midclt call system.general.config | jq -r .ui_certificate.certificate
 Print only that field, because the full reply can include the private key. If the new
 certificate's name isn't `localhost`, change `hostname` in the `BackendTLSPolicy` too.
 
+## Share Seerr with friends
+
+Friends don't use the gateways. The `friends-media` pod is a separate Tailscale
+device that serves only Seerr, on port 8443. It joins as `tag:friends-media`, so it
+inherits nobody's access. The policy in `mich-murphy/tailscale-acl` lets
+`group:plex` and the admin reach that port, and gives the tag no outbound access.
+
+1. Get the login link in a private terminal. Don't restart the pod first. Alloy
+   leaves this container's [logs](monitoring.md#tailscale-logs) out of Loki.
+
+   ```sh
+   kubectl -n friends-media logs deploy/friends-media -c tailscale | grep -F login.tailscale.com
+   ```
+
+1. Open the link as the tailnet admin and approve the device. Check that it shows
+   `tag:friends-media`, and that `https://<device-name>:8443/` opens Seerr from your
+   own device.
+1. [Share](https://tailscale.com/docs/features/sharing) only this device with the
+   people in `group:plex`, and send them that address privately. They still sign in
+   to Seerr.
+1. From a friend's device, check a sign-in and a request, and that no other port
+   answers.
+
+If the device's volume is lost, remove the old device before you share its
+replacement.
+
 ## Undo
 
 1. Remove the `lan-gateways` rule from Talos. This closes every gateway.
