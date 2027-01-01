@@ -39,7 +39,7 @@ die() {
 [[ ${FIRST_BOOT_TIMEOUT} =~ ^[0-9]+$ && ${FIRST_BOOT_TIMEOUT} -gt 0 ]] \
   || die "FIRST_BOOT_TIMEOUT must be a positive number of seconds"
 
-for command in awk grep install qm pvesm sha256sum wget; do
+for command in grep install qm pvesm sha256sum wget; do
   command -v "${command}" >/dev/null 2>&1 || die "required command not found: ${command}"
 done
 pvesm status --storage local >/dev/null || die "Proxmox storage 'local' is unavailable"
@@ -86,20 +86,10 @@ power_state:
   condition: true
 EOF
 
-created=0
-report_partial_vm() {
-  if [[ ${created} -eq 1 ]]; then
-    echo "ERROR: template build failed after creating VMID ${VMID}." >&2
-    echo "Inspect with: qm config ${VMID}; qm terminal ${VMID}" >&2
-    echo "After confirming the target, clean up with: qm destroy ${VMID} --purge" >&2
-  fi
-}
-trap report_partial_vm ERR
-
 qm create "${VMID}" --name "${NAME}" --memory 1024 --cores 2 --cpu host \
   --net0 virtio,bridge=vmbr0 --scsihw virtio-scsi-single --ostype l26 \
   --agent enabled=1,fstrim_cloned_disks=1
-created=1
+trap 'echo "ERROR: inspect the partial VM with qm config ${VMID} and qm terminal ${VMID} before retrying." >&2' ERR
 qm importdisk "${VMID}" "${image_path}" local-zfs
 qm set "${VMID}" --scsi0 "local-zfs:vm-${VMID}-disk-0,discard=on"
 qm set "${VMID}" --ide2 local-zfs:cloudinit --boot order=scsi0 --serial0 socket
@@ -108,17 +98,9 @@ qm set "${VMID}" --ipconfig0 ip=dhcp,ip6=auto \
 qm set "${VMID}" --cicustom "user=local:snippets/${SNIPPET}"
 
 qm start "${VMID}"
-echo "Waiting up to ${FIRST_BOOT_TIMEOUT}s for ${VMID} first-boot customization to power off..."
-deadline=$((SECONDS + FIRST_BOOT_TIMEOUT))
-while [[ $(qm status "${VMID}" | awk '{print $2}') != stopped ]]; do
-  if ((SECONDS >= deadline)); then
-    die "VMID ${VMID} did not stop after ${FIRST_BOOT_TIMEOUT}s; inspect its console and cloud-init logs"
-  fi
-  sleep 5
-done
+qm wait "${VMID}" --timeout "${FIRST_BOOT_TIMEOUT}"
 
 qm set "${VMID}" --delete cicustom
 qm template "${VMID}"
-created=0
 trap - ERR
 echo "Created Ubuntu template ${VMID} (${NAME})."

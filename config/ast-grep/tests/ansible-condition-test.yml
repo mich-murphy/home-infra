@@ -1,0 +1,32 @@
+id: ansible-condition
+valid:
+  - |
+    - ansible.builtin.assert:
+        that:
+          - "value == 'managed: routeros role'"
+          - true
+      when: [ready, "count > 1"]
+  - 'when: false'
+  - 'when: []'
+  - 'assert: {that: "ready"}'
+invalid:
+  - |
+    - block:
+        - ansible.builtin.assert:
+            that:
+              - result == 'managed: routeros role'
+  - |
+    - when:
+        - result == 'managed: routeros role'
+  - 'assert: {that: [{a: b}]}'
+  - 'when: [[ready]]'
+  - 'when: 1'
+  - 'when: null'
+  - 'when:'
+  - '"when": {a: b}'
+  - |
+    when:
+      -
+  - |
+    vars: {bad: &expr {a: b}}
+    when: *expr

@@ -1,0 +1,127 @@
+minimum_prek_version: 0.6.2
+default_install_hook_types: [pre-commit, pre-push]
+default_stages: [pre-commit]
+repos:
+  - repo: builtin
+    hooks:
+      - {id: end-of-file-fixer, priority: 0}
+      - {id: mixed-line-ending, args: [--fix=lf], priority: 0}
+      - {id: trailing-whitespace, priority: 0}
+      - {id: check-added-large-files, priority: 10}
+      - {id: check-case-conflict, priority: 10}
+      - {id: check-merge-conflict, priority: 10}
+      - {id: check-json, exclude: '^\.vscode/', priority: 10, groups: [policy]}
+      - {id: check-jsonc, types: [json], files: '^\.vscode/.*\.json$', priority: 10, groups: [policy]}
+      - {id: check-yaml, args: [--allow-multiple-documents], priority: 10, groups: [policy]}
+      - {id: detect-private-key, priority: 10, groups: [policy]}
+
+  - repo: local
+    hooks:
+      - id: terraform-fmt
+        name: terraform fmt
+        language: system
+        entry: nix shell .#terraform-ci --command terraform-ci fmt
+        types: [terraform]
+        priority: 0
+      - id: shellcheck
+        name: ShellCheck
+        language: system
+        entry: nix shell .#shellcheck --command shellcheck
+        types: [shell]
+        priority: 10
+      - id: actionlint
+        name: actionlint
+        language: system
+        entry: nix shell .#actionlint --command actionlint
+        files: '^\.github/workflows/.*\.ya?ml$'
+        priority: 10
+      - id: ast-grep
+        name: Infrastructure rules
+        language: system
+        entry: nix shell .#ast-grep --command ast-grep scan --config config/ast-grep/sgconfig.yml
+        files: '(\.(nix|sh|ya?ml|tf|tftest\.hcl|json)$|^ansible/\.ansible-lint$)'
+        exclude: '^ansible/group_vars/secrets\.yaml$'
+        require_serial: true
+        priority: 10
+        groups: [policy]
+      - id: ast-grep-rule-tests
+        name: Infrastructure rule tests
+        language: system
+        entry: nix shell .#ast-grep --command ast-grep test --config config/ast-grep/sgconfig.yml --skip-snapshot-tests
+        files: '^config/ast-grep/'
+        pass_filenames: false
+        priority: 10
+        groups: [policy]
+      - id: no-ast-grep-ignore
+        name: No ast-grep suppressions
+        language: pygrep
+        entry: 'ast-grep-ignore'
+        exclude: '^(\.pre-commit-config\.yaml$|ansible/group_vars/secrets\.yaml$)'
+        priority: 10
+        groups: [policy]
+      - id: no-unlinked-todo
+        name: TODO/FIXME/XXX requires an issue link
+        language: pygrep
+        entry: '\b(TODO|FIXME|XXX)\b(?![^\n]*(https?://\S+|#\d+))'
+        exclude: '^(config/ast-grep/tests/|\.pre-commit-config\.yaml$|ansible/group_vars/secrets\.yaml$|flake\.lock$)'
+        priority: 10
+        groups: [policy]
+      - id: no-working-notes
+        name: Keep working notes out of Git
+        language: fail
+        entry: Keep the failing test, not the working notes.
+        files: '(?i)scratchbook|(^|/)(\.?scratch|scratchpad|working-notes|agent-notes|faults)/|(^|/)(task-brief|run-ledger|garden_report|notes-agent[^/]*)\.md$'
+        priority: 10
+        groups: [policy]
+      - id: portable-paths
+        name: No machine-local paths or links to fault write-ups
+        language: pygrep
+        entry: '(?<![\w.-])(/(Users|home)/(?!\.{1,2}/)[\w.-]+/|[Cc]:\\+Users\\+(?!\.{1,2}\\)[\w.-]+\\+|(?i:faults/[\w./*+%~-]+\.md)(?![\w-]|\.[\w-]))'
+        exclude: '(^|/)(flake\.lock|package-lock\.json|\.terraform\.lock\.hcl)$'
+        priority: 10
+        groups: [policy]
+      - id: no-config-comments
+        name: Keep INI and ignore files free of prose
+        language: pygrep
+        entry: '^\s*(;|#(?!\s*https?://\S+\s*$))'
+        files: '(^\.gitignore$|\.(cfg|ini)$)'
+        priority: 10
+        groups: [policy]
+      - id: template-dns
+        name: Set the nameserver and search domain on template creation
+        language: pygrep
+        entry: '(?s)^(?=.*--nameserver\s+\S+)(?=.*--searchdomain\s+\S+)'
+        args: [--multiline, --negate]
+        files: '^terraform/scripts/build-.*-template\.sh$'
+        priority: 10
+        groups: [policy]
+      - id: check-flux-kustomizations
+        name: Flux Kustomization health checks
+        language: system
+        entry: nix shell .#kubernetes-tools --command check-flux-kustomizations
+        files: '^kubernetes/.*\.ya?ml$'
+        pass_filenames: false
+        priority: 10
+      - id: check-flux-kustomizations-self-test
+        name: Flux Kustomization checker self-tests
+        language: system
+        entry: nix shell .#kubernetes-tools --command check-flux-kustomizations --self-test
+        files: '^tools/check-flux-kustomizations/'
+        pass_filenames: false
+        priority: 10
+      - id: terraform-lock-root
+        name: terraform lock hashes (terraform)
+        language: system
+        entry: nix shell .#terraform-ci --command terraform-ci -chdir=terraform providers lock -platform=linux_amd64 -platform=darwin_arm64
+        files: '^terraform/(versions\.tf|\.terraform\.lock\.hcl)$'
+        pass_filenames: false
+        priority: 5
+        stages: [pre-push]
+      - id: terraform-lock-network
+        name: terraform lock hashes (terraform/network)
+        language: system
+        entry: nix shell .#terraform-ci --command terraform-ci -chdir=terraform/network providers lock -platform=linux_amd64 -platform=darwin_arm64
+        files: '^terraform/network/(versions\.tf|\.terraform\.lock\.hcl)$'
+        pass_filenames: false
+        priority: 5
+        stages: [pre-push]

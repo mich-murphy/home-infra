@@ -5,7 +5,7 @@ order](kubernetes/clusters/home/), describe how to verify and roll back
 the change, and call out any data migration, downtime or manual steps.
 Terraform, OpenTofu and Ansible changes require a separate operator action.
 
-- [Checks and CI](#checks-and-ci) · [Property tests](#local-property-tests)
+- [Checks and CI](#checks-and-ci)
 - [Proxmox host](#proxmox-host) · [Cloud templates](#proxmox-cloud-templates) · [Terraform](#run-terraform)
 - [Ansible](#run-ansible) · [RouterOS](#routeros-role) · [TrueNAS](#truenas-storage)
 - [Media metadata](#media-metadata) · [Recyclarr](#recyclarr)
@@ -63,9 +63,11 @@ filters to required checks: a skipped workflow leaves the check pending.
 Other workflows may still filter by path.
 
 To run the local hooks on every file, install
-[prek](https://prek.j178.dev/), and then run `prek run --all-files` from the
-development shell. Without arguments, `prek` checks only staged files. The
-hooks don't run the property tests, so run those separately.
+[prek](https://prek.j178.dev/) 0.6.2 or later, and then run `prek run --all-files` from the
+development shell. Without arguments, `prek` checks only staged files. The required
+Comments job runs the same policy hooks with `prek run --all-files --group policy`.
+They check tracked paths and comments, Ansible condition types, cloud-init
+configuration and the fixtures in `config/ast-grep/tests/`.
 
 To reproduce the Kubernetes job, run the following from the repository root:
 
@@ -80,63 +82,10 @@ checks app containers and routes, and tests Prometheus alerts. Schema checks
 skip CRD definitions, not instances. This cannot test upgrades, admission,
 data restores, connectivity or the live tailnet policy.
 
-The required Comments job also runs the
-[Hegel property tests](#local-property-tests) on every pull request.
-
-## Local property tests
-
-These tests check the repository's Ansible logic and comment scanners against
-generated input.
-
-### Test prerequisites
-
-Install Git and Nix. The flake supplies Node.js 24, Bash, Ansible Core, and
-the Tree-sitter grammar pack. Hegel is a test-only dependency, pinned in
-`tests/properties/`. You don't need live infrastructure or the vault.
-
-### Run the tests
-
-From the repository root, install the dependencies and run the suite:
-
-```sh
-nix shell .#property-tools --command npm ci --prefix tests/properties
-nix shell .#property-tools --command npm --prefix tests/properties test
-```
-
-The required `comments / comments` CI job runs the suite on pull requests.
-A failed property fails the job.
-
-To run one family, pass a test-name pattern to Node.js:
-
-```sh
-nix shell .#property-tools --command node --test --test-name-pattern=release-floor-selection tests/properties/ansible.test.js
-```
-
-### What the tests cover
-
-Each test uses the name before the colon as its property ID. A check with
-several syntax variants can have several independently shrinking tests.
-
-- [Ansible](tests/properties/ansible.test.js) evaluates RouterOS version templates and sends
-  nested YAML to the condition checker. The Python [adapter](tests/properties/observe.py) runs in a
-  subprocess, so that thousands of examples reuse the same imports. It never runs a
-  play or executes generated conditions. It trusts only checked-in templates.
-- [Comment scanning](tests/properties/comments.test.js) exercises the repository scanners
-  directly. [CLI agreement](tests/properties/comment-cli.test.js) compares explicit files
-  against a private temporary Git index. The CLI comparison excludes the
-  additional repository-wide policies tested separately.
-
-[Hegel 0.6.6](https://www.npmjs.com/package/@hegeldev/hegel/v/0.6.6)
-runs up to 2,000 generated examples per Python-backed property, and 100 for
-each process-heavy CLI property. These are exploratory budgets, not measured
-coverage. Shrinking, early failures, and finite input spaces affect actual
-counts. Counterexample storage is disabled.
-
-### Limitations
-
-The tests don't connect to the router or other hosts. The version cases test
-numeric-prefix classification, not upstream release support. The suite does
-not replace the playbook fixtures, ast-grep rules, or cloud-init checks.
+After `terraform init -backend=false -lockfile=readonly` in `terraform/`,
+run `terraform test`. The UniFi plan test mocks both providers. It checks
+the configured resolver against the management gateway without contacting
+Proxmox or 1Password.
 
 ## Proxmox host
 
@@ -227,8 +176,8 @@ its usage.
   the VM console and the cloud-init logs.
 
 If the template already exists, the script does nothing. If a non-template VM
-has the same VMID, the script stops and prints the commands to inspect and
-remove it. It never destroys a VM itself.
+has the same VMID, the script stops without destroying it. Inspect the VM
+before removing it.
 
 ### Guest DNS
 
@@ -238,9 +187,8 @@ MagicDNS, which fails for public names on the guest's physical interface.
 
 The UniFi VM sets both values from `local.guest_dns` in
 `terraform/main.tf`: the router, `10.77.1.1`, and `home.arpa`.
-`tests/terraform-cloud-init.sh` fails any `initialization` block that lacks
-them. To align templates built before this change, run the following on the
-Proxmox host:
+The cloud-init rule requires the shared DNS settings; the mocked plan
+checks their values. To align older templates, run this on the Proxmox host:
 
 ```sh
 qm set 9001 --nameserver 10.77.1.1 --searchdomain home.arpa

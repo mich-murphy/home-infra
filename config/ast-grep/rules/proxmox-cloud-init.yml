@@ -1,0 +1,48 @@
+id: proxmox-cloud-init
+language: hcl
+files: ["terraform/**/*.tf"]
+severity: error
+message: Use guest_dns and static blocks. No local files or snippets. DMZ cloud-init needs ip_config without IPv6.
+rule:
+  any:
+    - kind: block
+      regex: '^resource\s+"local_(sensitive_)?file"'
+    - kind: attribute
+      regex: '^(\w+_data_file_id\s*=|content_type\s*=\s*"snippets")'
+    - kind: block
+      regex: '^dynamic\s+"'
+      inside:
+        stopBy: end
+        kind: block
+        regex: '^resource\s+"proxmox_virtual_environment_vm"'
+    - kind: block
+      regex: '^initialization\s*\{'
+      inside:
+        stopBy: end
+        kind: block
+        regex: '^resource\s+"proxmox_virtual_environment_vm"'
+        has:
+          stopBy: end
+          kind: attribute
+          regex: '^bridge\s*=\s*"vmbr1"'
+      any:
+        - has: {stopBy: end, kind: block, regex: '^ipv6\s*\{'}
+        - not:
+            has: {stopBy: end, kind: block, regex: '^ip_config\s*\{'}
+    - all:
+        - kind: block
+        - regex: '^initialization\s*\{'
+        - not:
+            has:
+              stopBy: end
+              kind: block
+              regex: '^dns\s*\{'
+              all:
+                - has:
+                    stopBy: end
+                    kind: attribute
+                    regex: '^servers\s*=\s*local\.guest_dns\.servers$'
+                - has:
+                    stopBy: end
+                    kind: attribute
+                    regex: '^domain\s*=\s*local\.guest_dns\.domain$'

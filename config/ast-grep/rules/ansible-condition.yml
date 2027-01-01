@@ -1,0 +1,37 @@
+id: ansible-condition
+language: yaml
+severity: error
+files: ["ansible/**/*.yaml", "ansible/**/*.yml"]
+message: Quote the entire condition. Use a string, boolean or flat list of these.
+rule:
+  any:
+    - kind: block_mapping_pair
+    - kind: flow_pair
+  has:
+    field: key
+    regex: ^(when|that|"when"|"that"|'when'|'that')$
+  not:
+    has:
+      field: value
+      not:
+        has:
+          stopBy: end
+          any:
+            - kind: block_mapping
+            - kind: flow_mapping
+            - kind: flow_pair
+            - kind: integer_scalar
+            - kind: float_scalar
+            - kind: null_scalar
+            - kind: alias
+            - kind: block_sequence_item
+              regex: '^-$'
+            - all:
+                - any:
+                    - kind: block_sequence
+                    - kind: flow_sequence
+                - has:
+                    stopBy: end
+                    any:
+                      - kind: block_sequence
+                      - kind: flow_sequence
