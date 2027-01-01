@@ -6,7 +6,7 @@
     _routeros_kds_dns_policy: "{{ _routeros_kds_dns_policy_yaml | from_yaml }}"
     _routeros_qbittorrent_dstnat_policy: "{{ _routeros_qbittorrent_dstnat_policy_yaml | from_yaml }}"
     _routeros_gateway_routes: "{{ _routeros_gateway_routes_yaml | from_yaml }}"
-    _routeros_local_dns_records: "{{ (_routeros_docker_dns_yaml | from_yaml) + (_routeros_gateway_apps_dns_yaml | from_yaml) }}"
+    _routeros_local_dns_records: "{{ _routeros_gateway_apps_dns_yaml | from_yaml }}"
   vars:
     _gateways_enabled: "{{ routeros_enable_cluster_gateways | default(false) | bool }}"
     _gateways: "{{ network.gateways }}"
@@ -46,16 +46,6 @@
       {% else %}
       []
       {% endif %}
-    _routeros_docker_dns_yaml: |
-      {% for app in routeros_docker_app_names if not (_gateways_enabled and app in routeros_gateway_apps) %}
-      - name: "{{ app }}.local.elmurphy.com"
-        type: A
-        address: "{{ routeros_docker_host_srv_ip }}"
-        ttl: 5m
-        comment: "Docker app {{ app }} (managed: routeros role)"
-      {% else %}
-      []
-      {% endfor %}
     _net: "{{ routeros_vlans | items2dict(key_name='name', value_name='subnet') }}"
     _routeros_input_policy_yaml: |
       {% for interface in routeros_lan_input_interfaces %}
@@ -125,17 +115,17 @@
         action: drop
         comment: "DMZ drop internal routing (managed: routeros role)"
       {% endif %}
+      {% if _gateways_enabled %}
       {% for protocol in routeros_qbittorrent_peer_protocols %}
       - chain: forward
         in-interface-list: WAN
         connection-nat-state: dstnat
-        dst-address: "{{ routeros_qbittorrent_peer_target }}"
+        dst-address: "{{ routeros_qbittorrent_peer_vip }}"
         protocol: "{{ protocol }}"
         dst-port: "{{ routeros_qbittorrent_peer_port }}"
         action: accept
         comment: "WAN -> qBittorrent peers {{ protocol }} (managed: routeros role)"
       {% endfor %}
-      {% if _gateways_enabled %}
       - chain: forward
         dst-address: "{{ routeros_qbittorrent_peer_vip }}"
         action: drop
@@ -153,27 +143,6 @@
         dst-port: 853
         action: drop
         comment: "KDS drop DoQ (managed: routeros role)"
-      - chain: forward
-        src-address: "{{ _net.dflt }}"
-        dst-address: "{{ routeros_docker_host_srv_ip }}"
-        protocol: tcp
-        dst-port: 443
-        action: accept
-        comment: "DFLT -> Docker host HTTPS (managed: routeros role)"
-      - chain: forward
-        src-address: "{{ _net.kds }}"
-        dst-address: "{{ routeros_docker_host_srv_ip }}"
-        protocol: tcp
-        dst-port: 443
-        action: accept
-        comment: "KDS -> Docker host media HTTPS (managed: routeros role)"
-      - chain: forward
-        src-address: "{{ routeros_mgmt_subnet }}"
-        dst-address: "{{ routeros_docker_host_srv_ip }}"
-        protocol: tcp
-        dst-port: 443
-        action: accept
-        comment: "MGMT -> Docker host HTTPS (managed: routeros role)"
       - chain: forward
         src-address: "{{ routeros_mgmt_subnet }}"
         dst-address: "{{ network.infrastructure.talos }}"
@@ -256,13 +225,17 @@
         comment: "KDS DNS to filtered resolver {{ protocol }} (managed: routeros role)"
       {% endfor %}
     _routeros_qbittorrent_dstnat_policy_yaml: |
+      {% if _gateways_enabled %}
       {% for protocol in routeros_qbittorrent_peer_protocols %}
       - chain: dstnat
         in-interface-list: WAN
         protocol: "{{ protocol }}"
         dst-port: "{{ routeros_qbittorrent_peer_port }}"
         action: dst-nat
-        to-addresses: "{{ routeros_qbittorrent_peer_target }}"
+        to-addresses: "{{ routeros_qbittorrent_peer_vip }}"
         to-ports: "{{ routeros_qbittorrent_peer_port }}"
         comment: "WAN -> qBittorrent peers {{ protocol }} (managed: routeros role)"
       {% endfor %}
+      {% else %}
+      []
+      {% endif %}

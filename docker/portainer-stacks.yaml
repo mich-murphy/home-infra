@@ -1,4 +1,0 @@
----
-stacks:
-  - name: beszel
-    compose_path: docker/beszel/compose.yml

@@ -99,7 +99,6 @@
       ansible-lint = ansibleToolingFor pkgs;
       ast-grep = pkgs.ast-grep;
       comment-tools = pkgs.python3.withPackages (ps: [ps.tree-sitter-language-pack]);
-      docker-compose = pkgs.docker-compose;
       kubernetes-schemas = kubernetesSchemasFor pkgs;
       kubernetes-tools = pkgs.buildEnv {
         name = "kubernetes-tools";
@@ -119,11 +118,8 @@
           (ansiblePythonFor pkgs)
           pkgs.bash
           pkgs.nodejs_24
-          pkgs.yq-go
         ];
       };
-      storage-lab = pkgs.lima;
-      portainer-drift-tools = pkgs.yq-go;
       shellcheck = pkgs.shellcheck;
       terraform-ci = terraformCiFor pkgs;
       terraform-config-tools = pkgs.buildEnv {
@@ -145,12 +141,10 @@
           self.packages.${system}.terraform-ci
           self.packages.${system}.terraform-config-tools
           self.packages.${system}.ansible-lint
-          self.packages.${system}.portainer-drift-tools
           pkgs.nodejs_24
           pkgs.alejandra
           self.packages.${system}.actionlint
           self.packages.${system}.ast-grep
-          self.packages.${system}.docker-compose
           self.packages.${system}.kubernetes-tools
           self.packages.${system}.opentofu
           self.packages.${system}.shellcheck

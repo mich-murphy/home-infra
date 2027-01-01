@@ -13,6 +13,14 @@ Restore soon: until then, an empty app may let its first visitor set it up.
 - Set up the shell as in [Install the cluster](install-cluster.md#set-up-the-shell).
 - Avoid 00:30 to 06:00, when the nightly backups run.
 
+## Rehearse without replacing live data
+
+Restore to a separate empty claim rather than to the live claim. Check space
+for the claim, snapshot and mover cache, and use the mover settings from the
+app's `backup.yaml`. Compare the restic snapshot ID saved by the backup mover
+with the ID read by the restore mover: `restoreAsOf` alone does not prove which
+snapshot was restored. A local storage snapshot does not prove off-site recovery.
+
 ## Restore a volume
 
 1. List the volumes that have backups:

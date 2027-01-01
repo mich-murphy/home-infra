@@ -106,13 +106,6 @@ if ! check_config "${repo_root}/terraform" >"${tmp_dir}/violations"; then
   failed=1
 fi
 
-for template in "${repo_root}"/terraform/*.tftpl; do
-  if ! check_vendor_data_template "${template}" >"${tmp_dir}/template-violations"; then
-    sed 's/^/ERROR: /' "${tmp_dir}/template-violations" >&2
-    failed=1
-  fi
-done
-
 for script in "${repo_root}"/terraform/scripts/build-*-template.sh; do
   for option in --nameserver --searchdomain; do
     if ! grep -q -- "${option} " "${script}"; then

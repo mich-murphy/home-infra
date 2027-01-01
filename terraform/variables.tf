@@ -1,9 +1,3 @@
-variable "docker_host_ssh_public_key" {
-  type        = string
-  description = "SSH public key for the ansible user on the docker-host VM."
-  default     = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIP9p7ei2QuEPP+ZgzBBSbwH9TZ7JuvYFiMNWMX+guPEq"
-}
-
 variable "proxmox_host" {
   type        = string
   description = "Proxmox API and SSH host; defaults to its Tailscale MagicDNS name."
@@ -19,12 +13,6 @@ variable "unifi_ssh_public_key" {
 variable "truenas_macaddr" {
   type        = string
   description = "Pinned TrueNAS VM NIC MAC address. Provide via TF_VAR_truenas_macaddr in the ignored root .envrc."
-  sensitive   = true
-}
-
-variable "docker_host_macaddr" {
-  type        = string
-  description = "Pinned docker-host VM NIC MAC address. Provide via TF_VAR_docker_host_macaddr in the ignored root .envrc."
   sensitive   = true
 }
 

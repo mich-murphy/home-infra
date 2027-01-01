@@ -35,10 +35,8 @@ routeros_admin_station: 10.77.1.241
 routeros_ipmi_host: "{{ network.mgmt.ipmi }}"
 routeros_unifi_ctrl: "{{ network.mgmt.unifi_controller }}"
 routeros_truenas_host: "{{ network.infrastructure.truenas }}"
-routeros_docker_host_srv_ip: "{{ network.infrastructure.docker_host }}"
 routeros_qbittorrent_peer_port: 25565
 routeros_qbittorrent_peer_vip: 10.77.80.40
-routeros_qbittorrent_peer_target: "{{ routeros_qbittorrent_peer_vip if (routeros_enable_cluster_gateways | default(false) | bool) else routeros_docker_host_srv_ip }}"
 routeros_tailscale_port: 41641
 routeros_qbittorrent_peer_protocols:
   - tcp
@@ -94,13 +92,6 @@ routeros_wan_egress_subnets: >-
 
 routeros_default_dns: "{{ network.mgmt.gateway }}"
 
-routeros_docker_app_names:
-  - beszel
-  - pocket-id
-  - portainer
-  - traefik
-  - truenas
-
 routeros_enable_cluster_gateways: true
 
 routeros_gateway_apps:
@@ -143,7 +134,6 @@ routeros_mgmt_reservations: []
 
 routeros_srv_reservations:
   - { name: truenas, mac: "{{ routeros_truenas_mac }}", ip: "{{ routeros_truenas_host }}" }
-  - { name: docker-host, mac: "{{ routeros_docker_host_mac }}", ip: "{{ routeros_docker_host_srv_ip }}" }
   - { name: talos, mac: "{{ network.infrastructure.talos_mac }}", ip: "{{ network.infrastructure.talos }}" }
 
 routeros_enable_dmz: true

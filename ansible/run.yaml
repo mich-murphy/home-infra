@@ -1,14 +1,4 @@
 ---
-- name: configure docker hosts
-  hosts: docker
-  become: true
-  vars_files:
-    - "../network/inventory.yaml"
-    - "group_vars/secrets.yaml"
-  roles:
-    - common
-    - docker-host
-
 - name: configure unifi controller
   hosts: unifi
   become: true

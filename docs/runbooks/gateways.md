@@ -12,13 +12,10 @@ it doesn't see which gateway address a request used.
 ## Turn the gateways on
 
 1. Export the router's configuration, and keep the OOB port free for recovery.
-1. Apply the router role with `routeros_enable_cluster_gateways` off. This replaces the
-   `*.local.elmurphy.com` wildcard with one record per Docker app and adds the drop rules.
-   Check that every Docker app name still resolves on the main Wi-Fi.
-1. Merge the gateways. They stay closed, because Talos blocks ports 80 and 443 and the
-   router has no routes to them. Check that all three Gateways are `Programmed`, the
-   certificate is `Ready`, and no gateway Service has a node port.
-1. Turn on `routeros_enable_cluster_gateways` and apply the router role again.
+1. Confirm the three Gateways are `Programmed`, the certificate is `Ready`,
+   and no gateway Service has a node port.
+1. Apply the router role with `routeros_enable_cluster_gateways` enabled to
+   install the routes, DNS records and firewall rules.
 1. Apply `talos/firewall.patch.yaml`, and then run the checks below.
 
 ## Check who can reach what
@@ -40,6 +37,14 @@ needs to be running: a gateway answers an unknown name with a valid certificate 
    `NotAllowedByListeners`, and then delete it.
 1. From an ordinary pod, try TrueNAS and both cluster APIs. Expect no answer.
 1. From the same pod, ask each gateway for one of its apps over HTTPS. Expect 403.
+
+### qBittorrent peers
+
+The qBittorrent web route is separate from the peer listener. With the gateways
+on, the router forwards WAN TCP and UDP port 25565 to the peer VIP at
+`10.77.80.40` through Talos and drops other forwarded traffic to that VIP.
+After a router or node change, check both transports from outside the LAN and
+confirm that the web UI port is not reachable through the peer address.
 
 ## Away from home
 
@@ -114,6 +119,6 @@ certificate's name isn't `localhost`, change `hostname` in the `BackendTLSPolicy
 ## Undo
 
 1. Remove the `lan-gateways` rule from Talos. This closes every gateway.
-1. Apply the router role with the flag off. It removes the routes and permits, and keeps
-   the drop rules.
+1. Apply the router role with the flag off. It removes the gateway DNS records, routes and permits, and the qBittorrent WAN peer forwards.
+   The gateway address drops remain.
 1. Remove the gateways from Git, and then the base policies.

@@ -17,11 +17,8 @@ UniFi. The following table shows what each configuration directory manages:
 - Make sure that your computer can reach the Proxmox host. Terraform uses its
   Tailscale name, `proxmox`, by default. To use another address, set
   `TF_VAR_proxmox_host`.
-- If you're creating `docker-host`, put a valid Tailscale auth key in the
-  1Password item that holds the Proxmox credentials.
-- Export the pinned MAC addresses as `TF_VAR_truenas_macaddr` and
-  `TF_VAR_docker_host_macaddr`. To load them automatically, set them in the root
-  `.envrc`, which Git ignores, and use direnv.
+- Export the pinned TrueNAS MAC address as `TF_VAR_truenas_macaddr`. To load
+  it automatically, set it in the root `.envrc`, which Git ignores, and use direnv.
 - If the homelab already exists, keep its Terraform state. Without the state,
   Terraform tries to create everything again.
 - Before you change a guest's cloud-init settings, read
@@ -62,9 +59,9 @@ table lists the VMs:
 | VM | ID | Network | Purpose |
 | --- | --- | --- | --- |
 | `truenas` | 101 | SRV | NFS shares |
-| `docker-host` | 102 | SRV | Compose stacks behind Traefik, on Ubuntu 24.04 |
 | `unifi-controller` | 111 | MGMT | UniFi OS Server, stopped by default |
 
 VM 111 has `on_boot = false` and `started = false`. This isn't drift.
 
+OpenTofu manages the Talos VM separately; see [Install the cluster](runbooks/install-cluster.md).
 For the server itself, see [Proxmox host](proxmox-host.md).
