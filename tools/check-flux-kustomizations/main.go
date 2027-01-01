@@ -2,7 +2,7 @@ package main
 
 import (
 	"bytes"
-	"errors"
+	"cmp"
 	"flag"
 	"fmt"
 	"io"
@@ -11,7 +11,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 
 	"cel.dev/cel-go/cel"
@@ -24,45 +23,6 @@ const (
 	celFix                  = "fix the CEL expression so Flux can parse it (for example, has() requires a field selection such as has(status.conditions))"
 	classSelfWaitFix        = "drop that health check, or move the referenced objects to an earlier step"
 )
-
-type healthCheckExpr struct {
-	APIVersion     string
-	Kind           string
-	Current        string
-	CurrentSet     bool
-	CurrentLine    int
-	Failed         string
-	FailedLine     int
-	InProgress     string
-	InProgressLine int
-	Line           int
-}
-
-type fluxKustomization struct {
-	File             string
-	Line             int
-	Name             string
-	Namespace        string
-	Path             string
-	Wait             *bool
-	HasHealthChecks  bool
-	HealthCheckExprs []healthCheckExpr
-}
-
-type k8sObject struct {
-	APIVersion string
-	Kind       string
-	Name       string
-	Namespace  string
-	Raw        map[string]any
-}
-
-type parametersRef struct {
-	Group     string
-	Kind      string
-	Name      string
-	Namespace string
-}
 
 func newFluxCELEnv() (*cel.Env, error) {
 	return cel.NewEnv(
@@ -77,481 +37,207 @@ func newFluxCELEnv() (*cel.Env, error) {
 	)
 }
 
-func mappingLookup(node *yaml.Node, key string) *yaml.Node {
-	if node == nil || node.Kind != yaml.MappingNode {
-		return nil
-	}
-	for i := 0; i+1 < len(node.Content); i += 2 {
-		if node.Content[i].Value == key {
-			return node.Content[i+1]
+type object struct {
+	APIVersion string `yaml:"apiVersion"`
+	Kind       string
+	Metadata   struct{ Name, Namespace string }
+	Spec       yaml.Node
+	raw        *yaml.Node
+}
+
+type fluxSpec struct {
+	Path             string
+	Wait             *bool
+	HealthChecks     []yaml.Node `yaml:"healthChecks"`
+	HealthCheckExprs []struct {
+		APIVersion      string `yaml:"apiVersion"`
+		Kind            string
+		Current, Failed yaml.Node
+		InProgress      yaml.Node `yaml:"inProgress"`
+	} `yaml:"healthCheckExprs"`
+}
+
+type reference struct {
+	Group, Kind, Name, Namespace string
+	APIGroup                     string `yaml:"apiGroup"`
+}
+
+func decode(data []byte) ([]object, error) {
+	d := yaml.NewDecoder(bytes.NewReader(data))
+	var objects []object
+	for {
+		var node yaml.Node
+		if err := d.Decode(&node); err == io.EOF {
+			return objects, nil
+		} else if err != nil {
+			return nil, err
 		}
-	}
-	return nil
-}
-
-func stringValue(node *yaml.Node) string {
-	if node == nil || node.Kind != yaml.ScalarNode {
-		return ""
-	}
-	return node.Value
-}
-
-func boolPtr(node *yaml.Node) *bool {
-	if node == nil || node.Kind != yaml.ScalarNode {
-		return nil
-	}
-	var val bool
-	if err := node.Decode(&val); err != nil {
-		return nil
-	}
-	return &val
-}
-
-func parseHealthCheckExprs(node *yaml.Node) []healthCheckExpr {
-	if node == nil || node.Kind != yaml.SequenceNode {
-		return nil
-	}
-	exprs := make([]healthCheckExpr, 0, len(node.Content))
-	for _, item := range node.Content {
-		if item.Kind != yaml.MappingNode {
+		if len(node.Content) == 0 || node.Content[0].Kind != yaml.MappingNode {
 			continue
 		}
-		entry := healthCheckExpr{
-			APIVersion: stringValue(mappingLookup(item, "apiVersion")),
-			Kind:       stringValue(mappingLookup(item, "kind")),
-			Line:       item.Line,
+		var o object
+		if err := node.Decode(&o); err != nil {
+			return nil, err
 		}
-		if cur := mappingLookup(item, "current"); cur != nil {
-			entry.Current = stringValue(cur)
-			entry.CurrentSet = true
-			entry.CurrentLine = cur.Line
+		o.raw = node.Content[0]
+		objects = append(objects, o)
+	}
+}
+
+func build(dir string) ([]object, error) {
+	cmd := exec.Command("kustomize", "build", dir)
+	cmd.Stderr = os.Stderr
+	buf, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("kustomize build %s failed: %w", dir, err)
+	}
+	return decode(buf)
+}
+
+func references(node *yaml.Node) []reference {
+	var refs []reference
+	for i, n := range node.Content {
+		if node.Kind == yaml.MappingNode && i%2 == 0 {
+			continue
+		}
+		if node.Kind == yaml.MappingNode && node.Content[i-1].Value == "parametersRef" {
+			entries := []*yaml.Node{n}
+			if n.Kind == yaml.SequenceNode {
+				entries = n.Content
+			}
+			for _, item := range entries {
+				var r reference
+				if item.Decode(&r) == nil && r.Kind != "" {
+					refs = append(refs, r)
+				}
+			}
 		} else {
-			entry.CurrentLine = item.Line
-		}
-		if failed := mappingLookup(item, "failed"); failed != nil {
-			entry.Failed = stringValue(failed)
-			entry.FailedLine = failed.Line
-		}
-		if inProgress := mappingLookup(item, "inProgress"); inProgress != nil {
-			entry.InProgress = stringValue(inProgress)
-			entry.InProgressLine = inProgress.Line
-		}
-		exprs = append(exprs, entry)
-	}
-	return exprs
-}
-
-func parseFluxKustomizationsFromFile(relPath string, data []byte) ([]fluxKustomization, error) {
-	dec := yaml.NewDecoder(bytes.NewReader(data))
-	var results []fluxKustomization
-	for {
-		var doc yaml.Node
-		err := dec.Decode(&doc)
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			return nil, fmt.Errorf("%s: failed to parse YAML: %w", relPath, err)
-		}
-		if doc.Kind != yaml.DocumentNode || len(doc.Content) == 0 {
-			continue
-		}
-		root := doc.Content[0]
-		if root.Kind != yaml.MappingNode {
-			continue
-		}
-		apiVersion := stringValue(mappingLookup(root, "apiVersion"))
-		kind := stringValue(mappingLookup(root, "kind"))
-		if kind != "Kustomization" || !strings.HasPrefix(apiVersion, fluxKustomizationPrefix) {
-			continue
-		}
-		meta := mappingLookup(root, "metadata")
-		spec := mappingLookup(root, "spec")
-		name := stringValue(mappingLookup(meta, "name"))
-		if name == "" {
-			name = "<unnamed>"
-		}
-		hcNode := mappingLookup(spec, "healthChecks")
-		ks := fluxKustomization{
-			File:             relPath,
-			Line:             root.Line,
-			Name:             name,
-			Namespace:        stringValue(mappingLookup(meta, "namespace")),
-			Path:             stringValue(mappingLookup(spec, "path")),
-			Wait:             boolPtr(mappingLookup(spec, "wait")),
-			HasHealthChecks:  hcNode != nil && hcNode.Kind == yaml.SequenceNode && len(hcNode.Content) > 0,
-			HealthCheckExprs: parseHealthCheckExprs(mappingLookup(spec, "healthCheckExprs")),
-		}
-		results = append(results, ks)
-	}
-	return results, nil
-}
-
-func collapseWhitespace(s string) string {
-	return strings.Join(strings.Fields(s), " ")
-}
-
-func checkCELExpressions(env *cel.Env, ks fluxKustomization) []string {
-	var violations []string
-	for idx, expr := range ks.HealthCheckExprs {
-		kindLabel := expr.Kind
-		if kindLabel == "" {
-			kindLabel = expr.APIVersion
-		}
-		type fieldCheck struct {
-			name     string
-			value    string
-			line     int
-			required bool
-		}
-		fields := []fieldCheck{
-			{name: "current", value: expr.Current, line: expr.CurrentLine, required: true},
-			{name: "failed", value: expr.Failed, line: expr.FailedLine, required: false},
-			{name: "inProgress", value: expr.InProgress, line: expr.InProgressLine, required: false},
-		}
-		for _, field := range fields {
-			if !field.required && field.value == "" {
-				continue
-			}
-			line := field.line
-			if line == 0 {
-				line = expr.Line
-			}
-			if strings.TrimSpace(field.value) == "" {
-				violations = append(violations, fmt.Sprintf(
-					"%s:%d: Kustomization '%s' healthCheckExprs[%d].%s (%s) has empty CEL expression; %s",
-					ks.File, line, ks.Name, idx, field.name, kindLabel, celFix,
-				))
-				continue
-			}
-			_, iss := env.Parse(field.value)
-			if iss != nil && iss.Err() != nil {
-				violations = append(violations, fmt.Sprintf(
-					"%s:%d: Kustomization '%s' healthCheckExprs[%d].%s (%s) has invalid CEL (%s); %s",
-					ks.File, line, ks.Name, idx, field.name, kindLabel, collapseWhitespace(iss.Err().Error()), celFix,
-				))
-			}
-		}
-	}
-	return violations
-}
-
-func resolveSpecPath(repoRoot string, specPath string) (string, error) {
-	trimmed := strings.TrimPrefix(strings.TrimSpace(specPath), "/")
-	cleaned := filepath.Clean(trimmed)
-	target := filepath.Join(repoRoot, cleaned)
-	rel, err := filepath.Rel(repoRoot, target)
-	if err != nil {
-		return "", err
-	}
-	if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return "", fmt.Errorf("spec.path %q escapes repository root", specPath)
-	}
-	return target, nil
-}
-
-func renderKustomize(targetDir string) ([]byte, error) {
-	cmd := exec.Command("kustomize", "build", targetDir)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		msg := strings.TrimSpace(stderr.String())
-		if msg == "" {
-			msg = err.Error()
-		}
-		return nil, fmt.Errorf("kustomize build %s failed: %s", targetDir, collapseWhitespace(msg))
-	}
-
-	return stdout.Bytes(), nil
-}
-
-func buildKustomizeResources(targetDir string) ([]k8sObject, error) {
-	data, err := renderKustomize(targetDir)
-	if err != nil {
-		return nil, err
-	}
-	dec := yaml.NewDecoder(bytes.NewReader(data))
-	var objs []k8sObject
-	for {
-		var raw map[string]any
-		err := dec.Decode(&raw)
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			return nil, fmt.Errorf("failed to parse kustomize output for %s: %w", targetDir, err)
-		}
-		if len(raw) == 0 {
-			continue
-		}
-		objs = append(objs, decodeK8sObject(raw))
-	}
-	return objs, nil
-}
-
-func decodeK8sObject(raw map[string]any) k8sObject {
-	obj := k8sObject{
-		APIVersion: mapString(raw, "apiVersion"),
-		Kind:       mapString(raw, "kind"),
-		Raw:        raw,
-	}
-	if meta, ok := raw["metadata"].(map[string]any); ok {
-		obj.Name = mapString(meta, "name")
-		obj.Namespace = mapString(meta, "namespace")
-	}
-	return obj
-}
-
-func mapString(m map[string]any, key string) string {
-	if v, ok := m[key].(string); ok {
-		return v
-	}
-	return ""
-}
-
-func extractParametersRefs(value any) []parametersRef {
-	var refs []parametersRef
-	switch typed := value.(type) {
-	case map[string]any:
-		for k, v := range typed {
-			if k == "parametersRef" {
-				refs = append(refs, decodeParametersRefValue(v)...)
-				continue
-			}
-			refs = append(refs, extractParametersRefs(v)...)
-		}
-	case []any:
-		for _, elem := range typed {
-			refs = append(refs, extractParametersRefs(elem)...)
+			refs = append(refs, references(n)...)
 		}
 	}
 	return refs
 }
 
-func decodeParametersRefValue(value any) []parametersRef {
-	switch typed := value.(type) {
-	case map[string]any:
-		if ref, ok := decodeSingleParametersRef(typed); ok {
-			return []parametersRef{ref}
-		}
-	case []any:
-		var refs []parametersRef
-		for _, elem := range typed {
-			if m, ok := elem.(map[string]any); ok {
-				if ref, ok := decodeSingleParametersRef(m); ok {
-					refs = append(refs, ref)
-				}
-			}
-		}
-		return refs
-	}
-	return nil
-}
-
-func decodeSingleParametersRef(m map[string]any) (parametersRef, bool) {
-	kind := mapString(m, "kind")
-	if kind == "" {
-		return parametersRef{}, false
-	}
-	group := mapString(m, "group")
-	if group == "" {
-		group = mapString(m, "apiGroup")
-	}
-	return parametersRef{
-		Group:     group,
-		Kind:      kind,
-		Name:      mapString(m, "name"),
-		Namespace: mapString(m, "namespace"),
-	}, true
-}
-
-func apiGroup(apiVersion string) string {
-	if group, _, ok := strings.Cut(apiVersion, "/"); ok {
-		return group
-	}
-	return ""
-}
-
-func isFirstPhaseKind(kind string) bool {
-	return kind == "Namespace" ||
-		kind == "CustomResourceDefinition" ||
-		strings.HasSuffix(kind, "Class")
-}
-
-func refMatchesObject(cls k8sObject, ref parametersRef, target k8sObject) bool {
-	if target.Kind != ref.Kind {
+func (r reference) matches(class, target object) bool {
+	if target.Kind != r.Kind || target.Kind == "Namespace" || target.Kind == "CustomResourceDefinition" || strings.HasSuffix(target.Kind, "Class") {
 		return false
 	}
-	if apiGroup(target.APIVersion) != ref.Group {
-		return false
+	group, _, ok := strings.Cut(target.APIVersion, "/")
+	if !ok {
+		group = ""
 	}
-	if ref.Name != "" && target.Name != ref.Name {
-		return false
-	}
-	if ref.Namespace != "" {
-		return target.Namespace == ref.Namespace
-	}
-	if cls.Namespace != "" {
-		return target.Namespace == cls.Namespace
-	}
-	return target.Namespace == ""
+	return group == cmp.Or(r.Group, r.APIGroup) && (r.Name == "" || r.Name == target.Metadata.Name) &&
+		target.Metadata.Namespace == cmp.Or(r.Namespace, class.Metadata.Namespace)
 }
 
-func formatObjectRef(obj k8sObject) string {
-	if obj.Namespace != "" {
-		return fmt.Sprintf("%s %s/%s", obj.Kind, obj.Namespace, obj.Name)
+func check(env *cel.Env, root, file string, o object) []string {
+	var spec fluxSpec
+	if err := o.Spec.Decode(&spec); err != nil {
+		return []string{fmt.Sprintf("%s: %v", file, err)}
 	}
-	return fmt.Sprintf("%s %s", obj.Kind, obj.Name)
-}
-
-func checkClassSelfWait(repoRoot string, ks fluxKustomization) []string {
-	if ks.Wait != nil && !*ks.Wait && !ks.HasHealthChecks {
-		return nil
-	}
-	var classExprs []healthCheckExpr
-	for _, expr := range ks.HealthCheckExprs {
-		if strings.HasSuffix(expr.Kind, "Class") {
-			classExprs = append(classExprs, expr)
-		}
-	}
-	if len(classExprs) == 0 || strings.TrimSpace(ks.Path) == "" {
-		return nil
-	}
-
-	targetDir, err := resolveSpecPath(repoRoot, ks.Path)
-	if err != nil {
-		return []string{fmt.Sprintf(
-			"%s:%d: Kustomization '%s' has invalid spec.path '%s': %s",
-			ks.File, ks.Line, ks.Name, ks.Path, err.Error(),
-		)}
-	}
-
-	objs, err := buildKustomizeResources(targetDir)
-	if err != nil {
-		return []string{fmt.Sprintf(
-			"%s:%d: Kustomization '%s' waits on class health checks but %s",
-			ks.File, ks.Line, ks.Name, err.Error(),
-		)}
-	}
-
-	var violations []string
-	for _, expr := range classExprs {
-		var matches []string
-		seen := make(map[string]struct{})
-		for _, cls := range objs {
-			if cls.Kind != expr.Kind {
+	var issues []string
+	var objects []object
+	for i, expr := range spec.HealthCheckExprs {
+		for _, field := range []struct {
+			name string
+			node yaml.Node
+		}{
+			{"current", expr.Current}, {"failed", expr.Failed}, {"inProgress", expr.InProgress},
+		} {
+			if field.node.Kind == 0 && field.name != "current" {
 				continue
 			}
-			if expr.APIVersion != "" && cls.APIVersion != expr.APIVersion {
+			_, diagnostic := env.Parse(field.node.Value)
+			if diagnostic != nil && diagnostic.Err() != nil {
+				err := diagnostic.Err()
+				issues = append(issues, fmt.Sprintf("%s:%d: Kustomization %s healthCheckExprs[%d].%s (%s) invalid CEL: %v; %s", file, cmp.Or(field.node.Line, o.Spec.Line), o.Metadata.Name, i, field.name, expr.Kind, err, celFix))
+			}
+		}
+		if !strings.HasSuffix(expr.Kind, "Class") || spec.Path == "" || (spec.Wait != nil && !*spec.Wait && len(spec.HealthChecks) == 0) {
+			continue
+		}
+		if objects == nil {
+			dir := strings.TrimPrefix(strings.TrimSpace(spec.Path), "/")
+			if !filepath.IsLocal(dir) {
+				return append(issues, fmt.Sprintf("%s: spec.path %q escapes repository root", file, spec.Path))
+			}
+			var err error
+			objects, err = build(filepath.Join(root, dir))
+			if err != nil {
+				return append(issues, fmt.Sprintf("%s: %v", file, err))
+			}
+		}
+		for _, class := range objects {
+			if class.Kind != expr.Kind || (expr.APIVersion != "" && class.APIVersion != expr.APIVersion) {
 				continue
 			}
-			for _, ref := range extractParametersRefs(cls.Raw) {
-				for _, target := range objs {
-					if isFirstPhaseKind(target.Kind) {
-						continue
-					}
-					if refMatchesObject(cls, ref, target) {
-						pair := fmt.Sprintf("%s -> %s", cls.Name, formatObjectRef(target))
-						if _, ok := seen[pair]; !ok {
-							seen[pair] = struct{}{}
-							matches = append(matches, pair)
-						}
+			for _, ref := range references(class.raw) {
+				for _, target := range objects {
+					if ref.matches(class, target) {
+						issues = append(issues, fmt.Sprintf("%s:%d: Kustomization %s waits on %s %s before %s %s; %s", file, expr.Current.Line, o.Metadata.Name, class.Kind, class.Metadata.Name, target.Kind, filepath.ToSlash(filepath.Join(target.Metadata.Namespace, target.Metadata.Name)), classSelfWaitFix))
 					}
 				}
 			}
 		}
-		if len(matches) > 0 {
-			sort.Strings(matches)
-			violations = append(violations, fmt.Sprintf(
-				"%s:%d: Kustomization '%s' healthCheckExprs waits on %s, which Flux applies before its parametersRef targets in '%s' (%s); %s",
-				ks.File, expr.Line, ks.Name, expr.Kind, ks.Path, strings.Join(matches, ", "), classSelfWaitFix,
-			))
-		}
 	}
-	return violations
+	return issues
 }
 
-func checkRepo(repoRoot string) ([]string, error) {
-	absRoot, err := filepath.Abs(repoRoot)
+func checkRepo(root string) ([]string, error) {
+	env, err := newFluxCELEnv()
 	if err != nil {
 		return nil, err
 	}
-	kubeDir := filepath.Join(absRoot, "kubernetes")
-	info, err := os.Stat(kubeDir)
-	if err != nil || !info.IsDir() {
-		return nil, fmt.Errorf("kubernetes directory not found under %s", absRoot)
-	}
-
-	env, err := newFluxCELEnv()
-	if err != nil {
-		return nil, fmt.Errorf("failed to initialize CEL environment: %w", err)
-	}
-
-	var yamlFiles []string
-	err = filepath.WalkDir(kubeDir, func(path string, d fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
+	const home = "kubernetes/clusters/home/"
+	var problems, declared, rendered []string
+	var hasRoot bool
+	err = fs.WalkDir(os.DirFS(root), "kubernetes", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
 		}
-		if d.IsDir() {
+		ext := strings.ToLower(filepath.Ext(path))
+		if entry.IsDir() || (ext != ".yaml" && ext != ".yml") {
 			return nil
 		}
-		extLower := strings.ToLower(filepath.Ext(d.Name()))
-		if extLower == ".yaml" || extLower == ".yml" {
-			yamlFiles = append(yamlFiles, path)
+		var objects []object
+		isRoot := path == home+"kustomization.yaml"
+		if isRoot {
+			hasRoot = true
+			objects, err = build(filepath.Join(root, home))
+			path += " (rendered)"
+		} else {
+			data, readErr := os.ReadFile(filepath.Join(root, path))
+			if readErr != nil {
+				return readErr
+			}
+			objects, err = decode(data)
+		}
+		if err != nil {
+			return fmt.Errorf("%s: %w", path, err)
+		}
+		for _, o := range objects {
+			if o.Kind != "Kustomization" || !strings.HasPrefix(o.APIVersion, fluxKustomizationPrefix) {
+				continue
+			}
+			id := o.Metadata.Namespace + "/" + o.Metadata.Name
+			if isRoot {
+				rendered = append(rendered, id)
+			} else if strings.HasPrefix(path, home) {
+				declared = append(declared, id)
+			}
+			problems = append(problems, check(env, root, path, o)...)
 		}
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	sort.Strings(yamlFiles)
-
-	const home = "kubernetes/clusters/home/"
-	var declared, rendered []string
-	var violations []string
-	var explicitRoot bool
-	for _, fullPath := range yamlFiles {
-		relPath, err := filepath.Rel(absRoot, fullPath)
-		if err != nil {
-			return nil, err
-		}
-		relPosix := filepath.ToSlash(relPath)
-		var data []byte
-		isRoot := relPosix == home+"kustomization.yaml"
-		if isRoot {
-			explicitRoot = true
-			data, err = renderKustomize(filepath.Dir(fullPath))
-			relPosix += " (rendered)"
-		} else {
-			data, err = os.ReadFile(fullPath)
-		}
-		if err != nil {
-			return nil, err
-		}
-		kustomizations, err := parseFluxKustomizationsFromFile(relPosix, data)
-		if err != nil {
-			violations = append(violations, err.Error())
-			continue
-		}
-		for _, ks := range kustomizations {
-			if isRoot {
-				rendered = append(rendered, ks.Namespace+"/"+ks.Name)
-			} else if strings.HasPrefix(relPosix, home) {
-				declared = append(declared, ks.Namespace+"/"+ks.Name)
-			}
-			violations = append(violations, checkCELExpressions(env, ks)...)
-			violations = append(violations, checkClassSelfWait(absRoot, ks)...)
-		}
+	slices.Sort(declared)
+	slices.Sort(rendered)
+	if hasRoot && !slices.Equal(declared, rendered) {
+		problems = append(problems, fmt.Sprintf("%s: Flux Kustomizations differ: declared %v, rendered %v", home, declared, rendered))
 	}
-	if explicitRoot {
-		sort.Strings(declared)
-		sort.Strings(rendered)
-		if !slices.Equal(declared, rendered) {
-			violations = append(violations, fmt.Sprintf("%s: Flux Kustomizations differ: declared %v, rendered %v", home, declared, rendered))
-		}
-	}
-	return violations, nil
+	return problems, nil
 }
 
 func writeFixtureFiles(root string, files map[string]string) error {
