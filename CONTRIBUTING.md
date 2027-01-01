@@ -316,11 +316,12 @@ Before you run the `routeros` play, follow
 [Prepare the router](#prepare-the-router). A
 mistake can lock you out of the router.
 
-1. From the repository root, install the required collections:
+1. Install the pinned collections. Ansible ignores copies bundled with Python
+   so the linter and playbooks use the same modules.
 
    ```sh
    cd ansible
-   ansible-galaxy install -r requirements.yaml
+   ansible-galaxy collection install -r requirements.yaml
    ```
 
 1. Run the play for one host:
