@@ -114,8 +114,8 @@ resource "unifi_wlan" "gst" {
 
 locals {
   access_points = {
-    front = { mac = "74:f9:2c:7c:f9:30", name = "Front AP (ether8)", ng = "1", na = "149", six = "37" }
-    rear  = { mac = "74:f9:2c:42:04:dc", name = "Rear AP (ether4)", ng = "6", na = "100", six = "69" }
+    front = { mac = local.network.access_points.front.mac, name = "Front AP (ether8)", ng = "1", na = "149", six = "37" }
+    rear  = { mac = local.network.access_points.rear.mac, name = "Rear AP (ether4)", ng = "6", na = "100", six = "69" }
   }
 }
 

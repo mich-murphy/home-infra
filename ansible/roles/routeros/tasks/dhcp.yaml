@@ -42,6 +42,7 @@
     query: ".id name interface WHERE interface == {{ routeros_bridge }}"
   register: _mgmt_dhcp
   check_mode: false
+  tags: [mgmt-reservations]
 
 - name: Set the MGMT DHCP lease time
   community.routeros.api_modify:
@@ -54,6 +55,7 @@
   when: _mgmt_dhcp.msg | select('mapping') | list | length > 0
 
 - name: Static DHCP reservations for critical infra (MGMT)
+  tags: [mgmt-reservations]
   community.routeros.api_modify:
     path: ip dhcp-server lease
     handle_absent_entries: remove

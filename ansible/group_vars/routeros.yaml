@@ -130,7 +130,10 @@ routeros_mgmt_interface_list: MGMT
 routeros_mgmt_interfaces: "{{ [routeros_bridge, routeros_oob_port] + routeros_ap_ports }}"
 
 routeros_dhcp_lease_time: 1d
-routeros_mgmt_reservations: []
+routeros_mgmt_reservations:
+  - { name: admin, mac: "{{ routeros_admin_mac }}", ip: "{{ routeros_admin_station }}" }
+  - { name: front-ap, mac: "{{ network.access_points.front.mac | upper }}", ip: "{{ network.access_points.front.ip }}" }
+  - { name: rear-ap, mac: "{{ network.access_points.rear.mac | upper }}", ip: "{{ network.access_points.rear.ip }}" }
 
 routeros_srv_reservations:
   - { name: truenas, mac: "{{ routeros_truenas_mac }}", ip: "{{ routeros_truenas_host }}" }
