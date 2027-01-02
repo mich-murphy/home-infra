@@ -28,7 +28,6 @@
       "description": "Never automerge major or minor updates to high-risk infrastructure; PRs are still raised automatically. Digest and patch updates can still automerge under the general rule below",
       "matchPackageNames": [
         "/^ghcr\\.io\\/immich-app\\//",
-        "/^hashicorp\\/terraform$/",
         "/^local$/",
         "/^miniflux\\/miniflux$/",
         "/^onepassword$/",
@@ -157,7 +156,7 @@
       "dependencyDashboardApproval": true
     },
     {
-      "description": "Merging a cluster change deploys it, so a person merges every one",
+      "description": "Require a person to merge cluster changes and review OpenTofu changes before operators apply them",
       "matchFileNames": ["kubernetes/**", "talos/**", "tofu/**"],
       "automerge": false
     }

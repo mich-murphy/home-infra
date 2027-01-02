@@ -1,6 +1,6 @@
 languageGlobs:
   yaml: ["**/.ansible-lint"]
-  hcl: ["**/*.tf", "**/*.tftest.hcl"]
+  hcl: ["**/*.tf", "**/*.tftest.hcl", "**/*.tofutest.hcl"]
 ruleDirs:
   - rules
 testConfigs:

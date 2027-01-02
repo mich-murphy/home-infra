@@ -3,10 +3,10 @@
 Merging into `main` changes the running cluster. Review the [deployment
 order](kubernetes/clusters/home/), describe how to verify and roll back
 the change, and call out any data migration, downtime or manual steps.
-Terraform, OpenTofu and Ansible changes require a separate operator action.
+OpenTofu and Ansible changes require a separate operator action.
 
 - [Checks and CI](#checks-and-ci)
-- [Proxmox host](#proxmox-host) · [Cloud templates](#proxmox-cloud-templates) · [Terraform](#run-terraform)
+- [Proxmox host](#proxmox-host) · [Cloud templates](#proxmox-cloud-templates) · [OpenTofu](#run-opentofu)
 - [Ansible](#run-ansible) · [RouterOS](#routeros-role) · [TrueNAS](#truenas-storage)
 - [Media metadata](#media-metadata) · [Recyclarr](#recyclarr)
 - [Cluster installation, access and recovery](README.md#install-the-cluster)
@@ -58,10 +58,10 @@ Terraform, OpenTofu and Ansible changes require a separate operator action.
 
 ## Checks and CI
 
-Ansible, Comments, Kubernetes and Terraform run on every pull request to `main`.
-Require their job checks in the branch ruleset. Do not add workflow path
-filters to required checks: a skipped workflow leaves the check pending.
-Other workflows may still filter by path.
+Ansible, Comments, Kubernetes and the OpenTofu checks run on every pull request
+to `main`. The OpenTofu workflow keeps the required `terraform / terraform`
+check name until the branch ruleset changes. Do not add workflow path filters to required checks: a skipped workflow
+leaves the check pending. Other workflows may still filter by path.
 
 To run the local hooks on every file, install
 [prek](https://prek.j178.dev/) 0.6.2 or later, and then run `prek run --all-files` from the
@@ -83,20 +83,35 @@ checks app containers and routes, and tests Prometheus alerts. Schema checks
 skip CRD definitions, not instances. This cannot test upgrades, admission,
 data restores, connectivity or the live tailnet policy.
 
-After `terraform init -backend=false -lockfile=readonly` in `terraform/`,
-run `terraform test`. The UniFi plan test mocks both providers. It checks
-the configured resolver against the management gateway without contacting
-Proxmox or 1Password.
+Run the OpenTofu checks from the repository root in a clean checkout without
+operational state or credentials:
+
+```sh
+nix shell .#opentofu --command bash -euo pipefail <<'SCRIPT'
+tofu fmt -check -recursive tofu
+for root in tofu/proxmox tofu/network tofu/talos; do
+  tofu -chdir="$root" init -backend=false -input=false -lockfile=readonly
+  tofu -chdir="$root" validate
+  tofu -chdir="$root" test
+done
+SCRIPT
+nix shell .#shellcheck -c shellcheck tofu/proxmox/scripts/*.sh
+```
+
+The mocked plans check the UniFi VM's resolver and the Talos app disk without
+contacting Proxmox or 1Password. The UniFi network root has no mocked plan test:
+[OpenTofu 1.13.14 does not support imports in mocked tests](https://github.com/opentofu/opentofu/blob/v1.13.14/internal/tofu/provider_for_test_framework.go#L166-L168).
+Its declarative imports are still part of the configuration checked by `validate`.
 
 ## Proxmox host
 
 No infrastructure code manages the Proxmox host. Apply these settings by hand,
-and reapply them after a reinstall. Terraform and OpenTofu manage the guests.
+and reapply them after a reinstall. OpenTofu manages the guests.
 
 ### Access
 
 - SSH accepts public keys only.
-- Terraform provisions the guests through its own dedicated account. The
+- OpenTofu provisions the guests through its own dedicated account. The
   credentials are in 1Password.
 - Generate the `en_AU.UTF-8` locale so that PVE tools don't print Perl locale
   warnings.
@@ -165,7 +180,7 @@ Before you run `ifreload -a`, preview it with `ifreload -a -s` and
 
 ### Build the Ubuntu template for UniFi
 
-Run `terraform/scripts/build-ubuntu-template.sh` as root on the Proxmox host.
+Run `tofu/proxmox/scripts/build-ubuntu-template.sh` as root on the Proxmox host.
 It needs the `local` and `local-zfs` storage. Run it without variables to print
 its usage.
 
@@ -187,7 +202,7 @@ from the host's `/etc/resolv.conf`. Tailscale owns that file, so the guest gets
 MagicDNS, which fails for public names on the guest's physical interface.
 
 The UniFi VM sets both values from `local.guest_dns` in
-`terraform/main.tf`: the router, `10.77.1.1`, and `home.arpa`.
+`tofu/proxmox/main.tf`: the router, `10.77.1.1`, and `home.arpa`.
 The cloud-init rule requires the shared DNS settings; the mocked plan
 checks their values. To align older templates, run this on the Proxmox host:
 
@@ -230,44 +245,90 @@ A trusted cache also keeps the network configuration from the first boot, so
 new DNS or IP settings reach the guest only when you provision it again. If
 the guest's Python minor version changes, cloud-init discards the cache anyway.
 
-## Run Terraform
+## Run OpenTofu
 
-Management TLS verification is currently disabled in the Proxmox and
-UniFi Terraform providers and the RouterOS API configuration. Don't treat
-an encrypted connection as proof of the peer's identity. Confirm the
-management path before applying changes. Plan certificate trust for both
-normal management and out-of-band recovery before enforcing it.
+Management TLS verification is currently disabled for the Proxmox guest and
+UniFi network roots and the RouterOS API configuration. Don't treat an
+encrypted connection as proof of the peer's identity. Confirm the management
+path before applying changes. Plan certificate trust for both normal management
+and out-of-band recovery before enforcing it.
 
-Terraform manages the virtual machines (VMs) in Proxmox VE and the networks in
-UniFi. Use separate state for each root.
+Use a separate local `terraform.tfstate` in each OpenTofu root: `tofu/proxmox`,
+`tofu/network`, and `tofu/talos`. State holds secrets. Keep it off Git, use
+`umask 077`, and [verify an encrypted backup](README.md#back-up-and-recover-state)
+after each write.
 
-### Terraform prerequisites
+### OpenTofu prerequisites
 
-- To get Terraform, run `nix develop` from the repository root.
+- To get OpenTofu, run `nix develop` from the repository root.
 - Give the
-  [1Password Terraform provider](https://registry.terraform.io/providers/1Password/onepassword/latest/docs)
+  [1Password provider](https://search.opentofu.org/provider/1password/onepassword/v3.4.1)
   access to the vault that holds the Proxmox and UniFi credentials.
-- Make sure that your computer can reach the Proxmox host. Terraform uses its
+- Make sure that your computer can reach the Proxmox host. OpenTofu uses its
   Tailscale name, `proxmox`, by default. To use another address, set
   `TF_VAR_proxmox_host`.
 - Export the pinned TrueNAS MAC address as `TF_VAR_truenas_macaddr`. To load
   it automatically, set it in the root `.envrc`, which Git ignores, and use direnv.
-- If the homelab already exists, keep its Terraform state. Without the state,
-  Terraform tries to create everything again.
+- If the lab already exists, restore and verify its state **before** planning.
+  Never treat missing state as a new deployment. For pre-cutover state, follow
+  [Migrate existing Terraform state](#migrate-existing-terraform-state) first.
 - Before you change a guest's cloud-init settings, read
   [Proxmox cloud templates](#proxmox-cloud-templates).
 
+### Migrate existing Terraform state
+
+Only two local default-workspace states move. Leave `tofu/talos` alone.
+
+| Previous root | New root | Managed resources |
+| --- | --- | --- |
+| `terraform/` | `tofu/proxmox/` | TrueNAS and UniFi OS Server VMs |
+| `terraform/network/` | `tofu/network/` | UniFi Network |
+
+The [migration guide](https://opentofu.org/docs/v1.13/intro/migration/migration-guide/)
+doesn't certify this exact version pair. Use Terraform 1.15.3 and OpenTofu
+1.13.14 with identical provider versions, inputs and management endpoints.
+
+1. Stop all writers. Verify each authoritative state against the private
+   receipts and encrypted backups: writer, lineage, serial and checksum.
+   Stop for missing, stale or ambiguous state, other backends or workspaces,
+   or unexpected versions. Keep the originals untouched.
+1. Use separate private checkouts of the last reviewed Terraform revision and
+   this revision. With `umask 077`, put verified copies of each state in its
+   matching old and new roots, mode 0600. Clear CLI argument, workspace and
+   data-directory overrides. Don't copy provider directories, lock files,
+   plans or workspace metadata between checkouts.
+1. Run each CLI's `init -input=false -lockfile=readonly` on the copies.
+   Compare `state list`, provider versions and resource identities, including
+   indexed objects. OpenTofu [maps legacy registry addresses in memory](https://github.com/opentofu/opentofu/blob/v1.13.14/internal/tofumigrate/tofumigrate.go).
+   Don't edit state, replace providers, import again or migrate the backend.
+1. In an approved window, compare each CLI's
+   `plan -input=false -refresh=false -detailed-exitcode`, then repeat with
+   refresh enabled. Even a no-refresh plan can contact providers and read
+   secrets. Keep VM 111 off for the Proxmox checks. Start it for UniFi only
+   after the [capacity checks](#memory), use `-parallelism=1` and stop it
+   afterward. Both CLIs must return 0 with no changes. Stop on warnings,
+   drift, imports, moves or errors and resolve them separately.
+1. Confirm all copies and originals remain byte-identical. Get approval
+   before switching writers. Retire the old writers, then [restore each
+   verified state](README.md#back-up-and-recover-state) into its new root.
+   Never overwrite an existing state or apply just to rewrite it.
+
+Before the first write, roll back to the previous checkout and untouched
+state. After a write, don't switch back or overwrite newer state. Stop all
+writers and compare both snapshots with the infrastructure before recovery.
+
 ### Apply the configuration
 
-Terraform state holds secrets. It stays local, and Git ignores it. To keep it
-readable only by you, run Terraform with `umask 077`.
-
-1. Create or update the VMs:
+1. From the repository root, initialize and plan the VM changes:
 
    ```sh
-   (umask 077; cd terraform && terraform init && terraform apply)
+   umask 077
+   tofu -chdir=tofu/proxmox init -input=false -lockfile=readonly
+   tofu -chdir=tofu/proxmox plan
    ```
 
+   Review the plan before applying. If approved, run
+   `tofu -chdir=tofu/proxmox apply` and confirm the plan again at the prompt.
 1. Check that the host has [enough free memory](#memory) and that
    the nightly backup isn't running. Then start VM 111, the UniFi controller.
 1. If the controller isn't installed yet, run the
@@ -275,13 +336,17 @@ readable only by you, run Terraform with `umask 077`.
 1. If the controller is new, restore a backup before you continue. The network
    configuration imports existing networks, WLANs, and access points by ID. It
    also expects adopted access points, and the access point and client groups
-   that `terraform/network/unifi.tf` names.
-1. From the repository root, create or update the UniFi networks:
+   that `tofu/network/unifi.tf` names.
+1. From the repository root, initialize and plan the UniFi network changes:
 
    ```sh
-   (umask 077; cd terraform/network && terraform init && terraform apply -parallelism=1)
+   umask 077
+   tofu -chdir=tofu/network init -input=false -lockfile=readonly
+   tofu -chdir=tofu/network plan -parallelism=1
    ```
 
+   If approved, run `tofu -chdir=tofu/network apply -parallelism=1` and confirm
+   the plan again at the prompt.
 1. [Back up the changed state and export the controller](README.md#back-up-and-recover-state)
    and then stop VM 111.
 
@@ -291,11 +356,13 @@ VM 101 runs TrueNAS with the guest agent disabled. The provider can
 [omit default settings from imported state](https://github.com/bpg/terraform-provider-proxmox/blob/v0.125.2/proxmoxtf/resource/vm/vm.go#L4514-L4521)
 even when Proxmox reports them. Writing them back can
 [require a reboot](https://github.com/bpg/terraform-provider-proxmox/blob/v0.125.2/proxmoxtf/resource/vm/vm.go#L6395-L6425).
-Terraform leaves the block alone and checks that it is absent or disabled
+OpenTofu leaves the block alone and checks that it is absent or disabled
 with the expected defaults. Stop if this check fails. Don't interrupt NFS
 to reconcile an agent setting.
 
-VM 111 has `on_boot = false` and `started = false`. This isn't drift.
+VM 111 has `on_boot = false` and `started = false`. This isn't drift. Its
+existing Proxmox description still says `Terraform`: leave that managed value
+unchanged to avoid a VM update during the tool cutover.
 
 OpenTofu manages the Talos VM separately; see [Install the cluster](README.md#install-the-cluster).
 For the server itself, see [Proxmox host](#proxmox-host).

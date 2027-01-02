@@ -17,11 +17,11 @@ repos:
 
   - repo: local
     hooks:
-      - id: terraform-fmt
-        name: terraform fmt
+      - id: tofu-fmt
+        name: tofu fmt
         language: system
-        entry: nix shell .#terraform-ci --command terraform-ci fmt
-        types: [terraform]
+        entry: nix shell .#opentofu --command tofu fmt
+        files: '\.(tf|(tf|tofu)test\.hcl)$'
         priority: 0
       - id: shellcheck
         name: ShellCheck
@@ -39,7 +39,7 @@ repos:
         name: Infrastructure rules
         language: system
         entry: nix shell .#ast-grep --command ast-grep scan --config config/ast-grep/sgconfig.yml
-        files: '(\.(nix|sh|ya?ml|tf|tftest\.hcl|json)$|^ansible/\.ansible-lint$)'
+        files: '(\.(nix|sh|ya?ml|tf|(tf|tofu)test\.hcl|json)$|^ansible/\.ansible-lint$)'
         exclude: '^ansible/group_vars/secrets\.yaml$'
         require_serial: true
         priority: 10
@@ -92,7 +92,7 @@ repos:
         language: pygrep
         entry: '(?s)^(?=.*--nameserver\s+\S+)(?=.*--searchdomain\s+\S+)'
         args: [--multiline, --negate]
-        files: '^terraform/scripts/build-.*-template\.sh$'
+        files: '^tofu/proxmox/scripts/build-.*-template\.sh$'
         priority: 10
         groups: [policy]
       - id: check-flux-kustomizations
@@ -109,19 +109,27 @@ repos:
         files: '^tools/check-flux-kustomizations/'
         pass_filenames: false
         priority: 10
-      - id: terraform-lock-root
-        name: terraform lock hashes (terraform)
+      - id: tofu-lock-proxmox
+        name: tofu lock hashes (tofu/proxmox)
         language: system
-        entry: nix shell .#terraform-ci --command terraform-ci -chdir=terraform providers lock -platform=linux_amd64 -platform=darwin_arm64
-        files: '^terraform/(versions\.tf|\.terraform\.lock\.hcl)$'
+        entry: nix shell .#opentofu --command tofu -chdir=tofu/proxmox providers lock -platform=linux_amd64 -platform=darwin_arm64
+        files: '^tofu/proxmox/(versions\.tf|\.terraform\.lock\.hcl)$'
         pass_filenames: false
         priority: 5
         stages: [pre-push]
-      - id: terraform-lock-network
-        name: terraform lock hashes (terraform/network)
+      - id: tofu-lock-network
+        name: tofu lock hashes (tofu/network)
         language: system
-        entry: nix shell .#terraform-ci --command terraform-ci -chdir=terraform/network providers lock -platform=linux_amd64 -platform=darwin_arm64
-        files: '^terraform/network/(versions\.tf|\.terraform\.lock\.hcl)$'
+        entry: nix shell .#opentofu --command tofu -chdir=tofu/network providers lock -platform=linux_amd64 -platform=darwin_arm64
+        files: '^tofu/network/(versions\.tf|\.terraform\.lock\.hcl)$'
+        pass_filenames: false
+        priority: 5
+        stages: [pre-push]
+      - id: tofu-lock-talos
+        name: tofu lock hashes (tofu/talos)
+        language: system
+        entry: nix shell .#opentofu --command tofu -chdir=tofu/talos providers lock -platform=linux_amd64 -platform=darwin_arm64
+        files: '^tofu/talos/(main\.tf|\.terraform\.lock\.hcl)$'
         pass_filenames: false
         priority: 5
         stages: [pre-push]

@@ -4,7 +4,7 @@ data "onepassword_item" "proxmox" {
 }
 
 locals {
-  network       = yamldecode(file("${path.module}/../network/inventory.yaml")).network
+  network       = yamldecode(file("${path.module}/../../network/inventory.yaml")).network
   network_vlans = { for vlan in local.network.vlans : vlan.name => vlan }
   proxmox_node  = "proxmox"
   srv_vlan_id   = local.network_vlans.srv.id

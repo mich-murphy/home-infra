@@ -5,8 +5,19 @@ provider "registry.opentofu.org/bpg/proxmox" {
   version     = "0.125.2"
   constraints = "0.125.2"
   hashes = [
+    "h1:4c07CR1ltqOKBjF1rwe2BNMfVrvPORBNcN5jJ7z3lg8=",
+    "h1:5Lfuad9ygCHbkjVMTQdee7KXwGFh4FgW/Nl4GJqQIkk=",
+    "h1:Be4jC+XUaiW06gi+niyT11SEBWHoOGmw3SNV/lfU9t8=",
+    "h1:CJMI+EDKFEewT//QkoCutqQyQ/dVcFrg0TltIGAQ6Cs=",
+    "h1:J5XLuVUBPUHVDVlwLFSD7Zsm9GMgYDbRgZYnmbYKDRU=",
+    "h1:NI3sZqIYrZdFFE+INa38yx5uY8ajP/VUaTMElj7/mMs=",
+    "h1:NmGPLO3PYfwcHDN+eycS6l01tKhY91Ccw6EhVm+sc94=",
+    "h1:W9Q7ckegDC4zBrQXB8XEnEAa0ozw1/yr3S8F4llaseM=",
+    "h1:Wl7POwcnCu1S4oF04QCenYC4CXvdjCh5hWiF/GQ+guU=",
     "h1:j6a/fM3iwyyFEZTl2SnHh2j/zTLsV7OhsLQPtq1PCOY=",
     "h1:vf+AMcb3EZKeaRt98SIH5zlUc/H/pJZPRsv5KLHUF5w=",
+    "h1:x7fbS9PMu3nXsQWpxHzof6BVXOgkOpHl0PJxtAAm2CU=",
+    "h1:xqblytpIORjw54PuXtifVLv41veXSFmKZbezKftiDxo=",
     "zh:100dec41ffaca3388116b17de8555981a17a3019b9b3f76c8d41f84294994aab",
     "zh:20728d6f1456b87a30a9ce3c72b5810306f21c1ca2d53184631f2011ce667695",
     "zh:24f26167eaa265ab73e620975a8c2d8b2369509b0a730ca0797c6036cdba5e44",

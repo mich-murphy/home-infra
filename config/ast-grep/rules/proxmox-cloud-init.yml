@@ -1,6 +1,6 @@
 id: proxmox-cloud-init
 language: hcl
-files: ["terraform/**/*.tf"]
+files: ["tofu/**/*.tf"]
 severity: error
 message: Use guest_dns and static blocks. No local files or snippets. DMZ cloud-init needs ip_config without IPv6.
 rule:

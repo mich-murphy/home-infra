@@ -21,7 +21,8 @@ Keep independent backups. A single node cannot provide failover.
 | Path | Owns |
 | --- | --- |
 | [network](network/inventory.yaml) | Shared VLANs, subnets and addresses |
-| [terraform](terraform/) | Proxmox guests other than Talos, and [UniFi networking](terraform/network/) |
+| [tofu/proxmox](tofu/proxmox/) | Proxmox guests other than Talos |
+| [tofu/network](tofu/network/) | UniFi networking |
 | [ansible](ansible/) | UniFi OS Server and the MikroTik router |
 | [tofu/talos](tofu/talos/) and [talos](talos/) | VM 103, Image Factory schematic and public machine patches |
 | [clusters/home](kubernetes/clusters/home/) | Flux controllers, Git source, reconciliation order and [app inventory](kubernetes/clusters/home/apps/apps.yaml) |
@@ -44,9 +45,10 @@ includes the Talos system disk, **not** the app disk.
 1. Install [Nix](https://nixos.org/) with flakes enabled. Run `nix develop` at the repository root.
 1. Check the [Proxmox host](CONTRIBUTING.md#proxmox-host), [cabling](CONTRIBUTING.md#proxmox-host-cabling)
    and [Ubuntu template](CONTRIBUTING.md#proxmox-cloud-templates).
-1. [Provision the VMs and UniFi network](CONTRIBUTING.md#run-terraform).
-   On a rebuild, recover state and the controller backup first. Keep VM 111
-   stopped outside changes. Don't start it during nightly backups.
+1. [Provision the VMs and UniFi network](CONTRIBUTING.md#run-opentofu).
+   For an existing lab, recover state and the controller backup first. If the
+   state predates the OpenTofu cutover, follow the [migration runbook](CONTRIBUTING.md#migrate-existing-terraform-state).
+   Keep VM 111 stopped outside changes. Don't start it during nightly backups.
 1. [Prepare the router](CONTRIBUTING.md#prepare-the-router), verify out-of-band access,
    then [apply the strict configuration](CONTRIBUTING.md#apply-the-strict-configuration).
    If locked out, [recover via ether7](CONTRIBUTING.md#recover-the-router).
@@ -57,7 +59,7 @@ includes the Talos system disk, **not** the app disk.
 ### Networks and VLANs
 
 `network/inventory.yaml` defines the VLAN IDs, subnets, and addresses.
-Terraform and Ansible both read it.
+OpenTofu and Ansible both read it.
 
 The following table lists the networks:
 
@@ -900,7 +902,7 @@ lists what to print and never the values.
 
 After each apply, import or other state change, wait for the writer to exit.
 Save the changed root's exact `terraform.tfstate` file. The three roots are
-`terraform/`, `terraform/network/` and `tofu/talos/`. Don't substitute a plan,
+`tofu/proxmox/`, `tofu/network/` and `tofu/talos/`. Don't substitute a plan,
 `.backup`, the provider lock file or the working directory under `.terraform/`.
 
 Before stopping VM 111 after controller changes, download a
@@ -937,10 +939,13 @@ another machine without the original checkout.
 
 To recover, verify the downloaded files against the recorded checksums.
 Restore each state to its own root with mode 0600. Never overwrite a newer
-state. Restore the controller **before** planning `terraform/network/`:
-the state refers to existing UniFi object IDs. Initialise each root, list its
-state and review the plan. Stop on unexpected creates, replacements or deletes.
-Remove private staging copies after verification or recovery.
+state. For pre-cutover Proxmox or UniFi state, use the
+[migration runbook](CONTRIBUTING.md#migrate-existing-terraform-state) before
+restoring to the operational checkout. Restore the controller **before**
+planning `tofu/network/`: the state refers to existing UniFi object IDs.
+Initialize each root with `tofu init -lockfile=readonly`, list its state and
+review the plan. Stop on unexpected creates, replacements or deletes. Remove
+private staging copies after verification or recovery.
 
 ### What to print
 

@@ -1,7 +1,7 @@
 id: no-comments-hcl
 language: hcl
 severity: error
-files: ["**/*.tf", "**/*.tftest.hcl"]
+files: ["**/*.tf", "**/*.tftest.hcl", "**/*.tofutest.hcl"]
 message: Express the constraint in configuration or a test.
 rule:
   kind: comment

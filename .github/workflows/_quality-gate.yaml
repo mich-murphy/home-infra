@@ -40,32 +40,24 @@ jobs:
           prek-version: '0.6.2'
           cache: false
           extra-args: --all-files --group policy
-      - name: Check Terraform formatting
+      - name: Check OpenTofu formatting
         if: inputs.check == 'terraform'
-        run: nix shell .#terraform-ci --command terraform-ci -chdir=terraform fmt -check -recursive
+        run: nix shell .#opentofu --command tofu fmt -check -recursive tofu
       - name: Lint Proxmox template scripts
         if: inputs.check == 'terraform'
-        run: nix shell .#shellcheck --command shellcheck terraform/scripts/*.sh
-      - name: Validate Terraform roots
+        run: nix shell .#shellcheck --command shellcheck tofu/proxmox/scripts/*.sh
+      - name: Validate and test OpenTofu roots
         if: inputs.check == 'terraform'
         env:
           TF_IN_AUTOMATION: "true"
         run: |
-          nix shell .#terraform-ci --command bash -euo pipefail <<'SCRIPT'
-          for dir in terraform terraform/network; do
-            echo "Validating ${dir}"
-            terraform-ci -chdir="${dir}" init -backend=false -input=false -lockfile=readonly
-            terraform-ci -chdir="${dir}" validate
-          done
-          terraform-ci -chdir=terraform test
-          SCRIPT
-      - name: Validate OpenTofu roots
-        if: inputs.check == 'terraform'
-        run: |
           nix shell .#opentofu --command bash -euo pipefail <<'SCRIPT'
-          tofu fmt -check -recursive tofu
-          tofu -chdir=tofu/talos init -backend=false -input=false -lockfile=readonly
-          tofu -chdir=tofu/talos validate
+          for dir in tofu/proxmox tofu/network tofu/talos; do
+            echo "Checking ${dir}"
+            tofu -chdir="${dir}" init -backend=false -input=false -lockfile=readonly
+            tofu -chdir="${dir}" validate
+            tofu -chdir="${dir}" test
+          done
           SCRIPT
       - name: Validate Kubernetes manifests
         if: inputs.check == 'kubernetes'
