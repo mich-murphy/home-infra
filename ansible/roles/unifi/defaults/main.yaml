@@ -1,5 +1,5 @@
 ---
-unifi_os_server_version: "6.0.24"
-unifi_os_server_download_url: "https://fw-download.ubnt.com/data/unifi-os-server/e092-linux-x64-6.0.24-505c8a4f-4ea0-58f5-8d6b-51c934151388.24-x64"
-unifi_os_server_checksum: "sha256:521b5ba4c627ad8a67e847a7bc935927db98892c2f93188a8f88f803df1cbcd4"
+unifi_os_server_version: "6.0.27"
+unifi_os_server_download_url: "https://fw-download.ubnt.com/data/unifi-os-server/dfa9-linux-x64-6.0.27-e48ba1cc-6d25-52a0-a95b-bc97d6e517cf.27-x64"
+unifi_os_server_checksum: "sha256:89838fc8c844469d536412e7a857feb2b3e73057bc5028011331f16135abce1a"
 unifi_os_server_installer_path: "/usr/local/src/unifi-os-server-{{ unifi_os_server_version }}-linux-x64"
