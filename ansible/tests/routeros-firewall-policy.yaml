@@ -16,6 +16,7 @@
     - name: Start with the gateways off
       ansible.builtin.set_fact:
         routeros_enable_cluster_gateways: false
+        routeros_qbittorrent_peer_protocols: [tcp, udp]
 
     - name: Derive strict firewall policy
       ansible.builtin.import_tasks: ../roles/routeros/tasks/firewall-policy.yaml
@@ -139,9 +140,25 @@
           - _routeros_qbittorrent_dstnat_policy == []
           - _routeros_forward_policy | selectattr('comment', 'search', 'qBittorrent peers') | list == []
 
-    - name: Enable the gateways
+    - name: Enable web gateways without incoming peers
       ansible.builtin.set_fact:
         routeros_enable_cluster_gateways: true
+        routeros_qbittorrent_peer_protocols: []
+
+    - name: Derive the web-only policy
+      ansible.builtin.include_tasks: ../roles/routeros/tasks/firewall-policy.yaml
+
+    - name: Keep web routes and the peer drop without forwarding any peer traffic
+      ansible.builtin.assert:
+        that:
+          - _routeros_qbittorrent_dstnat_policy == []
+          - _routeros_gateway_routes | map(attribute='dst-address') | sort == ['10.77.80.11/32', '10.77.80.20/32', '10.77.80.21/32', '10.77.80.30/32']
+          - _routeros_local_dns_records | length == routeros_gateway_apps | length
+          - _routeros_forward_policy | selectattr('comment', 'search', 'qBittorrent peers') | map(attribute='action') | list == ['drop']
+
+    - name: Opt into both peer transports
+      ansible.builtin.set_fact:
+        routeros_qbittorrent_peer_protocols: [tcp, udp]
 
     - name: Derive policy with gateways enabled and default drop still off
       ansible.builtin.include_tasks: ../roles/routeros/tasks/firewall-policy.yaml

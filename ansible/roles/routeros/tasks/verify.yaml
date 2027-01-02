@@ -224,11 +224,11 @@
         | list
       }}
 
-- name: Assert qBittorrent peer dst-nat rules exist
+- name: Assert only the configured qBittorrent peer forwards exist
   ansible.builtin.assert:
     that:
-      - "_expected_qbittorrent_dstnat_comments | difference(_managed_dstnat_comments) | length == 0"
-    fail_msg: "Missing qBittorrent dst-nat rules: {{ _expected_qbittorrent_dstnat_comments | difference(_managed_dstnat_comments) }}"
+      - _expected_qbittorrent_dstnat_comments | sort == _managed_dstnat_comments | sort
+    fail_msg: Missing or unexpected managed qBittorrent dst-nat rules.
   vars:
     _expected_qbittorrent_dstnat_comments: >-
       {{ _routeros_qbittorrent_dstnat_policy | map(attribute='comment') | list }}

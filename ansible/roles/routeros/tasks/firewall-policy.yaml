@@ -9,6 +9,7 @@
     _routeros_local_dns_records: "{{ _routeros_gateway_apps_dns_yaml | from_yaml }}"
   vars:
     _gateways_enabled: "{{ routeros_enable_cluster_gateways | default(false) | bool }}"
+    _peer_protocols: "{{ routeros_qbittorrent_peer_protocols | default([]) if _gateways_enabled else [] }}"
     _gateways: "{{ network.gateways }}"
     _interfaces: "{{ dict(routeros_vlans | map(attribute='name') | zip(routeros_router_lan_interfaces)) }}"
     _gateway_access:
@@ -26,11 +27,13 @@
         disabled: false
         comment: "Cluster gateway {{ door }} (managed: routeros role)"
       {% endfor %}
+      {% if _peer_protocols %}
       - dst-address: "{{ routeros_qbittorrent_peer_vip }}/32"
         gateway: "{{ network.infrastructure.talos }}"
         routing-table: main
         disabled: false
         comment: "Cluster gateway qBittorrent peers (managed: routeros role)"
+      {% endif %}
       {% else %}
       []
       {% endif %}
@@ -116,7 +119,7 @@
         comment: "DMZ drop internal routing (managed: routeros role)"
       {% endif %}
       {% if _gateways_enabled %}
-      {% for protocol in routeros_qbittorrent_peer_protocols %}
+      {% for protocol in _peer_protocols %}
       - chain: forward
         in-interface-list: WAN
         connection-nat-state: dstnat
@@ -225,8 +228,8 @@
         comment: "KDS DNS to filtered resolver {{ protocol }} (managed: routeros role)"
       {% endfor %}
     _routeros_qbittorrent_dstnat_policy_yaml: |
-      {% if _gateways_enabled %}
-      {% for protocol in routeros_qbittorrent_peer_protocols %}
+      {% if _peer_protocols %}
+      {% for protocol in _peer_protocols %}
       - chain: dstnat
         in-interface-list: WAN
         protocol: "{{ protocol }}"
