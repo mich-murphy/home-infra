@@ -302,15 +302,17 @@ plan manages only the last two. Keep UFW until a separate verified cutover.
    Verify VM 101 stays unfiltered (its NIC flag is already on), VM 103's
    NIC flag stays off, NFS still works and the host's `inet srv_nfs` table
    still restricts the SRV interface. Never flush the host ruleset.
-1. At the next authorised controller start, record `ss -lntu` and
-   `ufw status verbose`. Confirm the API port (the provider uses 11443),
-   AP inform, STUN, discovery and any guest portal or IPv6 requirements.
+1. At the next authorised controller start, check `ss -lntu`,
+   `ufw status verbose` and `sudo -u uosserver podman port uosserver`.
+   UniFi OS Server 6.0.24 publishes container TCP 443 on VM port 11443.
+   TCP 8443 is internal to the container. A UFW allow isn't a listener.
+   Confirm AP inform, STUN, discovery and any guest portal or IPv6 requirements.
    Check for other clients and traffic inside any guest tunnel. Adjust the
    proposed rules to the verified listeners. Match both [AP MAC addresses](terraform/network/unifi.tf)
    to live MGMT leases and verify the admin station's source address. Check
-   that all three addresses are reserved before using them. The [RouterOS
-   inventory](ansible/group_vars/routeros.yaml) doesn't reserve them, and
-   Terraform checks address syntax and conflicts, not lease ownership.
+   that all three leases are bound and static (`dynamic=no`) before using
+   them. The [RouterOS inventory](ansible/group_vars/routeros.yaml) doesn't
+   reserve them. Terraform checks addresses, not lease ownership.
 1. Stop VM 111. Keep a private, persistent input for every subsequent plan:
    `unifi_firewall_sources` takes one IPv4 address in `admin` and a set of AP
    addresses in `aps`. It defaults to null before adoption. From the live

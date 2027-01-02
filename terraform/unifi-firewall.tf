@@ -17,7 +17,7 @@ resource "proxmox_virtual_environment_firewall_rules" "unifi" {
     iface  = "net0"
     source = var.unifi_firewall_sources.admin
     proto  = "tcp"
-    dport  = "22,8443,11443"
+    dport  = "22,11443"
   }
 
   rule {

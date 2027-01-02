@@ -52,7 +52,7 @@ run "unifi_firewall" {
   assert {
     condition = [for r in one(proxmox_virtual_environment_firewall_rules.unifi).rule :
       "${r.iface} ${r.type} ${r.action} ${r.source} ${r.proto} ${r.dport}"] == [
-      "net0 in ACCEPT 10.77.1.241 tcp 22,8443,11443",
+      "net0 in ACCEPT 10.77.1.241 tcp 22,11443",
       "net0 in ACCEPT 10.77.1.201,10.77.1.202 tcp 8080,8444",
       "net0 in ACCEPT 10.77.1.201,10.77.1.202 udp 3478,10001",
     ]
