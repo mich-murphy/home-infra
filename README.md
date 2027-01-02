@@ -761,7 +761,7 @@ it and set an outage deadline before using it in production.
    before issuing any commands. Block production routes, production NFS,
    notifications and clients. Do not install Flux or scheduled backup jobs.
    Use the captured versions and matching secrets. Don't apply the
-   production [PV](kubernetes/apps/nextcloud/storage.yaml):
+   production [PV](kubernetes/apps/nextcloud/nfs.yaml):
    it points at live data. Keep all three deployments at zero.
 1. Restore the encrypted files to a new dataset with the original ACLs and
    ownership. Bind `nextcloud-files` only to its isolated `nextcloud-data`

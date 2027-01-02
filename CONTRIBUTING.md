@@ -17,7 +17,8 @@ Terraform, OpenTofu and Ansible changes require a separate operator action.
    names. Keep the directory, Flux name and Helm release name aligned for
    new apps. Don't rename existing releases or claims for style: changing a
    [release name](https://github.com/fluxcd/helm-controller/blob/v1.7.3/docs/spec/v2/helmreleases.md#release-name)
-   uninstalls the old release. The `arrs` Kustomization groups related apps.
+   uninstalls the old release. Put download-suite apps under `kubernetes/apps/arrs/`,
+   their shared Flux target. Use `nfs.yaml` for NFS volumes and their claims.
 1. Use the shared [app-template](kubernetes/infrastructure/controllers/platform/app-template.yaml)
    for supported workloads, or upstream charts for controllers. For a
    single writer with an existing claim, use `Recreate` to avoid overlapping
@@ -733,7 +734,7 @@ fails to play:
 ## Recyclarr
 
 Recyclarr syncs Radarr and Sonarr custom formats, quality profiles, and quality
-definitions from `kubernetes/apps/recyclarr/config/recyclarr.yml`. Don't edit them
+definitions from `kubernetes/apps/arrs/recyclarr/config/recyclarr.yml`. Don't edit them
 in the app UIs. Recyclarr 9 runs as a server in the `arrs` namespace and reaches
 both apps by their Service names.
 
@@ -748,7 +749,7 @@ both apps by their Service names.
 - **Scores**: `reset_unmatched_scores` is on for every managed profile. A
   score set in the UI for an unlisted format resets to 0 at the next sync.
 - **Custom formats** come from the guide plus two local formats in
-  `kubernetes/apps/recyclarr/config/`. `local-dual-audio-original-english-*`
+  `kubernetes/apps/arrs/recyclarr/config/`. `local-dual-audio-original-english-*`
   applies only to non-English profiles so English titles don't prefer foreign
   dubs.
 - `delete_old_custom_formats` is `false` so zero-scored streaming-service
@@ -762,7 +763,7 @@ both apps by their Service names.
 
 ### Sync changes
 
-Flux applies the files in `kubernetes/apps/recyclarr/config/` as a ConfigMap. After
+Flux applies the files in `kubernetes/apps/arrs/recyclarr/config/` as a ConfigMap. After
 an edit is applied, restart Recyclarr so that it reads the new files, then preview
 the sync for both apps:
 

@@ -8,4 +8,4 @@ resources:
   - route.yaml
   - backup.yaml
 components:
-  - ../../components/backup
+  - ../../../components/backup

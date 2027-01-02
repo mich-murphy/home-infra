@@ -3,7 +3,7 @@ kind: Kustomization
 resources:
   - namespace.yaml
   - secret.yaml
-  - photos.yaml
+  - nfs.yaml
   - network-policy.yaml
   - release.yaml
   - route.yaml

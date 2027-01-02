@@ -6,7 +6,6 @@ resources:
   - network-policy.yaml
   - service.yaml
   - route.yaml
-  - peer-pool.yaml
   - backup.yaml
 components:
-  - ../../components/backup
+  - ../../../components/backup
