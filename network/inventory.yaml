@@ -6,6 +6,9 @@ network:
     unifi_controller: 10.77.1.10
     ipmi: 10.77.1.99
     proxmox: 10.77.1.100
+  access_points:
+    front: {ip: 10.77.1.242, mac: "74:f9:2c:7c:f9:30"}
+    rear: {ip: 10.77.1.243, mac: "74:f9:2c:42:04:dc"}
   dmz:
     name: dmz
     subnet: 10.77.99.0/24
