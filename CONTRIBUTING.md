@@ -698,7 +698,8 @@ These settings live in the apps, not in Git. Keep these settings when recreating
 | --- | --- | --- |
 | Movies | `/data/media/movies` | NFO, then TheMovieDb and OMDb |
 | TV | `/data/media/tv` | NFO, then TheTVDB, TheMovieDb, and OMDb |
-| YouTube | `/data/media/youtube/shows` | NFO only |
+| YouTube (Pinchflat) | `/data/media/youtube/shows` | Shows, NFO only |
+| YouTube Videos (Youtarr) | `/data/media/youtube/videos` | Movies, NFO only |
 | Music | `/data/music` | MusicBrainz and TheAudioDB |
 
 Keep internet providers off for YouTube, or they match channels to unrelated
@@ -709,6 +710,35 @@ Jellyfin mounts `/data/media` read-write so that clients can delete items.
 Before you delete an item in Jellyfin, unmonitor it in Sonarr or Radarr, or it
 downloads again. Keep `/data/music` read-only, and don't nest bind mounts
 inside it.
+
+### Youtarr
+
+Before deploying, create `media/youtube/videos` under the TrueNAS media
+export with the [media share](#truenas-storage) permissions. Set distinct
+`database-password` and `database-root-password` fields on the `youtarr`
+item in `home-kubernetes`. Before merging, verify DNS-01 for
+`youtarr.elmurphy.com` with the staging issuer. The shared gateway certificate
+will list this name publicly. Publish the address only in private DNS.
+
+1. Open `https://youtarr.elmurphy.com` on the admin network. Complete setup
+   using the one-time token in `/app/config/setup-token` in the
+   `youtarr-app` pod. Store the login in 1Password.
+1. Enable [Jellyfin NFO files and local artwork](https://github.com/DialmasterOrg/Youtarr/blob/v1.98.0/docs/media-servers/jellyfin.md).
+   Keep temporary download staging off on [NFS](https://github.com/DialmasterOrg/Youtarr/blob/v1.98.0/docs/CONFIG.md#nfs-output-directory-considerations).
+   Start with one permitted channel that Pinchflat doesn't download.
+1. Add **YouTube Videos** as a separate Movies library. Disable online
+   metadata and image providers. Scan it after downloads; use folders or
+   the Studio filter to browse by channel. Check playback, artwork and a
+   second scheduled download before moving any subscriptions.
+1. Keep the old Shows library and Plex section intact. Don't point both
+   downloaders at the same files or assume a rescan imports Pinchflat
+   history. To roll back, stop Youtarr and remove only the new library
+   from Jellyfin, not its files.
+
+[Restore](README.md#restore-a-volume) `youtarr-database` and
+`youtarr-config` with both workloads stopped. Start MariaDB first, then
+Youtarr. Verify login, subscriptions and history before resuming downloads.
+The snapshots are independent and don't include the videos on NFS.
 
 ### Plex
 

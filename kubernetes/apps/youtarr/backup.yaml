@@ -1,0 +1,59 @@
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: backup-youtarr-config
+  namespace: youtarr
+spec:
+  target:
+    name: backup-youtarr-config
+    template:
+      data:
+        RESTIC_REPOSITORY: 'b2:{{ .bucket }}:apps/youtarr-config'
+---
+apiVersion: volsync.backube/v1alpha1
+kind: ReplicationSource
+metadata:
+  name: youtarr-config
+  namespace: youtarr
+spec:
+  sourcePVC: youtarr-config
+  trigger:
+    schedule: "15 17 * * *"
+  restic:
+    repository: backup-youtarr-config
+    moverSecurityContext:
+      runAsNonRoot: true
+      runAsUser: 1000
+      runAsGroup: 1000
+      fsGroup: 1000
+      fsGroupChangePolicy: OnRootMismatch
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: backup-youtarr-database
+  namespace: youtarr
+spec:
+  target:
+    name: backup-youtarr-database
+    template:
+      data:
+        RESTIC_REPOSITORY: 'b2:{{ .bucket }}:apps/youtarr-database'
+---
+apiVersion: volsync.backube/v1alpha1
+kind: ReplicationSource
+metadata:
+  name: youtarr-database
+  namespace: youtarr
+spec:
+  sourcePVC: youtarr-database
+  trigger:
+    schedule: "25 17 * * *"
+  restic:
+    repository: backup-youtarr-database
+    moverSecurityContext:
+      runAsNonRoot: true
+      runAsUser: 999
+      runAsGroup: 999
+      fsGroup: 999
+      fsGroupChangePolicy: OnRootMismatch

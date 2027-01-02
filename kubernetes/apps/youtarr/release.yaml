@@ -1,0 +1,130 @@
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: youtarr
+  namespace: youtarr
+spec:
+  interval: 30m
+  releaseName: youtarr
+  chartRef:
+    kind: OCIRepository
+    name: app-template
+    namespace: flux-system
+  driftDetection:
+    mode: enabled
+  values:
+    controllers:
+      app:
+        strategy: Recreate
+        pod:
+          terminationGracePeriodSeconds: 60
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            fsGroupChangePolicy: OnRootMismatch
+            seccompProfile: {type: RuntimeDefault}
+        containers:
+          app:
+            image:
+              repository: docker.io/dialmaster/youtarr
+              tag: v1.98.0@sha256:c52d26660fbc256658f0bf7bf2febe2803f7fe43dc4f151681d4b362905a7676
+            env:
+              TZ: Australia/Melbourne
+              HOME: /tmp
+              LOG_LEVEL: warn
+              DB_HOST: youtarr-db
+              DB_PORT: "3306"
+              DB_NAME: youtarr
+              DB_USER: youtarr
+              DB_PASSWORD:
+                secretKeyRef: &password {name: youtarr, key: MARIADB_PASSWORD}
+              YOUTUBE_OUTPUT_DIR: /usr/src/app/data
+            probes:
+              readiness:
+                enabled: true
+                type: HTTP
+                path: /api/db-status
+                port: 3011
+            securityContext: &locked
+              allowPrivilegeEscalation: false
+              capabilities: {drop: [ALL]}
+            resources:
+              requests: {cpu: 10m, memory: 128Mi}
+              limits: {memory: 1Gi}
+      db:
+        strategy: Recreate
+        pod:
+          terminationGracePeriodSeconds: 60
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 999
+            runAsGroup: 999
+            fsGroup: 999
+            fsGroupChangePolicy: OnRootMismatch
+            seccompProfile: {type: RuntimeDefault}
+        containers:
+          app:
+            image:
+              repository: docker.io/library/mariadb
+              tag: 11.4@sha256:a106fece95d9c406df814614fb6c7922df0687a04b38810c794223e12758eca0
+            env:
+              MARIADB_DATABASE: youtarr
+              MARIADB_USER: youtarr
+              MARIADB_PASSWORD:
+                secretKeyRef: *password
+              MARIADB_ROOT_PASSWORD:
+                secretKeyRef: {name: youtarr, key: MARIADB_ROOT_PASSWORD}
+              MARIADB_ROOT_HOST: localhost
+            probes:
+              readiness:
+                enabled: true
+                custom: true
+                spec:
+                  exec: {command: [healthcheck.sh, --connect, --innodb_initialized]}
+                  periodSeconds: 10
+                  timeoutSeconds: 5
+                  failureThreshold: 6
+            securityContext: *locked
+            resources:
+              requests: {cpu: 10m, memory: 128Mi}
+              limits: {memory: 512Mi}
+    service:
+      app:
+        controller: app
+        ports:
+          http: {port: 3011}
+      db:
+        controller: db
+        ports:
+          mysql: {port: 3306}
+    persistence:
+      config:
+        type: persistentVolumeClaim
+        storageClass: app-data
+        accessMode: ReadWriteOnce
+        size: 2Gi
+        retain: true
+        advancedMounts:
+          app:
+            app:
+              - {path: /app/config, subPath: config}
+              - {path: /app/jobs, subPath: jobs}
+              - {path: /app/server/images, subPath: images}
+      database:
+        type: persistentVolumeClaim
+        storageClass: app-data
+        accessMode: ReadWriteOnce
+        size: 2Gi
+        retain: true
+        advancedMounts:
+          db:
+            app:
+              - path: /var/lib/mysql
+      media:
+        existingClaim: youtarr-media
+        advancedMounts:
+          app:
+            app:
+              - {path: /usr/src/app/data, subPath: media/youtube/videos}
