@@ -306,8 +306,11 @@ plan manages only the last two. Keep UFW until a separate verified cutover.
    `ufw status verbose`. Confirm the API port (the provider uses 11443),
    AP inform, STUN, discovery and any guest portal or IPv6 requirements.
    Check for other clients and traffic inside any guest tunnel. Adjust the
-   proposed rules to the verified listeners. Reserve the admin station and
-   AP addresses on MGMT; don't use the test addresses as inventory.
+   proposed rules to the verified listeners. Match both [AP MAC addresses](terraform/network/unifi.tf)
+   to live MGMT leases and verify the admin station's source address. Check
+   that all three addresses are reserved before using them. The [RouterOS
+   inventory](ansible/group_vars/routeros.yaml) doesn't reserve them, and
+   Terraform checks address syntax and conflicts, not lease ownership.
 1. Stop VM 111. Keep a private, persistent input for every subsequent plan:
    `unifi_firewall_sources` takes one IPv4 address in `admin` and a set of AP
    addresses in `aps`. It defaults to null before adoption. From the live

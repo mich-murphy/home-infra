@@ -1,3 +1,11 @@
+locals {
+  mgmt_subnet = local.network.mgmt.subnet
+  mgmt_reserved = concat(values(local.network.mgmt), [
+    cidrhost(local.mgmt_subnet, 0),
+    cidrhost(local.mgmt_subnet, -1),
+  ])
+}
+
 resource "proxmox_virtual_environment_firewall_rules" "unifi" {
   count     = var.unifi_firewall_sources == null ? 0 : 1
   node_name = proxmox_virtual_environment_vm.unifi_controller.node_name
@@ -36,9 +44,14 @@ resource "proxmox_virtual_environment_firewall_rules" "unifi" {
     precondition {
       condition = alltrue([
         for ip in setunion(var.unifi_firewall_sources.aps, [var.unifi_firewall_sources.admin]) :
-        try(cidrhost("${ip}/${split("/", local.network.mgmt.subnet)[1]}", 0) == cidrhost(local.network.mgmt.subnet, 0), false)
+        try(
+          cidrhost("${ip}/32", 0) == ip &&
+          cidrhost("${ip}/${split("/", local.mgmt_subnet)[1]}", 0) == cidrhost(local.mgmt_subnet, 0) &&
+          !contains(local.mgmt_reserved, ip),
+          false
+        )
       ])
-      error_message = "Use reserved IPv4 addresses on the management subnet, not networks or ranges."
+      error_message = "Use individual MGMT IPv4 addresses, not networks, ranges, broadcast or infrastructure addresses."
     }
   }
 }

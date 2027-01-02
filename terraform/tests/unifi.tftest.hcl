@@ -69,3 +69,23 @@ run "reject_unifi_subnet" {
 
   expect_failures = [proxmox_virtual_environment_firewall_rules.unifi]
 }
+
+run "reject_admin_on_proxmox_address" {
+  command = plan
+
+  variables {
+    unifi_firewall_sources = { admin = "10.77.1.100", aps = ["10.77.1.201"] }
+  }
+
+  expect_failures = [proxmox_virtual_environment_firewall_rules.unifi]
+}
+
+run "reject_ap_on_broadcast_address" {
+  command = plan
+
+  variables {
+    unifi_firewall_sources = { admin = "10.77.1.241", aps = ["10.77.1.255"] }
+  }
+
+  expect_failures = [proxmox_virtual_environment_firewall_rules.unifi]
+}
