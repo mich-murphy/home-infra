@@ -1,11 +1,12 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
-  - release.yaml
+  - namespace.yaml
   - claim.yaml
   - network-policy.yaml
-  - service.yaml
-  - route.yaml
+  - release.yaml
+  - backup-secret.yaml
   - backup.yaml
+  - route.yaml
 components:
-  - ../../components/backup
+  - ../../../components/backup

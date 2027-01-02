@@ -4,7 +4,7 @@ resources:
   - namespace.yaml
   - network-policy.yaml
   - release.yaml
-  - media.yaml
+  - nfs.yaml
   - claim.yaml
   - backup-secret.yaml
   - secret.yaml
