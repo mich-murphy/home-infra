@@ -308,8 +308,18 @@ Prepare for the host that you want to configure:
 
 ### Run a play
 
-The UniFi installer runs only when `/usr/local/bin/uosserver` is missing.
-Changing its version pin doesn't upgrade an existing installation.
+The UniFi role installs the server only when `/usr/local/bin/uosserver` is
+missing. Changing the [installer pin](ansible/roles/unifi/defaults/main.yaml)
+doesn't upgrade an existing installation. Before upgrading, verify a stopped
+VM backup and save a [controller export](README.md#back-up-and-recover-state).
+Run the checksum-verified [Linux x64 installer](https://ui.com/download/software/unifi-os-server)
+with `--non-interactive` in the maintenance window, then check `uosserver version`.
+
+Network updates separately. In `sudo uosserver shell`, check
+`uos application current-version unifi` and `uos application latest-versions unifi`.
+Use `uos application install unifi --version VERSION --max-release-channel release`
+with the exact release build. Verify both versions, AP connectivity and the
+console after a cold start. Save a new backup before stopping VM 111.
 When removing or narrowing UFW allows, check the live rules: the role
 adds configured entries but doesn't purge former sources.
 
