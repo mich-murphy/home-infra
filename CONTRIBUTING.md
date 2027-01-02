@@ -295,24 +295,29 @@ plan manages only the last two. Keep UFW until a separate verified cutover.
    exist, stop and review imports before Terraform takes ownership. Don't
    change the host firewall backend. If Datacenter filtering is off, get
    separate approval for a host change. A VM plan alone won't enforce policy.
-1. Before any host change, verify independent IPMI console access. Record
-   existing settings. Stage explicit **host** accepts for TCP 22 and 8006
-   from the verified management station and operator tailnet IP on their
-   respective interfaces. Preserve the Talos SSH tunnel and monitoring.
-   Verify VM 101 stays unfiltered (its NIC flag is already on), VM 103's
-   NIC flag stays off, NFS still works and the host's `inet srv_nfs` table
-   still restricts the SRV interface. Never flush the host ruleset.
+1. From a separate management client, sign in to IPMI and open the remote
+   console. Confirm you can use the host shell there without SSH or the
+   Proxmox UI. A local `ipmitool` response isn't enough. If this fails,
+   stop. Record the original Datacenter, node and VM settings, including
+   unset options. Keep the console open for rollback.
+1. Limit the first cutover to VM 111. On the existing legacy backend, node
+   **Firewall** defaults to on even when unset. Only if Datacenter filtering
+   is still off and no host rules are active, stage node Firewall off before
+   enabling the Datacenter switch. This preserves the existing unfiltered
+   host policy while allowing VM rules. Never disable an active host policy.
+   Review every guest first. VM 101's NIC flag is on, so confirm its VM
+   firewall stays off. Keep VM 103's NIC flag off. Run `pve-firewall compile`
+   and review the result. Never flush the host ruleset.
 1. At the next authorised controller start, check `ss -lntu`,
    `ufw status verbose` and `sudo -u uosserver podman port uosserver`.
-   UniFi OS Server 6.0.24 publishes container TCP 443 on VM port 11443.
+   UniFi OS Server 6.0.27 publishes container TCP 443 on VM port 11443.
    TCP 8443 is internal to the container. A UFW allow isn't a listener.
    Confirm AP inform, STUN, discovery and any guest portal or IPv6 requirements.
    Check for other clients and traffic inside any guest tunnel. Adjust the
-   proposed rules to the verified listeners. Match both [AP MAC addresses](terraform/network/unifi.tf)
-   to live MGMT leases and verify the admin station's source address. Check
-   that all three leases are bound and static (`dynamic=no`) before using
-   them. The [RouterOS inventory](ansible/group_vars/routeros.yaml) doesn't
-   reserve them. Terraform checks addresses, not lease ownership.
+   rules to the verified listeners. Compare the [RouterOS reservations](ansible/group_vars/routeros.yaml)
+   with both AP MACs and the administrator's DHCP acknowledgement. Require
+   all three leases to be bound and static (`dynamic=no`). Terraform checks
+   addresses, not lease ownership.
 1. Stop VM 111. Keep a private, persistent input for every subsequent plan:
    `unifi_firewall_sources` takes one IPv4 address in `admin` and a set of AP
    addresses in `aps`. It defaults to null before adoption. From the live
@@ -320,14 +325,18 @@ plan manages only the last two. Keep UFW until a separate verified cutover.
    Expect only VM 111's NIC flag and its rules and options as the difference.
    Stop for replacements, starts, unrelated changes or unverified sources.
    A plan is not approval to apply.
-1. During the approved cutover, leave UFW in place. From fresh sessions
-   verify both host access paths, controller SSH and API, AP adoption and
-   telemetry. Confirm an unrelated MGMT client cannot reach the controller.
+1. During the approved cutover, leave UFW in place. Check fresh host SSH
+   and API sessions over MGMT and Tailscale, the Talos tunnel, monitoring,
+   TrueNAS NFS and the host's `inet srv_nfs` restrictions. Verify controller
+   SSH and HTTPS, AP adoption and telemetry. Confirm an unrelated MGMT
+   client cannot reach the controller.
    Check the Proxmox counters, not just UFW's verdict. Retire the Ansible
    UFW role and guest rules only in a subsequent change after verification.
 
 If host access fails, use IPMI to restore the recorded Datacenter setting
 (for a previously disabled firewall, `pvesh set /cluster/firewall/options --enable 0`).
+Verify filtering is off before restoring the previous node option. For a
+previously unset option, use `pvesh set /nodes/proxmox/firewall/options --delete enable`.
 If only controller access fails, use the host console to restore VM 111's
 previous firewall setting (`pvesh set /nodes/proxmox/qemu/111/firewall/options --enable 0`
 if previously off). Keep UFW active, recheck access, and reconcile the plan
