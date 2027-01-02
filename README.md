@@ -449,11 +449,12 @@ needs to be running: a gateway answers an unknown name with a valid certificate 
 
 The qBittorrent web route is separate from the peer listener. The
 `Local` load balancer can still have a health-check NodePort; this is
-not an application port. With the gateways
-on, the router forwards WAN TCP and UDP port 25565 to the peer VIP at
-`10.77.80.40` through Talos and drops other forwarded traffic to that VIP.
-After a router or node change, check both transports from outside the LAN and
-confirm that the web UI port is not reachable through the peer address.
+not an application port. With the gateways on, `routeros_qbittorrent_peer_protocols`
+selects which WAN transports to forward on port 25565 to `10.77.80.40`.
+Set it to `[]` and reconcile the firewall to close incoming peers without
+disabling the web gateways. The current inventory enables TCP and UDP.
+After a router or node change, verify the configured transports from outside
+the LAN and confirm that the web UI port is not reachable through the peer address.
 
 ### Away from home
 

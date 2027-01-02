@@ -546,8 +546,9 @@ reached untagged through the bridge PVID 1. Follow these rules:
 Follow the staged gates in [Gateways and network policy](README.md#gateways-and-network-policy) before enabling
 `routeros_enable_cluster_gateways`. The role puts its explicit gateway drops
 before WAN egress even when the flag is off. With the flag on it installs the
-source/interface/port permits ahead of those drops, then the five static host
-routes via Talos. Neither the default-drop recovery flag nor enabling DNS
+source/interface/port permits ahead of those drops, then the four web routes
+via Talos. The [peer route and forwards](README.md#qbittorrent-peers) also require
+a nonempty `routeros_qbittorrent_peer_protocols` list. Neither the default-drop recovery flag nor enabling DNS
 permits other sources to reach the gateway addresses.
 
 KDS keeps its filtered resolver and does not use these records. To add an app,
