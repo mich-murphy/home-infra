@@ -12,7 +12,7 @@ spec:
     kind: GitRepository
     name: flux-system
   dependsOn:
-    - name: issuers
+    - name: secrets-and-storage
   prune: true
   wait: true
   healthCheckExprs:
