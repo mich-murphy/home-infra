@@ -28,10 +28,6 @@ spec:
             k8s:io.kubernetes.pod.namespace: seerr
             app.kubernetes.io/instance: seerr
             app.kubernetes.io/controller: app
-        - matchLabels:
-            k8s:io.kubernetes.pod.namespace: tautulli
-            app.kubernetes.io/instance: tautulli
-            app.kubernetes.io/controller: app
       toPorts:
         - ports:
             - {port: "32400", protocol: TCP}

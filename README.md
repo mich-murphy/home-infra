@@ -667,10 +667,10 @@ it and set an outage deadline before using it in production.
 1. Use Bash with `set -o pipefail`. Run one step at a time. On error or
    timeout, skip to **Resume**. Check context, revision, storage and B2 caps.
    Record the image digests, current replica counts, triggers and suspension
-   flags privately. Start only with all four deployments healthy at one
+   flags privately. Start only with all three deployments healthy at one
    replica, Flux reconciled, no sync or restore running, and no pending
    changes. Save a known file's checksum and sharing permissions for the test.
-   Drain Office sessions, block clients, then enable [maintenance
+   Block clients, then enable [maintenance
    mode](https://github.com/nextcloud/documentation/blob/stable35/admin_manual/maintenance/backup.rst).
 
    ```sh
@@ -683,8 +683,8 @@ it and set an outage deadline before using it in production.
    work to finish. Cron shares the web pod. Stop writers before the stores.
 
    ```sh
-   kubectl -n nextcloud scale deploy nextcloud-office nextcloud-web --replicas=0
-   kubectl -n nextcloud wait pod -l 'app.kubernetes.io/controller in (office,web)' --for=delete --timeout=5m
+   kubectl -n nextcloud scale deploy nextcloud-web --replicas=0
+   kubectl -n nextcloud wait pod -l app.kubernetes.io/controller=web --for=delete --timeout=5m
    kubectl -n nextcloud scale deploy nextcloud-postgres nextcloud-redis --replicas=0
    kubectl -n nextcloud wait pod -l app.kubernetes.io/instance=nextcloud --for=delete --timeout=5m
    ```
@@ -727,13 +727,13 @@ it and set an outage deadline before using it in production.
    unusable. Let active movers finish. Restore each original `spec.trigger`
    from Git, removing `manual` in the same edit. Never leave an empty trigger:
    it requests continuous replication. Start PostgreSQL and Redis first,
-   wait for readiness, then start web and Office. If shutdown failed partway,
+   wait for readiness, then start web. If shutdown failed partway,
    inspect the actual replicas before continuing.
 
    ```sh
    kubectl -n nextcloud scale deploy nextcloud-postgres nextcloud-redis --replicas=1
    kubectl -n nextcloud wait deploy/nextcloud-postgres deploy/nextcloud-redis --for=condition=Available --timeout=5m
-   kubectl -n nextcloud scale deploy nextcloud-web nextcloud-office --replicas=1
+   kubectl -n nextcloud scale deploy nextcloud-web --replicas=1
    ```
 
    Wait for the web container to start. Confirm the restore guards passed
@@ -745,7 +745,7 @@ it and set an outage deadline before using it in production.
    kubectl -n flux-system patch kustomization nextcloud --field-manager=flux --type=merge -p '{"spec":{"suspend":false}}'
    ```
 
-   Verify reconciliation, all four deployments and the three next sync
+   Verify reconciliation, all three deployments and the three next sync
    times before reopening access. If startup fails, keep traffic blocked;
    don't bypass the restore guards.
 1. Copy the frozen TrueNAS snapshot via a read-only clone to a separate,
@@ -762,13 +762,13 @@ it and set an outage deadline before using it in production.
    notifications and clients. Do not install Flux or scheduled backup jobs.
    Use the captured versions and matching secrets. Don't apply the
    production [PV](kubernetes/apps/nextcloud/storage.yaml):
-   it points at live data. Keep all four deployments at zero.
+   it points at live data. Keep all three deployments at zero.
 1. Restore the encrypted files to a new dataset with the original ACLs and
    ownership. Bind `nextcloud-files` only to its isolated `nextcloud-data`
    export. Restore the three restic IDs into empty claims of the same sizes.
    Use the [snapshot ID checks](#restore-a-volume) and [top folder modes](#top-folders),
    not the live replacement or resume commands.
-1. Start the stores, then web and Office as above, **without resuming Flux**.
+1. Start the stores, then web as above, **without resuming Flux**.
    Stop if the marker, PostgreSQL major version or Redis AOF checks fail.
    Turn off maintenance only in the isolated copy. Require this check to
    print `true`:

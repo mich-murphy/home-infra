@@ -15,7 +15,6 @@ spec:
         - matchLabels: {app.kubernetes.io/instance: radarr, app.kubernetes.io/controller: app}
         - matchLabels: {app.kubernetes.io/instance: sonarr, app.kubernetes.io/controller: app}
         - matchLabels: {app.kubernetes.io/instance: lidarr, app.kubernetes.io/controller: app}
-        - matchLabels: {app.kubernetes.io/instance: qbitwebui, app.kubernetes.io/controller: app}
       toPorts:
         - ports:
             - {port: "9696", protocol: TCP}

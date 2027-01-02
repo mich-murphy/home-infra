@@ -9,6 +9,5 @@ resources:
   - ../prowlarr
   - ../recyclarr
   - ../qbittorrent
-  - ../qbitwebui
   - ../sabnzbd
   - ../seerr
