@@ -691,12 +691,17 @@ it and set an outage deadline before using it in production.
 1. Set `SOURCE=nextcloud-html` and run the block below. Repeat with
    `SOURCE=nextcloud-database`, then `SOURCE=nextcloud-cache`. Keep the same `SET`.
    [A manual trigger can label an already running sync](https://github.com/backube/volsync/blob/v0.17.0/docs/usage/triggers.rst);
-   require an idle source and verify the mover started after shutdown.
+   require an idle source and verify the sync started after shutdown.
+   VolSync [clears the start time on completion](https://github.com/backube/volsync/blob/v0.17.0/internal/controller/statemachine/machine.go#L199-L218).
+   If you miss it or the check doesn't print `true`, reject the set and resume.
 
    ```sh
    kubectl -n nextcloud wait "replicationsource/${SOURCE:?}" --for=condition=Synchronizing=false --timeout=60s
    kubectl -n nextcloud patch "replicationsource/$SOURCE" --type=merge --field-manager=flux \
      -p "$(jq -nc --arg id "${SET:?}" '{spec:{trigger:{schedule:null,manual:$id}}}')"
+   kubectl -n nextcloud wait "replicationsource/$SOURCE" --for=jsonpath='{.status.lastSyncStartTime}' --timeout=60s -o json |
+     jq -e --arg id "$SET" '.spec.trigger.manual == $id and
+       (.status.lastSyncStartTime | fromdateiso8601) >= ($id | strptime("nextcloud-%Y%m%dT%H%M%SZ") | mktime)'
    kubectl -n nextcloud wait "replicationsource/$SOURCE" --for=jsonpath='{.status.lastManualSync}'="$SET" --timeout=60m
    ```
 
