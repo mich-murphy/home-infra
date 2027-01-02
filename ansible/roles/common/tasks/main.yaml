@@ -17,10 +17,3 @@
     apply:
       tags: cloud-init
   tags: cloud-init
-
-- name: configure swap
-  ansible.builtin.include_tasks:
-    file: swap.yaml
-    apply:
-      tags: swap
-  tags: swap
