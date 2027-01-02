@@ -9,9 +9,14 @@ CLAUDE.md
 .env
 
 .terraform
-terraform.tfstate
-terraform.tfstate.backup
-terraform.tfstate.*.backup
+.terraform.d/
+.terraformrc
+terraform.rc
+.tofurc
+tofu.rc
+tofurc
+*.tfstate
+*.tfstate.*
 *.tfvars
 *.tfvars.json
 *.tfplan

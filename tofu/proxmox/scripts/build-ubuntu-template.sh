@@ -18,7 +18,7 @@ Build the Ubuntu 24.04 cloud-image template on a Proxmox VE host.
 
 Usage:
   sudo IMAGE_URL=https://.../noble-server-cloudimg-amd64.img \
-    IMAGE_SHA256=<sha256> terraform/scripts/build-ubuntu-template.sh
+    IMAGE_SHA256=<sha256> tofu/proxmox/scripts/build-ubuntu-template.sh
 
 Optional: VMID=9003 NAME=ubuntu-server-24-04-clean FIRST_BOOT_TIMEOUT=900
 

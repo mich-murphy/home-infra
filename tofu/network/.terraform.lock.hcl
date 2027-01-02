@@ -1,16 +1,11 @@
-# This file is maintained automatically by "terraform init".
+# This file is maintained automatically by "tofu init".
 # Manual edits may be lost in future updates.
 
-provider "registry.terraform.io/1password/onepassword" {
+provider "registry.opentofu.org/1password/onepassword" {
   version     = "3.4.1"
   constraints = "3.4.1"
   hashes = [
-    "h1:433BvJ0IjMSCKiUQCG2d0u4cPAeRHved8cF/85E42jM=",
-    "h1:IKVx5aNZL6x/a/sPG6ZQAILVnEYjs1i34NqtlOGAiao=",
-    "h1:Lf8+6M2HwmJXoeZW5CFR3KQTeN8CYrepuYaI8ioB0Es=",
-    "h1:XyqVyPdQt0JZhzzT9/nWk7bk+w4J4DP1I0U/Dsc5EF4=",
     "h1:nhUczwyMg0jt5BsEocToG5oztI6RuNqUB9IQ7kLauhs=",
-    "h1:r5sz7LBrPrzbGKiJdBu0B0RRqx0COGCEZlJh4vYao0Q=",
     "h1:sfvN1OOuXaxSkYMT6ZMbrwSGUvaiB7Y24E2gVwIQlvU=",
     "zh:0259dece04523bcdbd558c20c0eda0f614535fae3d583fb191549d8139137b85",
     "zh:2f387a14e2cbd5c1ef4f9540b1a1aa4f84a61eb2c633b1a6bab16609afbeb8b2",
@@ -23,23 +18,12 @@ provider "registry.terraform.io/1password/onepassword" {
   ]
 }
 
-provider "registry.terraform.io/ubiquiti-community/unifi" {
+provider "registry.opentofu.org/ubiquiti-community/unifi" {
   version     = "0.70.2"
   constraints = "~> 0.70.0"
   hashes = [
-    "h1:/prrjc8PI/szc4M97zAf1eDrNlxLq8muguGrFztCSMc=",
-    "h1:0suTW0yqfNjslmabfpRysXJdKJoTPB1F3f1ULRY7yRY=",
-    "h1:8gZOtEl0aJ/ocMVMIf26auMgLz7BhZUjZIMrIdnEmMM=",
-    "h1:FFkHU98okVurY4MMXMQ/2VOP0iAW7XP59nzIR4fYmxQ=",
-    "h1:L7seEW5wJDm3fKZ5YEvMyOFSj3h7a0hE72/tiF2JJm8=",
-    "h1:NcUSyR2T62fkwG2cRlzA0dDH96VVGRjo6ZEBGdPtLKY=",
-    "h1:Uxftq5cYs9qgJpahZrp8sbmNADZ85nLuXAGJoSB/j2E=",
     "h1:VxodjIcnCIQQyAOOtwLE86+E8KBRkqJ7KzS8bmfpktU=",
-    "h1:Wr8FgizFugqJtIQ+hNxbN3H51oxRIGtipY7T+wczInM=",
-    "h1:eE5uXV9+LOQLdD+eiMm12YdO0xPvdW9GA5J8tHxYAxg=",
     "h1:lguVbIF5lA6/+iqh0jKztiJtVd5B2Q38IEFXNE9AQrw=",
-    "h1:nu9J7C8OWESgXNdMNmAglcWYBss5f58bOuLY6FaVQuc=",
-    "h1:umAdRLz7V+AMXV2E55cpxawlkJ/OESNxkybfMxLuBKA=",
     "zh:0fff3b4f0f8382a5e591ca0f08205a711ad6b8eeed43731e0d890bac5d5cd2b7",
     "zh:234096cd8339e692b18fd92afa0dbab99194a7f58128fe2317ae46be4e9959a5",
     "zh:466de9a8e0a74ef1df25d99e5672156f2bbbe34efbb2d3939c6d2ada62614089",

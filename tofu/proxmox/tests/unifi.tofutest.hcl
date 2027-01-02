@@ -2,6 +2,7 @@ mock_provider "proxmox" {}
 mock_provider "onepassword" {}
 
 variables {
+  proxmox_host    = "proxmox.test"
   truenas_macaddr = "02:00:00:00:00:01"
 }
 
