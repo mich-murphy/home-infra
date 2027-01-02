@@ -1,4 +1,42 @@
 ---
+- name: detect kernel zswap support
+  ansible.builtin.stat:
+    path: /sys/module/zswap/parameters/enabled
+  register: zswap_kernel
+
+- name: disable zswap at boot
+  ansible.builtin.copy:
+    dest: /etc/tmpfiles.d/zswap.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      w /sys/module/zswap/parameters/enabled - - - - N
+  register: zswap_config
+  when: zswap_kernel.stat.exists
+
+- name: read active zswap state
+  ansible.builtin.command:
+    cmd: /usr/bin/cat /sys/module/zswap/parameters/enabled
+  register: active_zswap
+  changed_when: false
+  check_mode: false
+  when: zswap_kernel.stat.exists
+
+- name: disable zswap now
+  ansible.builtin.command:
+    cmd: /usr/bin/systemd-tmpfiles --create /etc/tmpfiles.d/zswap.conf
+  when:
+    - zswap_kernel.stat.exists
+    - zswap_config.changed or active_zswap.stdout != 'N'
+  changed_when: true
+
+- name: remove stale zswap tmpfiles config on unsupported kernels
+  ansible.builtin.file:
+    path: /etc/tmpfiles.d/zswap.conf
+    state: absent
+  when: not zswap_kernel.stat.exists
+
 - name: list active swap devices
   ansible.builtin.command:
     cmd: swapon --show=NAME --noheadings

@@ -1,4 +1,8 @@
 ---
+- name: disable swap
+  ansible.builtin.import_tasks: disable-swap.yaml
+  tags: swap
+
 - name: verify controller name resolution
   ansible.builtin.import_tasks: dns.yaml
   tags: dns
