@@ -89,6 +89,12 @@ kubeconform -strict -summary -kubernetes-version "$schema_version" -skip CustomR
   "$work/cluster.yaml" "$work/standalone.yaml" "$work/charts.yaml" "$work/apps.yaml"
 
 yq -o=json -I=0 '.' "$work/apps.yaml" | jq -es '
+  (any(.[]; .kind == "PersistentVolumeClaim" and .metadata.namespace == "immich" and
+      .metadata.name == "immich-database" and .spec.storageClassName == "app-data" and
+      .metadata.annotations["helm.sh/resource-policy"] == "keep") and
+    any(.[]; .kind == "Deployment" and .metadata.namespace == "immich" and .metadata.name == "immich-db" and
+      any(.spec.template.spec.volumes[]?; .name == "database" and .persistentVolumeClaim.claimName == "immich-database"))
+    or error("Immich PostgreSQL must keep using its retained immich-database claim")) and
   all(.[] | select(.kind == "Namespace");
     .metadata.labels["pod-security.kubernetes.io/enforce"] ==
       (if .metadata.name | IN("nextcloud", "plex") then "baseline" else "restricted" end)

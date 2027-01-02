@@ -9,7 +9,7 @@
   vars:
     comments: "{{ _routeros_forward_policy | map(attribute='comment') | list }}"
     rules: "{{ dict(comments | zip(_routeros_forward_policy)) }}"
-    home_download_apps: [lidarr, prowlarr, qbittorrent, qbitwebui, radarr, sabnzbd, seerr, sonarr, tautulli]
+    home_download_apps: [lidarr, prowlarr, qbittorrent, radarr, sabnzbd, seerr, sonarr]
     peer_vip: 10.77.80.40
     peer_drop: 'Drop other traffic to qBittorrent peers (managed: routeros role)'
   tasks:
@@ -160,12 +160,11 @@
           - _routeros_local_dns_records | selectattr('name', 'equalto', 'grafana.local.elmurphy.com') | map(attribute='address') | list == ['10.77.80.30']
           - _routeros_local_dns_records | selectattr('name', 'equalto', 'truenas.local.elmurphy.com') | map(attribute='address') | list == [network.gateways.admin]
 
-    - name: Send Plex, Jellyfin and Tautulli to their gateways
+    - name: Send Plex and Jellyfin to the media gateway
       ansible.builtin.assert:
         that:
           - _routeros_local_dns_records | selectattr('name', 'equalto', 'plex.local.elmurphy.com') | map(attribute='address') | list == ['10.77.80.20']
           - _routeros_local_dns_records | selectattr('name', 'equalto', 'jellyfin.local.elmurphy.com') | map(attribute='address') | list == ['10.77.80.20']
-          - _routeros_local_dns_records | selectattr('name', 'equalto', 'tautulli.local.elmurphy.com') | map(attribute='address') | list == ['10.77.80.11']
 
     - name: Send the download and companion app names to the home gateway
       ansible.builtin.assert:

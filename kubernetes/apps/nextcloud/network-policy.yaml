@@ -11,11 +11,6 @@ spec:
       toPorts:
         - ports:
             - {port: "80", protocol: TCP}
-    - fromEndpoints:
-        - matchLabels: {app.kubernetes.io/controller: office}
-      toPorts:
-        - ports:
-            - {port: "80", protocol: TCP}
 ---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
@@ -36,11 +31,6 @@ spec:
       toPorts:
         - ports:
             - {port: "6379", protocol: TCP}
-    - toEndpoints:
-        - matchLabels: {app.kubernetes.io/controller: office}
-      toPorts:
-        - ports:
-            - {port: "9980", protocol: TCP}
     - toCIDRSet:
         - cidr: 0.0.0.0/0
           except:
@@ -91,28 +81,3 @@ spec:
       toPorts:
         - ports:
             - {port: "6379", protocol: TCP}
----
-apiVersion: cilium.io/v2
-kind: CiliumNetworkPolicy
-metadata:
-  name: nextcloud-office
-  namespace: nextcloud
-spec:
-  endpointSelector:
-    matchLabels: {app.kubernetes.io/controller: office}
-  ingress:
-    - fromEntities: [ingress]
-      toPorts:
-        - ports:
-            - {port: "9980", protocol: TCP}
-    - fromEndpoints:
-        - matchLabels: {app.kubernetes.io/controller: web}
-      toPorts:
-        - ports:
-            - {port: "9980", protocol: TCP}
-  egress:
-    - toEndpoints:
-        - matchLabels: {app.kubernetes.io/controller: web}
-      toPorts:
-        - ports:
-            - {port: "80", protocol: TCP}

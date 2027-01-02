@@ -40,7 +40,6 @@ spec:
               TZ: Etc/UTC
               IMMICH_ALLOW_SETUP: "false"
               IMMICH_MEDIA_LOCATION: /usr/src/app/upload
-              IMMICH_CONFIG_MACHINE_LEARNING_URLS: http://immich-ml:3003
             probes:
               startup:
                 enabled: true
@@ -62,43 +61,6 @@ spec:
             resources:
               requests: {cpu: 100m, memory: 1024Mi}
               limits: {memory: 4Gi}
-      ml:
-        replicas: 1
-        strategy: Recreate
-        pod:
-          securityContext:
-            runAsNonRoot: true
-            runAsUser: 1000
-            runAsGroup: 1000
-            fsGroup: 1000
-            fsGroupChangePolicy: OnRootMismatch
-            seccompProfile: *seccomp
-        containers:
-          app:
-            image:
-              repository: ghcr.io/immich-app/immich-machine-learning
-              tag: v4.0.1@sha256:0d8d2f2fcb6da353f4b1ed033300f96748b4a22153bea0d7c47f95053637ccc5
-            env:
-              MACHINE_LEARNING_MODEL_REVISION: main
-              HF_HUB_DISABLE_XET: "1"
-            probes:
-              startup:
-                enabled: true
-                type: HTTP
-                path: /ping
-                port: 3003
-                spec: {periodSeconds: 30, timeoutSeconds: 30, failureThreshold: 12}
-              readiness: &mlProbe
-                enabled: true
-                type: HTTP
-                path: /ping
-                port: 3003
-                spec: {periodSeconds: 30, timeoutSeconds: 30, failureThreshold: 3}
-              liveness: *mlProbe
-            securityContext: *locked
-            resources:
-              requests: {cpu: 50m, memory: 512Mi}
-              limits: {memory: 3584Mi}
       db:
         replicas: 1
         strategy: Recreate
@@ -164,10 +126,6 @@ spec:
         controller: app
         ports:
           http: {port: 2283}
-      ml:
-        controller: ml
-        ports:
-          http: {port: 3003}
       db:
         controller: db
         ports:
@@ -185,6 +143,7 @@ spec:
               - path: /usr/src/app/upload
       database:
         type: persistentVolumeClaim
+        forceRename: immich-database
         storageClass: app-data
         accessMode: ReadWriteOnce
         size: 5Gi
@@ -193,16 +152,6 @@ spec:
           db:
             app:
               - path: /var/lib/postgresql/data
-      model-cache:
-        type: persistentVolumeClaim
-        storageClass: app-data
-        accessMode: ReadWriteOnce
-        size: 5Gi
-        retain: true
-        advancedMounts:
-          ml:
-            app:
-              - path: /cache
       postgres-shm:
         type: emptyDir
         medium: Memory
@@ -215,9 +164,6 @@ spec:
         type: emptyDir
         advancedMounts:
           app:
-            app:
-              - path: /tmp
-          ml:
             app:
               - path: /tmp
           db:

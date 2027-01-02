@@ -101,19 +101,16 @@ routeros_gateway_apps:
   lidarr: home_tail
   prowlarr: home_tail
   qbittorrent: home_tail
-  qbitwebui: home_tail
   radarr: home_tail
   sabnzbd: home_tail
   seerr: home_tail
   sonarr: home_tail
   plex: media_lan
   jellyfin: media_lan
-  tautulli: home_tail
   pinchflat: admin
   couchdb: home_tail
   audiobookshelf: home_tail
   nextcloud: home_tail
-  office: home_tail
   owncloud: home_tail
   miniflux: home_tail
   karakeep: home_tail

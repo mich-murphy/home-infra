@@ -188,49 +188,6 @@ spec:
             resources:
               requests: {cpu: 10m, memory: 96Mi}
               limits: {memory: 256Mi}
-      office:
-        strategy: Recreate
-        replicas: 1
-        pod:
-          securityContext:
-            runAsNonRoot: true
-            runAsUser: 1001
-            runAsGroup: 1001
-        containers:
-          app:
-            image:
-              repository: docker.io/collabora/code
-              tag: 26.04.7.1.1@sha256:4bd55e0ce1d019bd491c661136c69eac51d8e2d0b273ce3d3da33f54f2fc798d
-            env:
-              aliasgroup1: https://nextcloud.local.elmurphy.com:443
-              aliasgroup2: http://nextcloud:80
-              dictionaries: en_AU en_GB en_US
-              username:
-                secretKeyRef: {name: nextcloud, key: COLLABORA_USERNAME}
-              password:
-                secretKeyRef: {name: nextcloud, key: COLLABORA_PASSWORD}
-              extra_params: >-
-                --o:ssl.enable=false --o:ssl.termination=true --o:server_name=office.local.elmurphy.com
-                --o:mount_jail_tree=false --o:net.frame_ancestors=https://nextcloud.local.elmurphy.com
-                --o:num_prespawn_children=1
-            probes:
-              startup: &officeProbe
-                enabled: true
-                type: HTTP
-                port: 9980
-                path: /livez
-                spec: {failureThreshold: 24, periodSeconds: 5, timeoutSeconds: 3}
-              readiness:
-                <<: *officeProbe
-                path: /readyz
-                spec: {failureThreshold: 3, periodSeconds: 10, timeoutSeconds: 3}
-              liveness:
-                <<: *officeProbe
-                spec: {failureThreshold: 6, periodSeconds: 10, timeoutSeconds: 3}
-            securityContext: *unprivileged
-            resources:
-              requests: {cpu: 25m, memory: 512Mi}
-              limits: {memory: 2048Mi}
     service:
       web:
         forceRename: nextcloud
@@ -245,10 +202,6 @@ spec:
         controller: redis
         ports:
           redis: {port: 6379}
-      office:
-        controller: office
-        ports:
-          http: {port: 9980}
     persistence:
       html:
         type: persistentVolumeClaim
