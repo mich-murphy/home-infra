@@ -32,7 +32,7 @@ spec:
           app:
             image:
               repository: ghcr.io/linuxserver/tautulli
-              tag: v2.19.2-ls257@sha256:c8a800191a2d221642d436673f3bf3d08d39797dc71414e728499f8482cb3ef7
+              tag: v2.19.2-ls258@sha256:bbfb7b75f65193525f663d188e0bd0414090ea36a8f9790a961bf7374039a663
             command: [/lsiopy/bin/python3, /app/tautulli/Tautulli.py, --datadir, /config]
             env:
               TZ: Australia/Melbourne
