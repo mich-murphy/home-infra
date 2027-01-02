@@ -9,3 +9,4 @@ resources:
   - backup.yaml
 components:
   - ../../../components/backup
+  - ../../../components/web-egress

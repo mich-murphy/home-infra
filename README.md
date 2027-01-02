@@ -499,8 +499,11 @@ For `talosctl`, or if the router pod is down, use the
 - Copy Grafana's route and its ingress rule from `kubernetes/monitoring/configs/route.yaml`.
   All gateways share one redirect from HTTP to HTTPS, so don't add one for the app.
   In the rule for the `ingress` identity, allow only the port the app's pod listens on.
-- Pods can use only DNS until a policy allows more. For internet access, copy the ranges in
-  `kubernetes/apps/miniflux/network-policy.yaml`, which leave out home networks.
+- Pods can use only DNS until a policy allows more. For public web access, include
+  [web-egress](kubernetes/components/web-egress/) and label the CiliumNetworkPolicy
+  `access.elmurphy.com/public-egress: https`. Use `http-https` only if port 80 is
+  required too. The component appends to `spec.egress`; start with `[]` if there
+  are no other destinations.
 - Use the `app-data` storage class. It keeps the volume if its claim is deleted.
 
 ### Pods that need a gateway
