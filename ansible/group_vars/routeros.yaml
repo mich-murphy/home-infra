@@ -110,6 +110,7 @@ routeros_gateway_apps:
   jellyfin: media_lan
   tautulli: home_tail
   pinchflat: admin
+  youtarr.elmurphy.com: admin
   couchdb: home_tail
   audiobookshelf: home_tail
   nextcloud: home_tail

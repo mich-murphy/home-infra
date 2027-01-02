@@ -176,6 +176,7 @@
           - _routeros_local_dns_records | selectattr('match-subdomain', 'defined') | list | length == 0
           - _routeros_local_dns_records | selectattr('name', 'equalto', 'grafana.local.elmurphy.com') | map(attribute='address') | list == ['10.77.80.30']
           - _routeros_local_dns_records | selectattr('name', 'equalto', 'truenas.local.elmurphy.com') | map(attribute='address') | list == [network.gateways.admin]
+          - _routeros_local_dns_records | selectattr('name', 'equalto', 'youtarr.elmurphy.com') | map(attribute='address') | list == [network.gateways.admin]
 
     - name: Send Plex, Jellyfin and Tautulli to their gateways
       ansible.builtin.assert:

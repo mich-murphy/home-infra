@@ -28,7 +28,7 @@ metadata:
   namespace: gateways
 spec:
   secretName: wildcard-tls
-  dnsNames: ['*.local.elmurphy.com']
+  dnsNames: ['*.local.elmurphy.com', youtarr.elmurphy.com]
   issuerRef:
     kind: ClusterIssuer
     name: letsencrypt-production

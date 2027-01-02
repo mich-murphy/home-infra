@@ -9,7 +9,7 @@ spec:
       name: letsencrypt-staging-account
     solvers:
       - selector:
-          dnsZones: [local.elmurphy.com]
+          dnsZones: [local.elmurphy.com, youtarr.elmurphy.com]
         dns01:
           cloudflare:
             apiTokenSecretRef:
@@ -27,7 +27,7 @@ spec:
       name: letsencrypt-production-account
     solvers:
       - selector:
-          dnsZones: [local.elmurphy.com]
+          dnsZones: [local.elmurphy.com, youtarr.elmurphy.com]
         dns01:
           cloudflare:
             apiTokenSecretRef:

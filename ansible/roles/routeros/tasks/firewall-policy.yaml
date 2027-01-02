@@ -40,7 +40,7 @@
     _routeros_gateway_apps_dns_yaml: |
       {% if _gateways_enabled and routeros_gateway_apps %}
       {% for app, door in routeros_gateway_apps.items() %}
-      - name: "{{ app }}.local.elmurphy.com"
+      - name: "{{ app if '.' in app else app ~ '.local.elmurphy.com' }}"
         type: A
         address: "{{ _gateways[door] }}"
         ttl: 5m
