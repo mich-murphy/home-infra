@@ -626,9 +626,12 @@ histogram_quantile(0.99, sum by (le) (rate(etcd_disk_wal_fsync_duration_seconds_
 Use this after a [rebuild](#rebuild), or to put one app back to an earlier
 night. It restores app volumes from Backblaze into the volumes the apps already use.
 
-After a rebuild, an app can start empty and back up the empty volume.
-The older backups are kept for 30 days, so always restore from a time before the rebuild.
-Restore soon: until then, an empty app may let its first visitor set it up.
+**Choose a restore time before the rebuild.** VolSync can [start the first
+backup immediately](https://github.com/backube/volsync/blob/v0.17.0/internal/controller/statemachine/machine.go#L96-L107),
+before the nightly schedule. The newest snapshot may contain an empty volume.
+[Daily retention](kubernetes/components/backup/replication-source.yaml) keeps
+30 daily snapshots, not every backup taken that day. Keep clients out until
+the restore is verified: an empty app may let its first visitor set it up.
 
 ### Restore prerequisites
 
