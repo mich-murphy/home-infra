@@ -12,3 +12,4 @@ resources:
   - route.yaml
 components:
   - ../../components/backup
+  - ../../components/web-egress

@@ -20,3 +20,4 @@ configMapGenerator:
       disableNameSuffixHash: true
 components:
   - ../../../components/backup
+  - ../../../components/web-egress
