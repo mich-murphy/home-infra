@@ -59,9 +59,8 @@ OpenTofu and Ansible changes require a separate operator action.
 ## Checks and CI
 
 Ansible, Comments, Kubernetes and the OpenTofu checks run on every pull request
-to `main`. The OpenTofu checks retain the `Terraform` workflow and `terraform`
-job names until the branch ruleset is migrated. Require these job checks in the
-ruleset. Do not add workflow path filters to required checks: a skipped workflow
+to `main`. The OpenTofu workflow keeps the required `terraform / terraform`
+check name until the branch ruleset changes. Do not add workflow path filters to required checks: a skipped workflow
 leaves the check pending. Other workflows may still filter by path.
 
 To run the local hooks on every file, install
@@ -101,7 +100,7 @@ nix shell .#shellcheck -c shellcheck tofu/proxmox/scripts/*.sh
 
 The mocked plans check the UniFi VM's resolver and the Talos app disk without
 contacting Proxmox or 1Password. The UniFi network root has no mocked plan test:
-[OpenTofu 1.11.14 does not support imports in mocked tests](https://github.com/opentofu/opentofu/blob/v1.11.14/internal/tofu/provider_for_test_framework.go#L190-L192).
+[OpenTofu 1.13.14 does not support imports in mocked tests](https://github.com/opentofu/opentofu/blob/v1.13.14/internal/tofu/provider_for_test_framework.go#L166-L168).
 Its declarative imports are still part of the configuration checked by `validate`.
 
 ## Proxmox host
@@ -278,89 +277,45 @@ after each write.
 
 ### Migrate existing Terraform state
 
-This is an operator-only cutover for two **local default-workspace** states.
-The flake resolves OpenTofu [1.11.14](https://github.com/opentofu/opentofu/releases/tag/v1.11.14).
-Its [migration guide](https://opentofu.org/docs/v1.11/intro/migration/migration-guide/)
-explains the general process but does not explicitly confirm support for
-[Terraform 1.15.3](https://github.com/hashicorp/terraform/releases/tag/v1.15.3).
-The repository does not use Terraform 1.15-specific configuration features.
-That and successful offline checks do not establish compatibility with the
-actual snapshots or live providers. If you require explicit upstream support
-for the exact versions, stop here. Do not change tool or provider versions
-as part of the cutover.
+Only two local default-workspace states move. Leave `tofu/talos` alone.
 
-| Previous root | New root | State owner |
+| Previous root | New root | Managed resources |
 | --- | --- | --- |
 | `terraform/` | `tofu/proxmox/` | TrueNAS and UniFi OS Server VMs |
 | `terraform/network/` | `tofu/network/` | UniFi Network |
 
-1. Pause **all** state writers and keep them paused through cutover or rollback.
-   Locate the authoritative current `terraform.tfstate` for each root; a fresh
-   Git checkout doesn't contain it. Verify its source, writer version, lineage,
-   serial, and checksum against the operator's records. Stop for missing,
-   stale, ambiguous or unexpected state, a non-default workspace, a different
-   backend, or any unexpected writer version. Verify separate encrypted
-   backups and keep the originals untouched. `tofu/talos` already uses
-   OpenTofu: do not move, merge or convert its state.
-1. Check the state format before running OpenTofu. The
-   [Terraform 1.15.3 serializer](https://github.com/hashicorp/terraform/blob/v1.15.3/internal/states/statefile/version4.go#L702-L719)
-   stores per-instance resource identities that the
-   [OpenTofu 1.11.14 serializer](https://github.com/opentofu/opentofu/blob/v1.11.14/internal/states/statefile/version4.go#L792-L807)
-   doesn't represent. A successful read alone doesn't rule out data loss on a
-   later write. For each snapshot, set `snapshot` to its verified private copy
-   and require this read-only check to exit successfully. Otherwise, stop.
+The [migration guide](https://opentofu.org/docs/v1.13/intro/migration/migration-guide/)
+doesn't certify this exact version pair. Use Terraform 1.15.3 and OpenTofu
+1.13.14 with identical provider versions, inputs and management endpoints.
 
-   ```sh
-   jq -e '
-     .version == 4 and .terraform_version == "1.15.3"
-     and (.resources | length > 0)
-     and all(.resources[];
-       (.instances | type == "array") and all(.instances[];
-         .identity == null and
-         (.identity_schema_version == null or .identity_schema_version == 0)))
-   ' "${snapshot:?}" >/dev/null
-   ```
+1. Stop all writers. Verify each authoritative state against the private
+   receipts and encrypted backups: writer, lineage, serial and checksum.
+   Stop for missing, stale or ambiguous state, other backends or workspaces,
+   or unexpected versions. Keep the originals untouched.
+1. Use separate private checkouts of the last reviewed Terraform revision and
+   this revision. With `umask 077`, put verified copies of each state in its
+   matching old and new roots, mode 0600. Clear CLI argument, workspace and
+   data-directory overrides. Don't copy provider directories, lock files,
+   plans or workspace metadata between checkouts.
+1. Run each CLI's `init -input=false -lockfile=readonly` on the copies.
+   Compare `state list`, provider versions and resource identities, including
+   indexed objects. OpenTofu [maps legacy registry addresses in memory](https://github.com/opentofu/opentofu/blob/v1.13.14/internal/tofumigrate/tofumigrate.go).
+   Don't edit state, replace providers, import again or migrate the backend.
+1. In an approved window, compare each CLI's
+   `plan -input=false -refresh=false -detailed-exitcode`, then repeat with
+   refresh enabled. Even a no-refresh plan can contact providers and read
+   secrets. Keep VM 111 off for the Proxmox checks. Start it for UniFi only
+   after the [capacity checks](#memory), use `-parallelism=1` and stop it
+   afterward. Both CLIs must return 0 with no changes. Stop on warnings,
+   drift, imports, moves or errors and resolve them separately.
+1. Confirm all copies and originals remain byte-identical. Get approval
+   before switching writers. Retire the old writers, then [restore each
+   verified state](README.md#back-up-and-recover-state) into its new root.
+   Never overwrite an existing state or apply just to rewrite it.
 
-1. Use separate private checkouts for the last Terraform revision and the new
-   OpenTofu revision. With `umask 077`, place only verified copies of the two
-   snapshots in the matching old and new roots, mode `0600`. Verify each copy
-   byte-for-byte. Don't copy `.terraform/`, old lock files, saved plans, or
-   workspace metadata. Clear CLI argument, workspace and data-directory
-   overrides that could select a different state or disable locking. Use the
-   same provider versions, inputs and management endpoints for each pair;
-   source the required credentials separately.
-1. With Terraform **1.15.3** in the old checkout and OpenTofu **1.11.14** in the
-   new checkout, initialize each root with `init -input=false -lockfile=readonly`.
-   Compare each pair's `state list` output exactly and check it against the
-   expected managed objects, including indexed instances. Check provider identities
-   and locked versions. OpenTofu
-   [translates legacy provider registry addresses in memory](https://github.com/opentofu/opentofu/blob/v1.11.14/internal/tofumigrate/tofumigrate.go)
-   when the old host isn't explicitly required in configuration. Don't edit
-   state or lock files, re-import objects, run `state replace-provider`, use
-   `init -migrate-state`, or bypass state locking. Stop if translation, schema
-   loading or provider checks fail.
-1. Compare a `plan -input=false -refresh=false -detailed-exitcode` with each CLI
-   on the corresponding copy, then repeat without `-refresh=false` to check
-   live drift. Use `-parallelism=1` for UniFi Network. Both types of plans can
-   contact providers and read secrets. Run in approved maintenance windows;
-   keep VM 111 in its configured stopped state for the Proxmox checks, then
-   start the controller for the UniFi checks as described below. Require a
-   genuine no-change result (exit 0) with each CLI. Stop on any error, unexpected
-   warning, import, move, drift or proposed change; reconcile separately before
-   retrying. Recheck both snapshots against the originals after planning.
-1. Have the operator approve the verified state mapping and the no-change
-   results before switching operational checkouts. Reconfirm the authoritative
-   lineage, serial and checksum have not changed. Restore the verified file to
-   each new root as in [state recovery](README.md#back-up-and-recover-state).
-   Do not overwrite an existing state, reuse a plan from the checks, or run an
-   apply merely to rewrite the state. Retire the old writers before using the
-   new roots for normal work.
-
-Before any OpenTofu state write, roll back by returning to the old checkout
-and the untouched authoritative state. After a write, do not resume Terraform
-or restore an older snapshot over the newer one. Stop all writers, preserve
-both snapshots and investigate state and infrastructure together before
-choosing a recovery action.
+Before the first write, roll back to the previous checkout and untouched
+state. After a write, don't switch back or overwrite newer state. Stop all
+writers and compare both snapshots with the infrastructure before recovery.
 
 ### Apply the configuration
 

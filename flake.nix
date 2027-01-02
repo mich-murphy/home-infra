@@ -2,7 +2,7 @@
   description = "Homelab development environment";
 
   inputs = {
-    nixpkgs.url = "https://flakehub.com/f/NixOS/nixpkgs/0.2605.1005841";
+    nixpkgs.url = "https://flakehub.com/f/NixOS/nixpkgs/0.2611.1133933";
   };
 
   outputs = {
